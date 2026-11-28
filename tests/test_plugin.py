@@ -24,9 +24,20 @@ class FakeSettings:
 
     def __init__(self, **values):
         self.values = values
+        self.globals = {}
+        self.saved = False
 
     def get(self, path):
         return self.values.get(path[0])
+
+    def global_get(self, path):
+        return self.globals.get(tuple(path))
+
+    def set(self, path, value):
+        self.values[path[0]] = value
+
+    def save(self):
+        self.saved = True
 
     def get_int(self, path):
         try:
@@ -47,14 +58,34 @@ def make_plugin(helper=None, **settings):
     return plugin
 
 
-def test_shutdown_saves_the_counters():
+def test_shutdown_saves_the_counters_and_closes_the_database():
     plugin = MaintenanceManagerProPlusPlugin()
     plugin.trackingService = mock.Mock()
+    plugin.databaseManager = mock.Mock()
 
     assert isinstance(plugin, octoprint.plugin.ShutdownPlugin)
     plugin.on_shutdown()
 
     plugin.trackingService.shutdown.assert_called_once_with()
+    plugin.databaseManager.close.assert_called_once_with()
+
+
+def test_instance_name_is_derived_once_and_then_kept():
+    plugin = make_plugin(instanceName="")
+    plugin._settings.globals = {("appearance", "name"): "K9"}
+    assert plugin._resolveInstanceName() == "K9"
+    assert plugin._settings.values["instanceName"] == "K9"
+    assert plugin._settings.saved
+
+    plugin._settings.globals = {("appearance", "name"): "Renamed"}
+    assert plugin._resolveInstanceName() == "K9"
+
+
+def test_instance_name_falls_back_to_the_hostname(monkeypatch):
+    monkeypatch.setattr(plugin_module.socket, "gethostname", lambda: "octopi")
+    plugin = make_plugin(instanceName="")
+
+    assert plugin._resolveInstanceName() == "octopi"
 
 
 def test_plugin_check_accepts_octoprint_2():

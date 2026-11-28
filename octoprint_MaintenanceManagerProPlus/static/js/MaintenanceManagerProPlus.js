@@ -35,27 +35,23 @@ $(function () {
             return settings ? settings.timeFormat() : "dhms";
         });
 
+        self.labels = {
+            printTime: gettext("Print time"),
+            bedHeater: gettext("Bed heater"),
+            hotendHeater: gettext("Hotend heater"),
+            chamberHeater: gettext("Chamber heater"),
+            axisX: gettext("X axis"),
+            axisY: gettext("Y axis"),
+            axisZ: gettext("Z axis"),
+            extruder: gettext("Extruder")
+        };
+
         self.rows = ko.pureComputed(function () {
-            var counters = self.counters();
-            if (!counters) {
-                return [];
-            }
-            var locale = self._locale();
-            var rows = [
-                {
-                    label: gettext("Print time"),
-                    text: format.formatPrintTime(counters.printTime, self.timeFormat())
-                },
-                {label: gettext("X axis"), text: format.formatDistance(counters.axisX, locale)},
-                {label: gettext("Y axis"), text: format.formatDistance(counters.axisY, locale)},
-                {label: gettext("Z axis"), text: format.formatDistance(counters.axisZ, locale)}
-            ];
-            var extrusion = counters.extrusion && counters.extrusion.length ? counters.extrusion : [0];
-            var labels = format.extruderLabels(extrusion.length, gettext("Extruder"));
-            extrusion.forEach(function (mm, index) {
-                rows.push({label: labels[index], text: format.formatDistance(mm, locale)});
+            return format.counterRows(self.counters(), {
+                labels: self.labels,
+                locale: self._locale(),
+                timeFormat: self.timeFormat()
             });
-            return rows;
         });
 
         self.trackingSince = ko.pureComputed(function () {

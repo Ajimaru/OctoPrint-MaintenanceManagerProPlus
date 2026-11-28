@@ -19,6 +19,7 @@ VALUES = {
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "heaterTime": {"bed": 5400, "tool0": 4000},
 }
 
 
@@ -65,12 +66,83 @@ def test_shutdown_saves_the_counters_and_closes_the_database():
     plugin = MaintenanceManagerProPlusPlugin()
     plugin.trackingService = mock.Mock()
     plugin.databaseManager = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin._printer = mock.Mock()
 
     assert isinstance(plugin, octoprint.plugin.ShutdownPlugin)
     plugin.on_shutdown()
 
+    plugin._printer.unregister_callback.assert_called_once_with(
+        plugin.temperatureListener
+    )
     plugin.trackingService.shutdown.assert_called_once_with()
     plugin.databaseManager.close.assert_called_once_with()
+
+
+def test_startup_registers_the_temperature_listener():
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin._printer = mock.Mock()
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.on_after_startup()
+
+    plugin._printer.register_callback.assert_called_once_with(
+        plugin.temperatureListener
+    )
+
+
+def test_the_listener_is_a_printer_callback_and_forwards_temperatures():
+    from octoprint.printer import PrinterCallback
+
+    from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+        TemperatureListener,
+    )
+
+    service = mock.Mock()
+    listener = TemperatureListener(service)
+    data = {"time": 1, "bed": {"actual": 60.0, "target": 60.0}}
+    listener.on_printer_add_temperature(data)
+
+    assert isinstance(listener, PrinterCallback)
+    service.processTemperatures.assert_called_once_with(data)
+
+
+def test_the_listener_passes_on_only_the_heaters_of_the_profile():
+    from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+        TemperatureListener,
+    )
+
+    service = mock.Mock()
+    listener = TemperatureListener(service, lambda: {"tool0", "bed"})
+    listener.on_printer_add_temperature(
+        {
+            "time": 1,
+            "tool0": {"actual": 200.0, "target": 200.0},
+            "bed": {"actual": 60.0, "target": 60.0},
+            "chamber": {"actual": None, "target": None},
+        }
+    )
+
+    service.processTemperatures.assert_called_once_with(
+        {
+            "tool0": {"actual": 200.0, "target": 200.0},
+            "bed": {"actual": 60.0, "target": 60.0},
+        }
+    )
+
+
+def test_the_plugin_takes_the_heaters_from_the_current_profile():
+    plugin = make_plugin()
+    plugin._printer_profile_manager = mock.Mock()
+    plugin._printer_profile_manager.get_current_or_default.return_value = {
+        "extruder": {"count": 2, "sharedNozzle": False},
+        "heatedBed": True,
+        "heatedChamber": False,
+    }
+
+    assert plugin._profileHeaters() == {"tool0", "tool1", "bed"}
 
 
 def test_instance_name_is_derived_once_and_then_kept():
@@ -117,6 +189,7 @@ def test_payload_has_an_iso_date_and_a_plain_extrusion_value():
     assert payload["tracking_started_datetime"] == "2026-11-28T16:21:55"
     assert payload["total_print_time"] == 3600
     assert payload["axis_movement"] == {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3}
+    assert payload["heater_on_time"] == {"bed": 5400, "tool0": 4000}
     assert kwargs == {"retained": True, "allow_queueing": False}
 
 
@@ -209,6 +282,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "axisY": 670.0,
         "axisZ": 12.4,
         "extrusion": [152.3],
+        "heaterTime": {"bed": 5400, "tool0": 4000},
     }
 
 

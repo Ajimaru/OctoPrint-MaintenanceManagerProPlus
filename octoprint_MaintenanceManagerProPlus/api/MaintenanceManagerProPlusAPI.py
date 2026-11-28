@@ -20,6 +20,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
             "extrusion": list(values["extrusion"]),
+            "heaterTime": dict(values["heaterTime"]),
         }
 
     @octoprint.plugin.BlueprintPlugin.route("/counters", methods=["GET"])

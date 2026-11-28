@@ -71,3 +71,70 @@ test("extruder labels are numbered only for several extruders", () => {
     assert.deepEqual(format.extruderLabels(1, "Extruder"), ["Extruder"]);
     assert.deepEqual(format.extruderLabels(3, "Extruder"), ["Extruder 1", "Extruder 2", "Extruder 3"]);
 });
+
+const LABELS = {
+    printTime: "Print time",
+    bedHeater: "Bed heater",
+    hotendHeater: "Hotend heater",
+    chamberHeater: "Chamber heater",
+    axisX: "X axis",
+    axisY: "Y axis",
+    axisZ: "Z axis",
+    extruder: "Extruder"
+};
+
+function rows(counters, timeFormat) {
+    return format.counterRows(counters, {labels: LABELS, locale: "en", timeFormat: timeFormat || "dhms"});
+}
+
+const COUNTERS = {
+    trackingStarted: 1764347000.0,
+    printTime: 3600,
+    axisX: 1110.0,
+    axisY: 670.0,
+    axisZ: 12.4,
+    extrusion: [152.3],
+    heaterTime: {tool0: 4000, bed: 5400}
+};
+
+test("no counters, no rows", () => {
+    assert.deepEqual(rows(null), []);
+});
+
+test("times come first, then the distances", () => {
+    assert.deepEqual(rows(COUNTERS), [
+        {label: "Print time", text: "1h 00m 00s"},
+        {label: "Bed heater", text: "1h 30m 00s"},
+        {label: "Hotend heater", text: "1h 06m 40s"},
+        {label: "X axis", text: "1.110 m"},
+        {label: "Y axis", text: "670 mm"},
+        {label: "Z axis", text: "12 mm"},
+        {label: "Extruder", text: "152 mm"}
+    ]);
+});
+
+test("heater times follow the time format", () => {
+    assert.equal(rows(COUNTERS, "hms")[1].text, "01:30:00");
+});
+
+test("only reported heaters are shown", () => {
+    const labels = rows({...COUNTERS, heaterTime: {tool0: 10}}).map((row) => row.label);
+    assert.deepEqual(labels, ["Print time", "Hotend heater", "X axis", "Y axis", "Z axis", "Extruder"]);
+    assert.equal(rows({...COUNTERS, heaterTime: undefined}).length, 5);
+});
+
+test("several hotends are numbered from 1 in tool order, the chamber comes last", () => {
+    const heaterTime = {tool10: 1, chamber: 4, tool2: 3, bed: 5, tool0: 2};
+    const labels = rows({...COUNTERS, heaterTime}).slice(1, 6).map((row) => row.label);
+    assert.deepEqual(labels, ["Bed heater", "Hotend heater 1", "Hotend heater 3", "Hotend heater 11", "Chamber heater"]);
+});
+
+test("a single hotend other than the first keeps its number", () => {
+    const labels = rows({...COUNTERS, heaterTime: {tool1: 1}}).map((row) => row.label);
+    assert.ok(labels.includes("Hotend heater 2"));
+});
+
+test("names that are no heaters are left out", () => {
+    const labels = rows({...COUNTERS, heaterTime: {W: 1, toolX: 2}}).map((row) => row.label);
+    assert.deepEqual(labels, ["Print time", "X axis", "Y axis", "Z axis", "Extruder"]);
+});

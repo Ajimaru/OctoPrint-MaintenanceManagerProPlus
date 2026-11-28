@@ -18,6 +18,7 @@ VALUES = {
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "heaterTime": {"bed": 5400, "tool0": 4000},
 }
 
 
@@ -163,3 +164,72 @@ def test_a_newer_scheme_version_is_reported(tmp_path, caplog):
         open_manager(tmp_path)
 
     assert "scheme version 99" in caplog.text
+
+
+# ~~ heater on-time and scheme 2
+
+
+def make_scheme_1_database(folder):
+    """A database as scheme version 1 left it: counters, but no heater time table."""
+    open_manager(folder).saveCounters({**VALUES, "heaterTime": {}})
+    connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_heatertimemodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='1' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+
+def test_heater_time_is_one_row_per_heater(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters({**VALUES, "heaterTime": {"bed": 10, "tool0": 20, "tool1": 30}})
+    manager.saveCounters({**VALUES, "heaterTime": {"bed": 11, "tool0": 20, "tool1": 31}})
+
+    assert manager.loadCounters()["heaterTime"] == {"bed": 11, "tool0": 20, "tool1": 31}
+    assert query(
+        tmp_path,
+        "SELECT heater, seconds FROM mmpp_heatertimemodel ORDER BY heater",
+    ) == [("bed", 11), ("tool0", 20), ("tool1", 31)]
+
+
+def test_heater_time_of_each_instance_is_kept_apart(tmp_path):
+    open_manager(tmp_path, "K9").saveCounters(VALUES)
+    u1 = open_manager(tmp_path, "U1")
+    u1.saveCounters({**VALUES, "heaterTime": {"tool0": 7}})
+
+    assert open_manager(tmp_path, "K9").loadCounters()["heaterTime"] == VALUES["heaterTime"]
+    assert u1.loadCounters()["heaterTime"] == {"tool0": 7}
+
+
+def test_a_scheme_1_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog):
+    make_scheme_1_database(tmp_path)
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 2" in caplog.text
+    assert manager.loadCounters() == {**VALUES, "heaterTime": {}}
+    assert query(
+        tmp_path,
+        "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
+    ) == [("2",)]
+    manager.saveCounters(VALUES)
+    assert manager.loadCounters() == VALUES
+
+
+def test_a_failed_upgrade_keeps_the_old_version(tmp_path, monkeypatch, caplog):
+    make_scheme_1_database(tmp_path)
+
+    def broken(self):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(DatabaseManager, "_upgradeFrom1To2", broken)
+    with caplog.at_level(logging.ERROR):
+        open_manager(tmp_path)
+
+    assert "from scheme version 1 failed" in caplog.text
+    assert query(
+        tmp_path,
+        "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
+    ) == [("1",)]

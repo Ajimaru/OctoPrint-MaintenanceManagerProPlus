@@ -46,11 +46,17 @@ class FakeTimer:
 
 
 class FakePlugin:
+    """Records what would go out via MQTT; connected=False acts like a missing broker."""
+
     def __init__(self):
         self.published = []
+        self.connected = True
 
-    def update_maintenance_stats(self, total_time, x, y, z, e, started):
-        self.published.append(total_time)
+    def update_maintenance_stats(self, values):
+        if not self.connected:
+            return False
+        self.published.append(values)
+        return True
 
 
 @pytest.fixture
@@ -186,7 +192,7 @@ def test_running_print_time_is_published(make_service, clock, timers):
     clock.advance(1800)
     tick(timers)
 
-    assert service.maintenance_manager.published[-1] == 1800
+    assert service.maintenance_manager.published[-1]["printTime"] == 1800
 
 
 def test_idle_tick_does_not_write(make_service, timers, tmp_path):
@@ -258,6 +264,77 @@ def test_failing_write_keeps_the_timer_alive(
     clock.advance(TrackingService.SAVE_INTERVAL)
     tick(timers)
     assert read_storage(tmp_path)["axisTraveling.x"] == 10
+
+
+# ~~ MQTT publishing
+
+
+def published(service, key="printTime"):
+    return [values[key] for values in service.maintenance_manager.published]
+
+
+def test_idle_publishes_only_changes(make_service, clock, timers):
+    service = make_service()
+    tick(timers)  # the first publish after startup
+    tick(timers)
+    assert published(service, "axisX") == [0.0]
+
+    service.processGCodeLine("G1 X10")  # e.g. a jog move
+    clock.advance(TrackingService.PUBLISH_INTERVAL)
+    tick(timers)
+    tick(timers)
+    assert published(service, "axisX") == [0.0, 10.0]
+
+
+def test_printing_publishes_at_most_once_per_interval(make_service, clock, timers):
+    service = make_service()
+    service.publishInterval = 30
+    service.startTracking()
+    for _ in range(90):
+        clock.advance(1)
+        tick(timers)
+
+    assert published(service) == [1, 31, 61]
+
+
+def test_pause_and_print_end_publish_at_once(make_service, clock, timers):
+    service = make_service()
+    service.startTracking()
+    clock.advance(1)
+    tick(timers)
+    clock.advance(4)
+    service.pauseTracking()
+    service.resumeTracking()
+    clock.advance(5)
+    service.stopTracking()
+
+    assert published(service) == [1, 5, 10]
+
+
+def test_failed_forced_publish_is_retried_on_the_next_tick(make_service, clock, timers):
+    service = make_service()
+    service.startTracking()
+    clock.advance(1)
+    tick(timers)
+    service.maintenance_manager.connected = False  # broker offline
+    clock.advance(4)
+    service.pauseTracking()
+    tick(timers)
+    service.maintenance_manager.connected = True
+    tick(timers)  # within the interval, but the pause has to go out
+
+    assert published(service) == [1, 5]
+
+
+def test_nothing_is_published_without_mqtt(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.connected = False
+    service.startTracking()
+    clock.advance(5)
+    tick(timers)
+    service.stopTracking()
+
+    assert service.maintenance_manager.published == []
 
 
 # ~~ file format and recovery

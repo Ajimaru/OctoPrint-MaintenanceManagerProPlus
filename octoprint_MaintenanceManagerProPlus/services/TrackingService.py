@@ -1,10 +1,7 @@
 # coding=utf-8
 from __future__ import absolute_import
 
-import json
 import logging
-import os
-import shutil
 import threading
 from datetime import datetime
 from time import perf_counter as now
@@ -22,11 +19,6 @@ class TrackingService:
     # Default for the same rule on MQTT; the plugin sets publishInterval from its settings.
     PUBLISH_INTERVAL = 60.0
 
-    STORAGE_FILENAME = "trackingValues.json"
-    BACKUP_SUFFIX = ".bak"
-    TEMP_SUFFIX = ".tmp"
-    DAMAGED_SUFFIX = ".damaged-"
-
     TRACKING_STATE_STOPPED = "stopped"
     TRACKING_STATE_TRACKING = "tracking"
     TRACKING_STATE_PAUSE = "pause"
@@ -37,18 +29,20 @@ class TrackingService:
         self.startTime = None
         self.odometer = None
 
-        self.pluginDataFolder = None
+        self.database = None
         self.totalDuration = 0
         self.axisTraveling = None
         self.extrusionTraveling = None
 
         self._isInitiallized = False
         self._logger = logging.getLogger(__name__)
-        # Guards the tracking state and the file against the timer thread.
+        # Guards the tracking state and the database writes against the timer thread.
         self._lock = threading.RLock()
         self._storageTimer = None
         self._lastSavedValues = None
         self._lastSaveTime = None
+        # Set when the stored counters could not be read, so they are never overwritten.
+        self._readOnly = False
 
         self.publishInterval = self.PUBLISH_INTERVAL
         # Serialises publishing; never taken while _lock is held.
@@ -59,10 +53,10 @@ class TrackingService:
 
         self.maintenance_manager = plugin_reference
 
-    def initialize(self, pluginDataFolder, logger=None):
+    def initialize(self, database, logger=None):
         if logger is not None:
             self._logger = logger
-        self.pluginDataFolder = pluginDataFolder
+        self.database = database
 
         self._loadInitialValues()
         self.odometer = Odometer(
@@ -72,7 +66,7 @@ class TrackingService:
         if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
 
-        # Also writes a missing or restored file right away.
+        # Also writes the counters of a fresh database right away.
         self._saveValues(force=True)
         self._initStorageTimer()
         self._isInitiallized = True
@@ -173,6 +167,18 @@ class TrackingService:
     def _calcTotalDuration(self):
         return self.totalDuration + int(now()) - int(self.startTime)
 
+    def _snapshot(self):
+        """The current counters, as stored and published."""
+        axis = self.getAxisTraveling()
+        return {
+            "trackingStarted": self.trackingStartedDateTime,
+            "printTime": self.getCurrentTotalDuration(),
+            "axisX": axis.x,
+            "axisY": axis.y,
+            "axisZ": axis.z,
+            "extrusion": list(self.getExtrusionTraveling()),
+        }
+
     # ~~ timer
 
     def _initStorageTimer(self):
@@ -189,22 +195,11 @@ class TrackingService:
         except Exception:
             self._logger.exception("Saving or publishing the counters failed")
 
-    def _publishSnapshot(self):
-        axis = self.getAxisTraveling()
-        return {
-            "trackingStarted": self.trackingStartedDateTime,
-            "printTime": self.getCurrentTotalDuration(),
-            "axisX": axis.x,
-            "axisY": axis.y,
-            "axisZ": axis.z,
-            "extrusion": list(self.getExtrusionTraveling()),
-        }
-
     def _publishValues(self, force=False):
         """Publishes changed counters; without force at most once per publishInterval."""
         with self._publishLock:
             force = force or self._forcedPublishPending
-            values = self._publishSnapshot()
+            values = self._snapshot()
             if values == self._lastPublishedValues:
                 self._forcedPublishPending = False
                 return
@@ -225,88 +220,30 @@ class TrackingService:
 
     # ~~ storage
 
-    def _storagePath(self, suffix=""):
-        return os.path.join(self.pluginDataFolder, self.STORAGE_FILENAME + suffix)
-
     def _loadInitialValues(self):
-        damaged = False
-        for suffix in ("", self.BACKUP_SUFFIX):
-            path = self._storagePath(suffix)
-            if not os.path.exists(path):
-                continue
-            try:
-                values = self._readValues(path)
-            except Exception as error:
-                damaged = True
-                self._moveAside(path, error)
-                continue
-
-            self.trackingStartedDateTime = values["trackingStartedDateTime"]
-            self.totalDuration = values["totalDuration"]
-            self.axisTraveling = values["axisTraveling"]
-            self.extrusionTraveling = values["extrusionTraveling"]
-            if suffix:
-                self._logger.warning("Counters restored from %s", path)
-            return
-
-        if damaged:
-            self._logger.error("No readable counter file left, counting starts at zero")
-
-    @staticmethod
-    def _readValues(path):
-        with open(path, "rt", encoding="utf-8") as f:
-            data = json.load(f)
-
-        started = data["trackingStartedDateTime"]
-        extrusion = [float(value) for value in data["extrusionTraveling"]]
-        if not extrusion:
-            raise ValueError("no extrusion values")
-        return {
-            "trackingStartedDateTime": (
-                datetime.fromisoformat(started) if started else None
-            ),
-            "totalDuration": int(data["totalDuration"]),
-            "axisTraveling": Vector3D(
-                float(data["axisTraveling.x"]),
-                float(data["axisTraveling.y"]),
-                float(data["axisTraveling.z"]),
-            ),
-            "extrusionTraveling": extrusion,
-        }
-
-    def _moveAside(self, path, error):
-        # An unreadable file is kept for manual recovery instead of being overwritten.
-        target = "{}{}{}".format(
-            path, self.DAMAGED_SUFFIX, datetime.now().strftime("%Y%m%d-%H%M%S")
-        )
         try:
-            os.replace(path, target)
-        except OSError:
+            values = self.database.loadCounters()
+        except Exception:
+            self._readOnly = True
             self._logger.exception(
-                "Counter file %s is unreadable (%s) and could not be moved aside",
-                path,
-                error,
+                "Could not read the stored counters; nothing is saved until the next "
+                "start, so they stay as they are"
             )
             return
-        self._logger.error(
-            "Counter file %s is unreadable (%s), kept as %s", path, error, target
-        )
+        if values is None:
+            return
 
-    def _currentValues(self):
-        axis = self.getAxisTraveling()
-        return {
-            "trackingStartedDateTime": self.trackingStartedDateTime.isoformat(),
-            "totalDuration": self.getCurrentTotalDuration(),
-            "axisTraveling.x": axis.x,
-            "axisTraveling.y": axis.y,
-            "axisTraveling.z": axis.z,
-            "extrusionTraveling": list(self.getExtrusionTraveling()),
-        }
+        self.trackingStartedDateTime = values["trackingStarted"]
+        self.totalDuration = values["printTime"]
+        self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
+        self.extrusionTraveling = list(values["extrusion"])
 
     def _saveValues(self, force=False):
         """Writes changed counters; without force at most once per SAVE_INTERVAL."""
         with self._lock:
-            values = self._currentValues()
+            if self._readOnly:
+                return
+            values = self._snapshot()
             if values == self._lastSavedValues:
                 return
             if (
@@ -319,28 +256,8 @@ class TrackingService:
             # A failed write is retried after SAVE_INTERVAL, not on every tick.
             self._lastSaveTime = now()
             try:
-                self._writeValues(values)
+                self.database.saveCounters(values)
             except Exception:
-                self._logger.exception(
-                    "Writing the counters to %s failed", self._storagePath()
-                )
+                self._logger.exception("Saving the counters failed")
                 return
             self._lastSavedValues = values
-
-    def _writeValues(self, values):
-        """Replaces the file atomically and keeps the previous version as backup."""
-        path = self._storagePath()
-        tempPath = self._storagePath(self.TEMP_SUFFIX)
-        with open(tempPath, "wt", encoding="utf-8") as f:
-            json.dump(values, f, indent=4)
-            f.flush()
-            os.fsync(f.fileno())
-        if os.path.exists(path):
-            # The backup is best effort and must not block the write itself.
-            try:
-                shutil.copyfile(path, self._storagePath(self.BACKUP_SUFFIX))
-            except OSError:
-                self._logger.warning(
-                    "Could not update the backup of %s", path, exc_info=True
-                )
-        os.replace(tempPath, path)

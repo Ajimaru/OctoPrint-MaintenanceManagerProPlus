@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 import logging
+import socket
 import time
 
 import octoprint.plugin
@@ -9,6 +10,7 @@ from octoprint.events import Events
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.MaintenanceService import MaintenanceService
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 
@@ -33,8 +35,28 @@ class MaintenanceManagerProPlusPlugin(
 
     def initialize(self):
         self.maintenanceService = MaintenanceService()
+        self.databaseManager = DatabaseManager(
+            self.get_plugin_data_folder(), self._resolveInstanceName(), self._logger
+        )
+        self.databaseManager.initialize()
         self.trackingService = TrackingService(self)
-        self.trackingService.initialize(self.get_plugin_data_folder(), self._logger)
+        self.trackingService.initialize(self.databaseManager, self._logger)
+
+    def _resolveInstanceName(self):
+        """Names this OctoPrint instance in the database; derived once, then kept.
+
+        A name derived anew on every start would change with the hostname and orphan
+        the stored counters.
+        """
+        instanceName = self._settings.get(["instanceName"])
+        if instanceName:
+            return instanceName
+
+        instanceName = self._settings.global_get(["appearance", "name"]) or socket.gethostname()
+        self._settings.set(["instanceName"], instanceName)
+        self._settings.save()
+        self._logger.info("Instance name for the counter database: %s", instanceName)
+        return instanceName
 
     def on_after_startup(self):
         self._logger.info(
@@ -51,6 +73,7 @@ class MaintenanceManagerProPlusPlugin(
     def on_shutdown(self):
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
+        self.databaseManager.close()
 
     def update_maintenance_stats(self, values):
         """Publishes the counters via OctoPrint-MQTT; returns False when nothing was sent."""
@@ -127,6 +150,8 @@ class MaintenanceManagerProPlusPlugin(
             mqttTopic="octoPrint/plugin/MaintenanceManagerProPlus",
             mqttInterval=60,
             mqttRetain=True,
+            # Filled on first start, see _resolveInstanceName().
+            instanceName="",
         )
 
     def on_settings_save(self, data):

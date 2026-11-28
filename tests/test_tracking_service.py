@@ -1,17 +1,12 @@
-"""Tests for TrackingService: print-time accounting and how the counters are stored."""
-
-import json
-import os
-from datetime import datetime
+"""Tests for TrackingService: print-time accounting, storage and MQTT publishing."""
 
 import pytest
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services import (
     TrackingService as tracking_module,
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
-
-STORAGE = TrackingService.STORAGE_FILENAME
 
 
 class FakeClock:
@@ -81,35 +76,34 @@ def timers(monkeypatch):
 
 @pytest.fixture
 def make_service(tmp_path, clock, timers):
+    """A service on a real SQLite database in tmp_path; a second call acts as a restart."""
+
     def make():
+        database = DatabaseManager(str(tmp_path), "test")
+        database.initialize()
         service = TrackingService(FakePlugin())
-        service.initialize(str(tmp_path))
+        service.initialize(database)
         return service
 
     return make
 
 
-def read_storage(folder, name=STORAGE):
-    with open(os.path.join(str(folder), name), encoding="utf-8") as f:
-        return json.load(f)
+@pytest.fixture
+def writes(monkeypatch):
+    """Records every write to the database."""
+    calls = []
+    save = DatabaseManager.saveCounters
+
+    def spy(self, values):
+        calls.append(values)
+        return save(self, values)
+
+    monkeypatch.setattr(DatabaseManager, "saveCounters", spy)
+    return calls
 
 
-def write_storage(folder, content, name=STORAGE):
-    with open(os.path.join(str(folder), name), "w", encoding="utf-8") as f:
-        f.write(content)
-
-
-def storage_values(started="2026-01-02T03:04:05.123456", duration=3600, x=1.5, e=4.5):
-    return json.dumps(
-        {
-            "trackingStartedDateTime": started,
-            "totalDuration": duration,
-            "axisTraveling.x": x,
-            "axisTraveling.y": 2.5,
-            "axisTraveling.z": 3.5,
-            "extrusionTraveling": [e],
-        }
-    )
+def stored(service):
+    return service.database.loadCounters()
 
 
 def tick(timers):
@@ -170,20 +164,30 @@ def test_unexpected_pause_and_resume_are_ignored(make_service):
     assert service.currentTrackingState == TrackingService.TRACKING_STATE_STOPPED
 
 
-# ~~ persisting
+# ~~ storage
 
 
-def test_running_print_time_is_saved_and_survives_a_crash(
-    make_service, clock, timers, tmp_path
-):
+def test_a_fresh_database_gets_the_counters_at_once(make_service):
     service = make_service()
+
+    assert stored(service)["printTime"] == 0
+    assert stored(service)["trackingStarted"] == service.getTrackingSince()
+
+
+def test_running_print_time_is_saved_and_survives_a_crash(make_service, clock, timers):
+    service = make_service()
+    service.processGCodeLine("G1 X10 E2")
     service.startTracking()
     clock.advance(1800)
     tick(timers)
 
-    assert read_storage(tmp_path)["totalDuration"] == 1800
-    # no shutdown: a new instance starts from what is on disk
-    assert make_service().getTotalDuration() == 1800
+    assert stored(service)["printTime"] == 1800
+    # no shutdown: a new instance starts from what is in the database
+    restarted = make_service()
+    assert restarted.getTotalDuration() == 1800
+    assert restarted.getTrackingSince() == service.getTrackingSince()
+    assert restarted.getAxisTraveling().x == 10
+    assert restarted.getExtrusionTraveling() == [2.0]
 
 
 def test_running_print_time_is_published(make_service, clock, timers):
@@ -195,75 +199,99 @@ def test_running_print_time_is_published(make_service, clock, timers):
     assert service.maintenance_manager.published[-1]["printTime"] == 1800
 
 
-def test_idle_tick_does_not_write(make_service, timers, tmp_path):
+def test_idle_tick_does_not_write(make_service, timers, writes):
     make_service()
-    os.remove(os.path.join(str(tmp_path), STORAGE))
+    writes.clear()  # the first save after startup
     tick(timers)
 
-    assert not os.path.exists(os.path.join(str(tmp_path), STORAGE))
+    assert writes == []
 
 
 def test_changed_counters_are_written_at_most_every_save_interval(
-    make_service, clock, timers, tmp_path
+    make_service, clock, timers, writes
 ):
     service = make_service()
-    path = os.path.join(str(tmp_path), STORAGE)
-    os.remove(path)
+    writes.clear()
 
     service.processGCodeLine("G1 X10")
     clock.advance(TrackingService.SAVE_INTERVAL - 1)
     tick(timers)
-    assert not os.path.exists(path)
+    assert writes == []
 
     clock.advance(1)
     tick(timers)
-    assert read_storage(tmp_path)["axisTraveling.x"] == 10
+    assert stored(service)["axisX"] == 10
 
 
-def test_pause_and_stop_write_at_once(make_service, clock, tmp_path):
+def test_pause_and_stop_write_at_once(make_service, clock):
     service = make_service()
     service.startTracking()
     clock.advance(5)
     service.pauseTracking()
-    assert read_storage(tmp_path)["totalDuration"] == 5
+    assert stored(service)["printTime"] == 5
 
     service.resumeTracking()
     clock.advance(5)
     service.stopTracking()
-    assert read_storage(tmp_path)["totalDuration"] == 10
+    assert stored(service)["printTime"] == 10
 
 
 def test_shutdown_saves_the_running_print_and_stops_the_timer(
-    make_service, clock, timers, tmp_path
+    make_service, clock, timers
 ):
     service = make_service()
     service.startTracking()
     clock.advance(30)
     service.shutdown()
 
-    assert read_storage(tmp_path)["totalDuration"] == 30
+    assert stored(service)["printTime"] == 30
     assert timers[-1].cancelled
 
 
-def test_failing_write_keeps_the_timer_alive(
-    make_service, clock, timers, monkeypatch, tmp_path
-):
+def test_failing_write_keeps_the_timer_alive(make_service, clock, timers, monkeypatch):
     service = make_service()
     service.processGCodeLine("G1 X10")
     clock.advance(TrackingService.SAVE_INTERVAL)
+    save = DatabaseManager.saveCounters
 
-    def broken(*args, **kwargs):
+    def broken(self, values):
         raise OSError("disk full")
 
-    monkeypatch.setattr(tracking_module, "open", broken, raising=False)
+    monkeypatch.setattr(DatabaseManager, "saveCounters", broken)
     # RepeatedTimer ends its thread on an exception, so the tick must not raise.
     tick(timers)
     assert service.maintenance_manager.published
 
-    monkeypatch.delattr(tracking_module, "open")
+    monkeypatch.setattr(DatabaseManager, "saveCounters", save)
     clock.advance(TrackingService.SAVE_INTERVAL)
     tick(timers)
-    assert read_storage(tmp_path)["axisTraveling.x"] == 10
+    assert stored(service)["axisX"] == 10
+
+
+def test_unreadable_counters_are_never_overwritten(
+    make_service, clock, timers, monkeypatch, writes
+):
+    first = make_service()
+    first.startTracking()
+    clock.advance(100)
+    first.stopTracking()
+    load = DatabaseManager.loadCounters
+
+    def broken(self):
+        raise RuntimeError("no such column")
+
+    monkeypatch.setattr(DatabaseManager, "loadCounters", broken)
+    writes.clear()
+    service = make_service()
+    service.startTracking()
+    clock.advance(5)
+    service.stopTracking()
+    tick(timers)
+    service.shutdown()
+
+    assert writes == []
+    monkeypatch.setattr(DatabaseManager, "loadCounters", load)
+    assert stored(service)["printTime"] == 100
 
 
 # ~~ MQTT publishing
@@ -335,85 +363,3 @@ def test_nothing_is_published_without_mqtt(make_service, clock, timers):
     service.stopTracking()
 
     assert service.maintenance_manager.published == []
-
-
-# ~~ file format and recovery
-
-
-def test_file_is_replaced_atomically_with_a_backup(make_service, clock, tmp_path):
-    service = make_service()
-    first = read_storage(tmp_path)
-    service.startTracking()
-    clock.advance(5)
-    service.stopTracking()
-
-    assert read_storage(tmp_path, STORAGE + ".bak") == first
-    assert read_storage(tmp_path)["totalDuration"] == 5
-    assert not os.path.exists(os.path.join(str(tmp_path), STORAGE + ".tmp"))
-
-
-def test_failing_backup_does_not_block_the_write(make_service, clock, tmp_path):
-    service = make_service()
-    os.mkdir(os.path.join(str(tmp_path), STORAGE + ".bak"))  # copying onto it fails
-    service.startTracking()
-    clock.advance(5)
-    service.stopTracking()
-
-    assert read_storage(tmp_path)["totalDuration"] == 5
-
-
-def test_start_date_is_stored_as_iso_8601(make_service, tmp_path):
-    make_service()
-    stored = read_storage(tmp_path)["trackingStartedDateTime"]
-
-    assert "T" in stored
-    assert datetime.fromisoformat(stored)
-
-
-@pytest.mark.parametrize(
-    "started",
-    ["2026-01-02 03:04:05.123456", "2026-01-02 03:04:05", "2026-01-02T03:04:05"],
-)
-def test_start_date_with_and_without_microseconds_is_read(
-    make_service, tmp_path, started
-):
-    write_storage(tmp_path, storage_values(started=started))
-    service = make_service()
-
-    assert service.getTrackingSince().replace(microsecond=0) == datetime(
-        2026, 1, 2, 3, 4, 5
-    )
-    assert service.getTotalDuration() == 3600
-
-
-@pytest.mark.parametrize("damage", ["", '{"totalDuration": 36', "null"])
-def test_damaged_file_is_kept_and_the_backup_is_used(make_service, tmp_path, damage):
-    write_storage(tmp_path, damage)
-    write_storage(tmp_path, storage_values(duration=1234, x=7.0), STORAGE + ".bak")
-    service = make_service()
-
-    assert service.getTotalDuration() == 1234
-    assert service.getAxisTraveling().x == 7.0
-    damaged = [name for name in os.listdir(str(tmp_path)) if ".damaged-" in name]
-    assert len(damaged) == 1
-    with open(os.path.join(str(tmp_path), damaged[0]), encoding="utf-8") as f:
-        assert f.read() == damage
-    assert read_storage(tmp_path)["totalDuration"] == 1234
-
-
-def test_damaged_file_without_backup_is_kept_and_counting_restarts(
-    make_service, tmp_path
-):
-    write_storage(tmp_path, "garbage")
-    service = make_service()
-
-    assert service.getTotalDuration() == 0
-    damaged = [name for name in os.listdir(str(tmp_path)) if ".damaged-" in name]
-    assert len(damaged) == 1
-    assert read_storage(tmp_path)["totalDuration"] == 0
-
-
-def test_missing_file_falls_back_to_the_backup(make_service, tmp_path):
-    write_storage(tmp_path, storage_values(duration=99), STORAGE + ".bak")
-
-    assert make_service().getTotalDuration() == 99

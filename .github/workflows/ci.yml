@@ -36,10 +36,11 @@ jobs:
           python -m pip install --upgrade pip build setuptools wheel
           python -m pip install "OctoPrint>=2,<3"
 
-      # The tests import the plugin from the checkout (pythonpath in setup.cfg).
+      # The tests import the plugin from the checkout (pythonpath in setup.cfg),
+      # so its requirements from setup.py are installed here as well.
       - name: Run tests
         run: |
-          python -m pip install pytest
+          python -m pip install pytest "peewee>=3.17,<5"
           python -m pytest -q
 
       # setup.py imports octoprint_setuptools, so the build needs OctoPrint

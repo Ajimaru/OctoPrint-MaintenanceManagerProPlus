@@ -50,6 +50,8 @@ class TrackingService:
         self._lastPublishedValues = None
         self._lastPublishTime = None
         self._forcedPublishPending = False
+        # Only touched by the timer thread.
+        self._lastPushedValues = None
 
         self.maintenance_manager = plugin_reference
 
@@ -137,9 +139,7 @@ class TrackingService:
         self._publishValues(force=True)
 
     def processGCodeLine(self, gcodeLine: str):
-        # if (self.currentTrackingState != self.TRACKING_STATE_TRACKING):
-        #     raise AssertionError("Process Tracking not possible, because tracking is currently not tracking. Current state: "+self.currentTrackingState)
-        # print("Process Tracking ")
+        # Counted in every state, so jog moves from the Control tab add up as well.
         self.odometer.processGCodeLine(gcodeLine)
 
     def getTrackingSince(self):
@@ -157,6 +157,11 @@ class TrackingService:
             ):
                 return self.totalDuration
             return self._calcTotalDuration()
+
+    def getCounters(self):
+        """The current counters, as stored, published and shown."""
+        with self._lock:
+            return self._snapshot()
 
     def getAxisTraveling(self):
         return self.odometer.getTotalAxisTraveling()
@@ -192,6 +197,7 @@ class TrackingService:
         try:
             self._saveValues()
             self._publishValues()
+            self._pushValues()
         except Exception:
             self._logger.exception("Saving or publishing the counters failed")
 
@@ -217,6 +223,14 @@ class TrackingService:
             self._forcedPublishPending = False
             self._lastPublishedValues = values
             self._lastPublishTime = now()
+
+    def _pushValues(self):
+        """Sends changed counters to the browser clients, at most once per tick."""
+        values = self.getCounters()
+        if values == self._lastPushedValues:
+            return
+        self._lastPushedValues = values
+        self.maintenance_manager.push_counters(values)
 
     # ~~ storage
 

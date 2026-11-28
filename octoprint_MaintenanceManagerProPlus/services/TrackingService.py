@@ -19,6 +19,8 @@ class TrackingService:
     STORAGE_TIMER_INTERVAL = 1.0
     # Changed counters are written at most this often (seconds), state changes at once.
     SAVE_INTERVAL = 60.0
+    # Default for the same rule on MQTT; the plugin sets publishInterval from its settings.
+    PUBLISH_INTERVAL = 60.0
 
     STORAGE_FILENAME = "trackingValues.json"
     BACKUP_SUFFIX = ".bak"
@@ -47,6 +49,13 @@ class TrackingService:
         self._storageTimer = None
         self._lastSavedValues = None
         self._lastSaveTime = None
+
+        self.publishInterval = self.PUBLISH_INTERVAL
+        # Serialises publishing; never taken while _lock is held.
+        self._publishLock = threading.Lock()
+        self._lastPublishedValues = None
+        self._lastPublishTime = None
+        self._forcedPublishPending = False
 
         self.maintenance_manager = plugin_reference
 
@@ -104,7 +113,7 @@ class TrackingService:
             self.startTime = None
             self._saveValues(force=True)
         self._logger.info("Tracking paused")
-        self._publishValues()
+        self._publishValues(force=True)
 
     def resumeTracking(self):
         with self._lock:
@@ -131,7 +140,7 @@ class TrackingService:
             self.startTime = None
             self._saveValues(force=True)
         self._logger.info("Tracking stopped")
-        self._publishValues()
+        self._publishValues(force=True)
 
     def processGCodeLine(self, gcodeLine: str):
         # if (self.currentTrackingState != self.TRACKING_STATE_TRACKING):
@@ -180,16 +189,39 @@ class TrackingService:
         except Exception:
             self._logger.exception("Saving or publishing the counters failed")
 
-    def _publishValues(self):
+    def _publishSnapshot(self):
         axis = self.getAxisTraveling()
-        self.maintenance_manager.update_maintenance_stats(
-            self.getCurrentTotalDuration(),
-            axis.x,
-            axis.y,
-            axis.z,
-            self.getExtrusionTraveling(),
-            self.trackingStartedDateTime,
-        )
+        return {
+            "trackingStarted": self.trackingStartedDateTime,
+            "printTime": self.getCurrentTotalDuration(),
+            "axisX": axis.x,
+            "axisY": axis.y,
+            "axisZ": axis.z,
+            "extrusion": list(self.getExtrusionTraveling()),
+        }
+
+    def _publishValues(self, force=False):
+        """Publishes changed counters; without force at most once per publishInterval."""
+        with self._publishLock:
+            force = force or self._forcedPublishPending
+            values = self._publishSnapshot()
+            if values == self._lastPublishedValues:
+                self._forcedPublishPending = False
+                return
+            if (
+                not force
+                and self._lastPublishTime is not None
+                and now() - self._lastPublishTime < self.publishInterval
+            ):
+                return
+
+            if not self.maintenance_manager.update_maintenance_stats(values):
+                # No MQTT plugin or broker offline: retried on the next tick.
+                self._forcedPublishPending = force
+                return
+            self._forcedPublishPending = False
+            self._lastPublishedValues = values
+            self._lastPublishTime = now()
 
     # ~~ storage
 

@@ -130,7 +130,19 @@ OctoPrint's *Control* tab are counted too. Not counted:
 
 - [MQTT](https://plugins.octoprint.org/plugins/mqtt/) — publishes the counters (seconds and
   millimetres) to a topic set in the plugin settings, by default
-  `octoPrint/plugin/MaintenanceManagerProPlus`. Without it, the topic setting has no effect.
+  `octoPrint/plugin/MaintenanceManagerProPlus`. Without it, the MQTT settings have no effect.
+  Only changed values are sent: at once when a print is paused or ends, at most once per
+  publish interval while printing (default 60 s), and otherwise whenever a value changes.
+  Messages are retained by default, so a new subscriber gets the current values right away:
+
+  ```json
+  {
+    "tracking_started_datetime": "2026-11-28T16:21:55",
+    "total_print_time": 3600,
+    "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
+    "_timestamp": 1764347000.5
+  }
+  ```
 
 ## Screenshots
 

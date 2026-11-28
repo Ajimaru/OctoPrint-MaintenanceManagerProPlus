@@ -5,4 +5,22 @@
             <input type="text" class="input-block-level" data-bind="value: settings.plugins.MaintenanceManagerProPlus.mqttTopic">
         </div>
     </div>
+    <div class="control-group">
+        <label class="control-label">{{ _('Publish interval') }}</label>
+        <div class="controls">
+            <div class="input-append">
+                <input type="number" min="1" step="1" class="input-mini" data-bind="value: settings.plugins.MaintenanceManagerProPlus.mqttInterval">
+                <span class="add-on">s</span>
+            </div>
+            <span class="help-block">{{ _('Only changed values are sent: while printing at most once per interval, at a pause or the end of a print at once.') }}</span>
+        </div>
+    </div>
+    <div class="control-group">
+        <div class="controls">
+            <label class="checkbox">
+                <input type="checkbox" data-bind="checked: settings.plugins.MaintenanceManagerProPlus.mqttRetain"> {{ _('Retain the message on the broker') }}
+            </label>
+            <span class="help-block">{{ _('New subscribers such as Home Assistant get the current values right away.') }}</span>
+        </div>
+    </div>
 </form>

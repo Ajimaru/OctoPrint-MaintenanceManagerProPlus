@@ -28,6 +28,8 @@ class MaintenanceManagerProPlusPlugin(
     def __init__(self):
         self.mqtt_publish = lambda *args, **kwargs: None
         self.mqtt_helper = None  # Initialize the attribute
+        # Logs a failing publish once instead of on every retry.
+        self._mqttFailing = False
 
     def initialize(self):
         self.maintenanceService = MaintenanceService()
@@ -44,41 +46,52 @@ class MaintenanceManagerProPlusPlugin(
 
         self.mqtt_helper = self._plugin_manager.get_helpers("mqtt", "mqtt_publish")
         self.tracking_service = TrackingService(self)
+        self._applyPublishInterval()
 
     def on_shutdown(self):
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
 
-    def update_maintenance_stats(
-        self,
-        total_time,
-        x_movement,
-        y_movement,
-        z_movement,
-        e_movement,
-        trackingStartedDateTime,
-    ):
-        # Your existing MQTT publishing logic here
-        if self.mqtt_helper:
-            topic = self._settings.get(["mqttTopic"])
-            payload = {
-                "tracking_started_datetime": trackingStartedDateTime.strftime(
-                    "%B %d, %Y at %H:%M"
-                ),
-                "total_print_time": total_time,
-                "axis_movement": {
-                    "x": x_movement,
-                    "y": y_movement,
-                    "z": z_movement,
-                    "e": e_movement,
-                },
-                "_timestamp": time.time(),
-            }
-            try:
-                self.mqtt_helper["mqtt_publish"](topic, payload, allow_queueing=True)
-                self._logger.info("Maintenance data published to MQTT.")
-            except Exception as e:
-                self._logger.error(f"Failed to publish to MQTT: {e}")
+    def update_maintenance_stats(self, values):
+        """Publishes the counters via OctoPrint-MQTT; returns False when nothing was sent."""
+        if not self.mqtt_helper:
+            return False
+
+        topic = self._settings.get(["mqttTopic"])
+        payload = {
+            "tracking_started_datetime": values["trackingStarted"].isoformat(
+                timespec="seconds"
+            ),
+            "total_print_time": values["printTime"],
+            "axis_movement": {
+                "x": values["axisX"],
+                "y": values["axisY"],
+                "z": values["axisZ"],
+                "e": sum(values["extrusion"]),
+            },
+            "_timestamp": time.time(),
+        }
+        try:
+            # Without queueing a disconnected broker returns False and the
+            # caller retries, so an outage never piles up messages.
+            result = self.mqtt_helper["mqtt_publish"](
+                topic,
+                payload,
+                retained=self._settings.get_boolean(["mqttRetain"]),
+                allow_queueing=False,
+            )
+        except Exception as e:
+            if not self._mqttFailing:
+                self._logger.warning("Failed to publish to MQTT: %s", e)
+            self._mqttFailing = True
+            return False
+
+        self._mqttFailing = False
+        if result is False:
+            self._logger.debug("MQTT broker not connected, publishing later")
+            return False
+        self._logger.debug("Maintenance data published to MQTT.")
+        return True
 
     def on_event(self, event, payload):
         if event == Events.PRINT_STARTED:
@@ -111,8 +124,20 @@ class MaintenanceManagerProPlusPlugin(
     def get_settings_defaults(self):
         return dict(
             installed_version=self._plugin_version,
-            mqttTopic="octoPrint/plugin/MaintenanceManagerProPlus",  
+            mqttTopic="octoPrint/plugin/MaintenanceManagerProPlus",
+            mqttInterval=60,
+            mqttRetain=True,
         )
+
+    def on_settings_save(self, data):
+        octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
+        self._applyPublishInterval()
+
+    def _applyPublishInterval(self):
+        interval = self._settings.get_int(["mqttInterval"])
+        if interval is None:
+            interval = TrackingService.PUBLISH_INTERVAL
+        self.trackingService.publishInterval = max(1, interval)
 
     ## ~~ TemplatePlugin mixin
     def get_template_configs(self):
@@ -161,15 +186,6 @@ class MaintenanceManagerProPlusPlugin(
                 pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases/download/{target_version}/master.zip",
             )
         )
-
-    # def on_settings_save(self, data):
-    #     old_mqttTopic = self._settings.get(["mqttTopic"])
-
-    #     octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
-
-    #     new_mqttTopic = self._settings.get(["mqttTopic"])
-
-    #     self._logger.info("MaintenanceManagerProPlus settings saved.")
 
 
 # If you want your plugin to be registered within OctoPrint under a different name than what you defined in setup.py

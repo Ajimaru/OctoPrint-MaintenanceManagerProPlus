@@ -1,24 +1,29 @@
 # coding=utf-8
 from __future__ import absolute_import
 
-import sys
-import time
 import json
+import logging
 import os
+import shutil
+import threading
+from datetime import datetime
 from time import perf_counter as now
 
-from datetime import datetime
-
-from octoprint_MaintenanceManagerProPlus.utils import StringUtils
-from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
-from octoprint_MaintenanceManagerProPlus.utils.odometer import Vector3D
 from octoprint.util import RepeatedTimer
+
+from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 
 
 class TrackingService:
+    # Timer tick; it also drives the MQTT publishing.
     STORAGE_TIMER_INTERVAL = 1.0
+    # Changed counters are written at most this often (seconds), state changes at once.
+    SAVE_INTERVAL = 60.0
 
     STORAGE_FILENAME = "trackingValues.json"
+    BACKUP_SUFFIX = ".bak"
+    TEMP_SUFFIX = ".tmp"
+    DAMAGED_SUFFIX = ".damaged-"
 
     TRACKING_STATE_STOPPED = "stopped"
     TRACKING_STATE_TRACKING = "tracking"
@@ -36,186 +41,119 @@ class TrackingService:
         self.extrusionTraveling = None
 
         self._isInitiallized = False
+        self._logger = logging.getLogger(__name__)
+        # Guards the tracking state and the file against the timer thread.
+        self._lock = threading.RLock()
+        self._storageTimer = None
+        self._lastSavedValues = None
+        self._lastSaveTime = None
 
         self.maintenance_manager = plugin_reference
 
-        pass
-
-    def initialize(self, pluinDataFolder, logger=None):
-        self.pluginDataFolder = pluinDataFolder
+    def initialize(self, pluginDataFolder, logger=None):
+        if logger is not None:
+            self._logger = logger
+        self.pluginDataFolder = pluginDataFolder
 
         self._loadInitialValues()
         self.odometer = Odometer(
             totalAxisTraveling=self.axisTraveling,
             totalExtrusionTraveleing=self.extrusionTraveling,
         )
-
-        if self.trackingStartedDateTime == None:
+        if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
-            self._saveCurrentValues()
 
+        # Also writes a missing or restored file right away.
+        self._saveValues(force=True)
         self._initStorageTimer()
-
         self._isInitiallized = True
-        pass
 
-    def _storageTimerFunction(self):
-        self._saveCurrentValues()
-        # print(".")
-        pass
+    def shutdown(self):
+        if self._storageTimer is not None:
+            self._storageTimer.cancel()
+            self._storageTimer = None
+        if self._isInitiallized:
+            self._saveValues(force=True)
 
-    def _initStorageTimer(self):
-        storageTimer = RepeatedTimer(
-            self.STORAGE_TIMER_INTERVAL, self._storageTimerFunction
-        )
-        storageTimer.start()
-
-    def _loadInitialValues(self):
-        result = {}
-        try:
-            storageFileLocation = os.path.join(
-                self.pluginDataFolder, self.STORAGE_FILENAME
-            )
-            f = open(storageFileLocation, "rt")
-            dictAsJson = json.load(f)
-            result = dictAsJson
-
-            # assign last values
-            dateTimeStr = result["trackingStartedDateTime"]
-            if dateTimeStr != None:
-                self.trackingStartedDateTime = datetime.strptime(
-                    dateTimeStr, "%Y-%m-%d %H:%M:%S.%f"
-                )
-
-            self.totalDuration = result["totalDuration"]
-            if "axisTraveling.x" in result:
-                x = result["axisTraveling.x"]
-                y = result["axisTraveling.y"]
-                z = result["axisTraveling.z"]
-
-                self.axisTraveling = Vector3D(x, y, z)
-
-            self.extrusionTraveling = result["extrusionTraveling"]
-
-        except Exception as e:
-            # Firsttime we expect FileNotFoundError
-            if type(e) != FileNotFoundError:
-                print("BOOOOOMMMM")
-                print(e)
-
-    def _saveCurrentValues(self):
-        currentTotalDuration = self.getCurrentTotalDuration()
-        axisTraveling = self.getAxisTraveling()
-        extrusionTraveling = self.getExtrusionTraveling()
-
-        axis = Vector3D(1.0, 2.0, 3.0)
-        valuesAsDict = {
-            "trackingStartedDateTime": self.trackingStartedDateTime,
-            "totalDuration": self.totalDuration,
-            "axisTraveling.x": axisTraveling.x,
-            "axisTraveling.y": axisTraveling.y,
-            "axisTraveling.z": axisTraveling.z,
-            "extrusionTraveling": extrusionTraveling,
-        }
-        dictAsJson = json.dumps(valuesAsDict, indent=4, default=str)
-
-        storageFileLocation = os.path.join(self.pluginDataFolder, self.STORAGE_FILENAME)
-        f = open(storageFileLocation, "wt")
-        f.write(dictAsJson)
-        f.close()
-
-        self.maintenance_manager.update_maintenance_stats(
-            self.totalDuration,
-            axisTraveling.x,
-            axisTraveling.y,
-            axisTraveling.z,
-            extrusionTraveling,
-            self.trackingStartedDateTime,
-        )
-
-        pass
+    # ~~ tracking state
 
     def startTracking(self):
-        if self._isInitiallized == False or self.pluginDataFolder == None:
-            raise AssertionError(
-                "Before you start, you need to call 'initialize' and assign a pluginDataFolder"
-            )
-        if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
-            raise AssertionError(
-                "Start Tracking not possible, because tracking is currently not stopped. Current state: "
-                + self.currentTrackingState
-            )
-        print("Start Tracking ")
-
-        self.currentTrackingState = self.TRACKING_STATE_TRACKING
-        self.startTime = now()
-        pass
+        if not self._isInitiallized:
+            raise AssertionError("Call 'initialize' before tracking")
+        with self._lock:
+            if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
+                self._logger.warning(
+                    "Print started while tracking is %s, ignored",
+                    self.currentTrackingState,
+                )
+                return
+            self.currentTrackingState = self.TRACKING_STATE_TRACKING
+            self.startTime = now()
+        self._logger.info("Tracking started")
 
     def pauseTracking(self):
-        if self.currentTrackingState != self.TRACKING_STATE_TRACKING:
-            raise AssertionError(
-                "Pause Tracking not possible, because tracking is currently not tracking. Current state: "
-                + self.currentTrackingState
-            )
-        print("Pause Tracking ")
-        self.currentTrackingState = self.TRACKING_STATE_PAUSE
-
-        # nowTime = int(now())
-        # startTime = int(self.startTime)
-        # currentDuration = (nowTime - startTime)
-        # self.totalDuration = self.totalDuration + currentDuration
-        self.totalDuration = self._calcTotalDuration()
-
-        self._saveCurrentValues()
+        with self._lock:
+            if self.currentTrackingState != self.TRACKING_STATE_TRACKING:
+                self._logger.warning(
+                    "Print paused while tracking is %s, ignored",
+                    self.currentTrackingState,
+                )
+                return
+            self.totalDuration = self._calcTotalDuration()
+            self.currentTrackingState = self.TRACKING_STATE_PAUSE
+            self.startTime = None
+            self._saveValues(force=True)
+        self._logger.info("Tracking paused")
+        self._publishValues()
 
     def resumeTracking(self):
-        if self.currentTrackingState != self.TRACKING_STATE_PAUSE:
-            raise AssertionError(
-                "Resume Tracking not possible, because tracking is currently not paused. Current state: "
-                + self.currentTrackingState
-            )
-        print("Resume Tracking ")
-        self.currentTrackingState = self.TRACKING_STATE_TRACKING
-        self.startTime = now()
+        with self._lock:
+            if self.currentTrackingState != self.TRACKING_STATE_PAUSE:
+                self._logger.warning(
+                    "Print resumed while tracking is %s, ignored",
+                    self.currentTrackingState,
+                )
+                return
+            self.currentTrackingState = self.TRACKING_STATE_TRACKING
+            self.startTime = now()
+        self._logger.info("Tracking resumed")
 
     def stopTracking(self):
-        # if (self.currentTrackingState != self.TRACKING_STATE_TRACKING and self.currentTrackingState != self.TRACKING_STATE_PAUSE):
-        #     raise AssertionError("Stop Tracking not possible, because tracking is currently not tracking. Current state: "+self.currentTrackingState)
-        print("Stop Tracking ")
-        self.currentTrackingState = self.TRACKING_STATE_STOPPED
-
-        if self.currentTrackingState != self.TRACKING_STATE_PAUSE:
-            nowTime = int(now())
-            startTime = int(self.startTime)
-            currentDuration = nowTime - startTime
-            self.totalDuration = self.totalDuration + currentDuration
-
-        self._saveCurrentValues()
+        with self._lock:
+            if self.currentTrackingState == self.TRACKING_STATE_STOPPED:
+                # Expected: OctoPrint follows a cancel with a PrintFailed event.
+                self._logger.debug("Print ended while tracking is stopped, ignored")
+                return
+            # A pause has already added the last active segment.
+            if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
+                self.totalDuration = self._calcTotalDuration()
+            self.currentTrackingState = self.TRACKING_STATE_STOPPED
+            self.startTime = None
+            self._saveValues(force=True)
+        self._logger.info("Tracking stopped")
+        self._publishValues()
 
     def processGCodeLine(self, gcodeLine: str):
         # if (self.currentTrackingState != self.TRACKING_STATE_TRACKING):
         #     raise AssertionError("Process Tracking not possible, because tracking is currently not tracking. Current state: "+self.currentTrackingState)
         # print("Process Tracking ")
         self.odometer.processGCodeLine(gcodeLine)
-        pass
 
     def getTrackingSince(self):
         return self.trackingStartedDateTime
 
-    # Get the totalDuration of this tracking. Can be called after pause or stop, NOT in betweeen. Use getCurrentTotalDuration if you need it in between.
+    # Closed segments only; use getCurrentTotalDuration() while a print is running.
     def getTotalDuration(self):
         return self.totalDuration
 
-    # Calculates the currentTotalDuration
     def getCurrentTotalDuration(self):
-        if (
-            self.currentTrackingState == self.TRACKING_STATE_PAUSE
-            or self.currentTrackingState == self.TRACKING_STATE_STOPPED
-            or self.startTime == None
-        ):
-            return self.totalDuration
-
-        return self._calcTotalDuration()
+        with self._lock:
+            if (
+                self.currentTrackingState != self.TRACKING_STATE_TRACKING
+                or self.startTime is None
+            ):
+                return self.totalDuration
+            return self._calcTotalDuration()
 
     def getAxisTraveling(self):
         return self.odometer.getTotalAxisTraveling()
@@ -224,33 +162,153 @@ class TrackingService:
         return self.odometer.getTotalExtrusionTraveling()
 
     def _calcTotalDuration(self):
-        nowTime = int(now())
-        startTime = int(self.startTime)
-        currentDuration = nowTime - startTime
-        return self.totalDuration + currentDuration
+        return self.totalDuration + int(now()) - int(self.startTime)
 
+    # ~~ timer
 
-if __name__ == "__main__":
-    service = TrackingService()
-    service.initialize(".")
+    def _initStorageTimer(self):
+        self._storageTimer = RepeatedTimer(
+            self.STORAGE_TIMER_INTERVAL, self._storageTimerFunction
+        )
+        self._storageTimer.start()
 
-    service.startTracking()
-    service.processGCodeLine("123")
-    time.sleep(3)
-    service.processGCodeLine("G1 X50 Y25.3 E22.4")
-    service.pauseTracking()
-    time.sleep(5)
-    service.resumeTracking()
-    service.processGCodeLine("G1 X60 Y35.3 E32.4")
-    time.sleep(4)
-    service.stopTracking()
-    # service.startTracking()
-    # time.sleep(4)
+    def _storageTimerFunction(self):
+        # RepeatedTimer ends its thread on an exception, so none may escape.
+        try:
+            self._saveValues()
+            self._publishValues()
+        except Exception:
+            self._logger.exception("Saving or publishing the counters failed")
 
-    print("*************")
-    print(
-        "Final Total-Duration: " + StringUtils.secondsToText(service.getTotalDuration())
-    )
+    def _publishValues(self):
+        axis = self.getAxisTraveling()
+        self.maintenance_manager.update_maintenance_stats(
+            self.getCurrentTotalDuration(),
+            axis.x,
+            axis.y,
+            axis.z,
+            self.getExtrusionTraveling(),
+            self.trackingStartedDateTime,
+        )
 
-    print("Axis-Traveling: " + str(service.getAxisTraveling()))
-    print("Extrusion-Traveling: " + str(service.getExtrusionTraveling()))
+    # ~~ storage
+
+    def _storagePath(self, suffix=""):
+        return os.path.join(self.pluginDataFolder, self.STORAGE_FILENAME + suffix)
+
+    def _loadInitialValues(self):
+        damaged = False
+        for suffix in ("", self.BACKUP_SUFFIX):
+            path = self._storagePath(suffix)
+            if not os.path.exists(path):
+                continue
+            try:
+                values = self._readValues(path)
+            except Exception as error:
+                damaged = True
+                self._moveAside(path, error)
+                continue
+
+            self.trackingStartedDateTime = values["trackingStartedDateTime"]
+            self.totalDuration = values["totalDuration"]
+            self.axisTraveling = values["axisTraveling"]
+            self.extrusionTraveling = values["extrusionTraveling"]
+            if suffix:
+                self._logger.warning("Counters restored from %s", path)
+            return
+
+        if damaged:
+            self._logger.error("No readable counter file left, counting starts at zero")
+
+    @staticmethod
+    def _readValues(path):
+        with open(path, "rt", encoding="utf-8") as f:
+            data = json.load(f)
+
+        started = data["trackingStartedDateTime"]
+        extrusion = [float(value) for value in data["extrusionTraveling"]]
+        if not extrusion:
+            raise ValueError("no extrusion values")
+        return {
+            "trackingStartedDateTime": (
+                datetime.fromisoformat(started) if started else None
+            ),
+            "totalDuration": int(data["totalDuration"]),
+            "axisTraveling": Vector3D(
+                float(data["axisTraveling.x"]),
+                float(data["axisTraveling.y"]),
+                float(data["axisTraveling.z"]),
+            ),
+            "extrusionTraveling": extrusion,
+        }
+
+    def _moveAside(self, path, error):
+        # An unreadable file is kept for manual recovery instead of being overwritten.
+        target = "{}{}{}".format(
+            path, self.DAMAGED_SUFFIX, datetime.now().strftime("%Y%m%d-%H%M%S")
+        )
+        try:
+            os.replace(path, target)
+        except OSError:
+            self._logger.exception(
+                "Counter file %s is unreadable (%s) and could not be moved aside",
+                path,
+                error,
+            )
+            return
+        self._logger.error(
+            "Counter file %s is unreadable (%s), kept as %s", path, error, target
+        )
+
+    def _currentValues(self):
+        axis = self.getAxisTraveling()
+        return {
+            "trackingStartedDateTime": self.trackingStartedDateTime.isoformat(),
+            "totalDuration": self.getCurrentTotalDuration(),
+            "axisTraveling.x": axis.x,
+            "axisTraveling.y": axis.y,
+            "axisTraveling.z": axis.z,
+            "extrusionTraveling": list(self.getExtrusionTraveling()),
+        }
+
+    def _saveValues(self, force=False):
+        """Writes changed counters; without force at most once per SAVE_INTERVAL."""
+        with self._lock:
+            values = self._currentValues()
+            if values == self._lastSavedValues:
+                return
+            if (
+                not force
+                and self._lastSaveTime is not None
+                and now() - self._lastSaveTime < self.SAVE_INTERVAL
+            ):
+                return
+
+            # A failed write is retried after SAVE_INTERVAL, not on every tick.
+            self._lastSaveTime = now()
+            try:
+                self._writeValues(values)
+            except Exception:
+                self._logger.exception(
+                    "Writing the counters to %s failed", self._storagePath()
+                )
+                return
+            self._lastSavedValues = values
+
+    def _writeValues(self, values):
+        """Replaces the file atomically and keeps the previous version as backup."""
+        path = self._storagePath()
+        tempPath = self._storagePath(self.TEMP_SUFFIX)
+        with open(tempPath, "wt", encoding="utf-8") as f:
+            json.dump(values, f, indent=4)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            # The backup is best effort and must not block the write itself.
+            try:
+                shutil.copyfile(path, self._storagePath(self.BACKUP_SUFFIX))
+            except OSError:
+                self._logger.warning(
+                    "Could not update the backup of %s", path, exc_info=True
+                )
+        os.replace(tempPath, path)

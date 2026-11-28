@@ -14,6 +14,7 @@ from octoprint_MaintenanceManagerProPlus.services.TrackingService import Trackin
 class MaintenanceManagerProPlusPlugin(
     MaintenanceManagerProPlusAPI,
     octoprint.plugin.StartupPlugin,
+    octoprint.plugin.ShutdownPlugin,
     octoprint.plugin.SettingsPlugin,
     octoprint.plugin.AssetPlugin,
     octoprint.plugin.TemplatePlugin,
@@ -41,6 +42,10 @@ class MaintenanceManagerProPlusPlugin(
 
         self.mqtt_helper = self._plugin_manager.get_helpers("mqtt", "mqtt_publish")
         self.tracking_service = TrackingService(self)
+
+    def on_shutdown(self):
+        # Keeps the time of a running print and stops the storage timer.
+        self.trackingService.shutdown()
 
     def update_maintenance_stats(
         self,

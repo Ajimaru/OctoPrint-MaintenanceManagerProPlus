@@ -108,6 +108,12 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 The current values are shown in a popup in the lower right corner of OctoPrint's UI, and
 can be published via MQTT (see [Optional plugins](#optional-plugins)).
 
+The counters are saved at most once a minute while they change, and at once when a print
+is paused or ends and when OctoPrint shuts down, so a crash or power cut loses at most the
+last minute. The file is replaced atomically and its previous version is kept as
+`trackingValues.json.bak`; an unreadable file is renamed to
+`trackingValues.json.damaged-<date>` and the backup is used instead.
+
 Travel is calculated from the `G0`/`G1` commands OctoPrint sends to the printer. Moves from
 OctoPrint's *Control* tab are counted too. Not counted:
 
@@ -139,7 +145,7 @@ The counters live in `data/<plugin identifier>/trackingValues.json` inside OctoP
 folder (`~/.octoprint` on OctoPi). To keep them, stop OctoPrint, copy
 `data/MaintenanceManager/trackingValues.json` to `data/MaintenanceManagerProPlus/`
 (replacing the file there, if any) and start OctoPrint again. While OctoPrint is running,
-the plugin overwrites that file every second.
+the plugin rewrites that file, so copy it only while OctoPrint is stopped.
 
 Good to know:
 

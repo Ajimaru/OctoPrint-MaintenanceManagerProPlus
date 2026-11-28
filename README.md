@@ -114,10 +114,10 @@ minute while they change, and at once when a print is paused or ends and when Oc
 shuts down, so a crash or power cut loses at most the last minute. An unreadable database
 is renamed to `maintenanceManagerProPlus.db.damaged-<date>` and a new one is started.
 
-Travel is calculated from the `G0`/`G1` commands OctoPrint sends to the printer. Moves from
-OctoPrint's *Control* tab are counted too. Not counted:
+Travel is calculated from the moves (`G0`/`G1`) and arcs (`G2`/`G3`) OctoPrint sends to the
+printer; arcs are measured along the curve, so arc fitting in the slicer or ArcWelder makes
+no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted:
 
-- arc moves (`G2`/`G3`) — with arc fitting in the slicer, travel comes out too low
 - homing, and moves started on the printer's own display
 - prints running from the printer's SD card (their print time is counted)
 - extruders other than the first

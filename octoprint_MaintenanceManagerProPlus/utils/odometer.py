@@ -121,6 +121,39 @@ regex_command = re.compile(
 )
 """Regex for a GCODE command."""
 
+# Arc planes as in Marlin: first axis, second axis, linear axis and the offset codes
+# of the first and second axis.
+ARC_PLANES = {
+    "G17": ("x", "y", "z", "I", "J"),
+    "G18": ("z", "x", "y", "K", "I"),
+    "G19": ("y", "z", "x", "J", "K"),
+}
+
+# An arc whose target is this close to its start is a full circle (Marlin's NEAR).
+ARC_EPSILON = 0.000001
+
+
+def _arcTravel(radius, startAngle, sweep):
+    """Distance covered on each of the two plane axes by a circular arc.
+
+    Between multiples of 90 degrees both coordinates change monotonically, so the arc
+    is split there and the coordinate changes of the pieces are summed up.
+    """
+    low, high = sorted((startAngle, startAngle + sweep))
+    quarter = math.pi / 2
+    angles = [low]
+    k = math.floor(low / quarter) + 1
+    while k * quarter < high:
+        angles.append(k * quarter)
+        k += 1
+    angles.append(high)
+
+    first = second = 0.0
+    for a, b in zip(angles, angles[1:]):
+        first += abs(math.cos(b) - math.cos(a))
+        second += abs(math.sin(b) - math.sin(a))
+    return first * radius, second * radius
+
 
 class Odometer(object):
 
@@ -154,6 +187,7 @@ class Odometer(object):
         self.relativeMode = False
         self.duplicationMode = False
         self.scale = 1.0
+        self.arcPlane = "G17"
         self.lastPos = Vector3D(0.0, 0.0, 0.0)
         self.pos = Vector3D(0.0, 0.0, 0.0)
         # self.totalAxisTraveling = Vector3D(0.0, 0.0, 0.0)
@@ -175,7 +209,8 @@ class Odometer(object):
         self.lastPos = self.pos
         self.lastTotalExtrusion = self.totalExtrusion.copy()
 
-        move = False
+        # Per-axis distance of this line, None if the head did not move
+        travel = None
         match = regex_command.search(line)
         gcode = tool = None
         if match:
@@ -191,187 +226,21 @@ class Odometer(object):
             x = self._getCodeFloat(line, "X")
             y = self._getCodeFloat(line, "Y")
             z = self._getCodeFloat(line, "Z")
-            e = self._getCodeFloat(line, "E")
-            f = self._getCodeFloat(line, "F")
 
+            self.pos = self._targetPosition(x, y, z)
             if x is not None or y is not None or z is not None:
-                # this is a move
-                move = True
-            else:
-                # print head stays on position
-                move = False
+                travel = abs(self.pos - self.lastPos)
+            self._processExtrusion(self._getCodeFloat(line, "E"))
 
-            oldPos = self.pos
+        elif gcode in ("G2", "G3"):  # Arc move, G2 clockwise
+            arc = self._processArc(gcode == "G2", line)
+            # The firmware rejects an arc without a valid center, so nothing moves
+            if arc is not None:
+                self.pos, travel = arc
+                self._processExtrusion(self._getCodeFloat(line, "E"))
 
-            # Use new coordinates if provided. If not provided, use prior coordinates (minus tool offset)
-            # in absolute and 0.0 in relative mode.
-            newPos = Vector3D(
-                x * self.scale if x is not None else (0.0 if self.relativeMode else self.pos.x),
-                y * self.scale if y is not None else (0.0 if self.relativeMode else self.pos.y),
-                z * self.scale if z is not None else (0.0 if self.relativeMode else self.pos.z),
-            )
-
-            if self.relativeMode:
-                # Relative mode: add to current position
-                self.pos += newPos
-            else:
-                # Absolute mode: apply tool offsets
-                self.pos = newPos
-
-            # if f is not None and f != 0:
-            #     feedrate = f
-
-            if e is not None:
-                if self.relativeMode or self.relativeE:
-                    # e is already relative, nothing to do
-                    pass
-                else:
-                    e -= self.currentE[self.currentExtruder]
-
-                # If move with extrusion, calculate new min/max coordinates of model
-                # if e > 0 and move:
-                #     # extrusion and move -> oldPos & pos relevant for print area & dimensions
-                #     self._minMax.record(oldPos)
-                #     self._minMax.record(pos)
-
-                self.totalExtrusion[self.currentExtruder] += e
-                self.currentE[self.currentExtruder] += e
-                self.maxExtrusion[self.currentExtruder] = max(
-                    self.maxExtrusion[self.currentExtruder], self.totalExtrusion[self.currentExtruder]
-                )
-
-                if self.currentExtruder == 0 and len(self.currentE) > 1 and self.duplicationMode:
-                    # Copy first extruder length to other extruders
-                    for i in range(1, len(self.currentE)):
-                        self.totalExtrusion[i] += e
-                        self.currentE[i] += e
-                        self.maxExtrusion[i] = max(self.maxExtrusion[i], self.totalExtrusion[i])
-            else:
-                e = 0
-
-            # # move time in x, y, z, will be 0 if no movement happened
-            # moveTimeXYZ = abs((oldPos - pos).length / feedrate)
-            #
-            # # time needed for extruding, will be 0 if no extrusion happened
-            # extrudeTime = abs(e / feedrate)
-            #
-            # # time to add is maximum of both
-            # totalMoveTimeMinute += max(moveTimeXYZ, extrudeTime)
-            #
-            # # process layers if there's extrusion
-            # if e:
-            #     self._track_layer(pos)
-        # - arc movement not used at the moment
-        if gcode in ("xxxG2", "xxxG3"):  # Arc Move
-            x = self._getCodeFloat(line, "X")
-            y = self._getCodeFloat(line, "Y")
-            z = self._getCodeFloat(line, "Z")
-            e = self._getCodeFloat(line, "E")
-            i = self._getCodeFloat(line, "I")
-            j = self._getCodeFloat(line, "J")
-            r = self._getCodeFloat(line, "R")
-            f = self._getCodeFloat(line, "F")
-
-            # this is a move or print head stays on position
-            move = (
-                x is not None
-                or y is not None
-                or z is not None
-                or i is not None
-                or j is not None
-                or r is not None
-            )
-
-            oldPos = self.pos
-
-            # Use new coordinates if provided. If not provided, use prior coordinates (minus tool offset)
-            # in absolute and 0.0 in relative mode.
-            newPos = Vector3D(
-                x * self.scale if x is not None else (0.0 if self.relativeMode else self.pos.x),
-                y * self.scale if y is not None else (0.0 if self.relativeMode else self.pos.y),
-                z * self.scale if z is not None else (0.0 if self.relativeMode else self.pos.z),
-            )
-
-            if self.relativeMode:
-                # Relative mode: add to current position
-                self.pos += newPos
-            else:
-                # Absolute mode: apply tool offsets
-                self.pos = newPos
-
-            # if f is not None and f != 0:
-            #     feedrate = f
-
-            # get radius and offset
-            i = 0 if i is None else i
-            j = 0 if j is None else j
-            r = math.sqrt(i * i + j * j) if r is None else r
-
-            # calculate angles
-            centerArc = Vector3D(oldPos.x + i, oldPos.y + j, oldPos.z)
-            startAngle = math.atan2(oldPos.y - centerArc.y, oldPos.x - centerArc.x)
-            endAngle = math.atan2(self.pos.y - centerArc.y, self.pos.x - centerArc.x)
-
-            if gcode == "G2":
-                startAngle, endAngle = endAngle, startAngle
-            if startAngle < 0:
-                startAngle += math.pi * 2
-            if endAngle < 0:
-                endAngle += math.pi * 2
-
-            # from now on we only think in counter-clockwise direction
-            if e is not None:
-                if self.relativeMode or self.relativeE:
-                    # e is already relative, nothing to do
-                    pass
-                else:
-                    e -= self.currentE[self.currentExtruder]
-
-                # If move with extrusion, calculate new min/max coordinates of model
-                # if e > 0 and move:
-                #     # extrusion and move -> oldPos & pos relevant for print area & dimensions
-                #     self._minMax.record(oldPos)
-                #     self._minMax.record(self.pos)
-                #     self._addArcMinMax(
-                #         self._minMax, startAngle, endAngle, centerArc, r
-                #     )
-
-                self.totalExtrusion[self.currentExtruder] += e
-                self.currentE[self.currentExtruder] += e
-                self.maxExtrusion[self.currentExtruder] = max(
-                    self.maxExtrusion[self.currentExtruder], self.totalExtrusion[self.currentExtruder]
-                )
-
-                if self.currentExtruder == 0 and len(self.currentE) > 1 and self.duplicationMode:
-                    # Copy first extruder length to other extruders
-                    for i in range(1, len(self.currentE)):
-                        self.totalExtrusion[i] += e
-                        self.currentE[i] += e
-                        self.maxExtrusion[i] = max(self.maxExtrusion[i], self.totalExtrusion[i])
-            else:
-                e = 0
-
-            # # move time in x, y, z, will be 0 if no movement happened
-            # moveTimeXYZ = abs((oldPos - pos).length / feedrate)
-            #
-            # # time needed for extruding, will be 0 if no extrusion happened
-            # extrudeTime = abs(e / feedrate)
-            #
-            # # time to add is maximum of both
-            # totalMoveTimeMinute += max(moveTimeXYZ, extrudeTime)
-            #
-            # # process layers if there's extrusion
-            # if e:
-            #     self._track_layer(
-            #         pos,
-            #         {
-            #             "startAngle": startAngle,
-            #             "endAngle": endAngle,
-            #             "center": centerArc,
-            #             "radius": r,
-            #         },
-            #     )
-
+        elif gcode in ARC_PLANES:  # Plane for arcs
+            self.arcPlane = gcode
         elif gcode == "G20":  # Units are inches
             self.scale = 25.4
         elif gcode == "G21":  # Units are mm
@@ -428,26 +297,110 @@ class Odometer(object):
         elif gcode == "M83":  # Relative E
             self.relativeE = True
 
-        if (move):
-            currentAxisTraveling = self.pos - self.lastPos
-            self.totalAxisTraveling.x = self.totalAxisTraveling.x + abs(currentAxisTraveling.x)
-            self.totalAxisTraveling.y = self.totalAxisTraveling.y + abs(currentAxisTraveling.y)
-            self.totalAxisTraveling.z = self.totalAxisTraveling.z + abs(currentAxisTraveling.z)
-            # print("LastPosition: " + str(self.lastPos)+ " NewPosition:" + str(self.pos))
-            # print("Moved: " + str(currentAxisTraveling))
-            # print("TotalTraveling: " + str(self.totalAxisTraveling))
-
+        if travel is not None:
+            self.totalAxisTraveling.x = self.totalAxisTraveling.x + travel.x
+            self.totalAxisTraveling.y = self.totalAxisTraveling.y + travel.y
+            self.totalAxisTraveling.z = self.totalAxisTraveling.z + travel.z
 
         currentExtrusionTraveling = self._calcCurrentExtrusionTraveleing(self.totalExtrusion, self.lastTotalExtrusion)
         self.totalExtrusionTraveleing = self._calcTotalExtrusionTraveling(currentExtrusionTraveling, self.totalExtrusionTraveleing)
-        # print("******")
-        # print("CurrentExtrusion: " + str(self.currentE))
-        # print("TotalExtrusion: " + str(self.totalExtrusion))
-        # # print("MaxExtrusion: " + str(self.maxExtrusion))
-        # print("currentExtrusionTraveling: " + str(currentExtrusionTraveling))
-        # print("totalExtrusionTraveleing: " + str(self.totalExtrusionTraveleing))
-        # print("******")
-        pass
+
+    def _targetPosition(self, x, y, z):
+        """End point of a move; an omitted axis keeps its position."""
+        if self.relativeMode:
+            return self.pos + (
+                x * self.scale if x is not None else 0.0,
+                y * self.scale if y is not None else 0.0,
+                z * self.scale if z is not None else 0.0,
+            )
+        return Vector3D(
+            x * self.scale if x is not None else self.pos.x,
+            y * self.scale if y is not None else self.pos.y,
+            z * self.scale if z is not None else self.pos.z,
+        )
+
+    def _processExtrusion(self, e):
+        if e is None:
+            return
+        if not (self.relativeMode or self.relativeE):
+            # absolute E: the amount is the difference to the current value
+            e -= self.currentE[self.currentExtruder]
+
+        self.totalExtrusion[self.currentExtruder] += e
+        self.currentE[self.currentExtruder] += e
+        self.maxExtrusion[self.currentExtruder] = max(
+            self.maxExtrusion[self.currentExtruder], self.totalExtrusion[self.currentExtruder]
+        )
+
+        if self.currentExtruder == 0 and len(self.currentE) > 1 and self.duplicationMode:
+            # Copy first extruder length to other extruders
+            for i in range(1, len(self.currentE)):
+                self.totalExtrusion[i] += e
+                self.currentE[i] += e
+                self.maxExtrusion[i] = max(self.maxExtrusion[i], self.totalExtrusion[i])
+
+    def _processArc(self, clockwise, line):
+        """End point and per-axis travel of a G2/G3 arc, None if the arc is invalid.
+
+        Follows Marlin: I/J/K are relative to the start, R > 0 takes the short way,
+        R < 0 the long way, and an arc ending at its start is a full circle.
+        """
+        first, second, linear, firstOffset, secondOffset = ARC_PLANES[self.arcPlane]
+        start = self.pos
+        target = self._targetPosition(
+            self._getCodeFloat(line, "X"),
+            self._getCodeFloat(line, "Y"),
+            self._getCodeFloat(line, "Z"),
+        )
+        p0, q0 = getattr(start, first), getattr(start, second)
+        p1, q1 = getattr(target, first), getattr(target, second)
+        endsAtStart = abs(p1 - p0) < ARC_EPSILON and abs(q1 - q0) < ARC_EPSILON
+
+        # Offset from the start to the center
+        offsetP = offsetQ = 0.0
+        r = self._getCodeFloat(line, "R")
+        if r is not None:
+            r *= self.scale
+            if r and not endsAtStart:
+                dx, dy = p1 - p0, q1 - q0
+                d = math.hypot(dx, dy)
+                sign = -1.0 if clockwise != (r < 0) else 1.0
+                h2 = (r - d / 2) * (r + d / 2)
+                h = math.sqrt(h2) if h2 > 0 else 0.0
+                offsetP = (p0 + p1) / 2 - sign * h * dy / d - p0
+                offsetQ = (q0 + q1) / 2 + sign * h * dx / d - q0
+        else:
+            offsetP = (self._getCodeFloat(line, firstOffset) or 0.0) * self.scale
+            offsetQ = (self._getCodeFloat(line, secondOffset) or 0.0) * self.scale
+        if not offsetP and not offsetQ:
+            return None
+
+        centerP, centerQ = p0 + offsetP, q0 + offsetQ
+        radius = math.hypot(offsetP, offsetQ)
+        startAngle = math.atan2(-offsetQ, -offsetP)
+
+        if endsAtStart:
+            sweep = -2 * math.pi if clockwise else 2 * math.pi
+        else:
+            # Signed angle from the start vector to the target vector
+            tP, tQ = p1 - centerP, q1 - centerQ
+            sweep = math.atan2(-offsetP * tQ + offsetQ * tP, -offsetP * tP - offsetQ * tQ)
+            if clockwise and sweep > 0:
+                sweep -= 2 * math.pi
+            elif not clockwise and sweep < 0:
+                sweep += 2 * math.pi
+
+        travelP, travelQ = _arcTravel(radius, startAngle, sweep)
+        # The firmware ends with a straight segment if the target is not on the circle
+        endAngle = startAngle + sweep
+        travelP += abs(p1 - (centerP + radius * math.cos(endAngle)))
+        travelQ += abs(q1 - (centerQ + radius * math.sin(endAngle)))
+
+        travel = Vector3D(0.0, 0.0, 0.0)
+        setattr(travel, first, travelP)
+        setattr(travel, second, travelQ)
+        setattr(travel, linear, abs(getattr(target, linear) - getattr(start, linear)))
+        return target, travel
 
 
     def getTotalAxisTraveling(self):

@@ -1,10 +1,12 @@
 # coding=utf-8
 from __future__ import absolute_import
 
+import logging
 import time
 
 import octoprint.plugin
 from octoprint.events import Events
+from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.services.MaintenanceService import MaintenanceService
@@ -175,12 +177,25 @@ class MaintenanceManagerProPlusPlugin(
 # can be overwritten via __plugin_xyz__ control properties. See the documentation for that.
 __plugin_name__ = "MaintenanceManagerProPlus Plugin"
 
-# Starting with OctoPrint 1.4.0 OctoPrint will also support to run under Python 3 in addition to the deprecated
-# Python 2. New plugins should make sure to run under both versions for now. Uncomment one of the following
-# compatibility flags according to what Python versions your plugin supports!
-# __plugin_pythoncompat__ = ">=2.7,<3" # only python 2
-__plugin_pythoncompat__ = ">=3,<4"  # only python 3
-# __plugin_pythoncompat__ = ">=2.7,<4" # python 2 and 3
+__plugin_pythoncompat__ = ">=3.11,<3.15"
+
+# OctoPrint only gates the Python version on its own. __plugin_check__ runs before the
+# plugin is loaded and refuses the load on OctoPrint 1.x; ">=2.0.0" also accepts the
+# 2.0.0 release candidates.
+OCTOPRINT_COMPAT = ">=2.0.0"
+
+
+def __plugin_check__():
+    if is_octoprint_compatible(OCTOPRINT_COMPAT):
+        return True
+
+    logging.getLogger("octoprint.plugins.MaintenanceManagerProPlus").error(
+        "MaintenanceManagerProPlus requires OctoPrint %s, but this is OctoPrint %s. "
+        "The plugin will not be loaded. Please update OctoPrint.",
+        OCTOPRINT_COMPAT,
+        get_octoprint_version_string(),
+    )
+    return False
 
 
 def __plugin_load__():

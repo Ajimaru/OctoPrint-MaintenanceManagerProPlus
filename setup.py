@@ -32,7 +32,9 @@ plugin_url = "https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus"
 # The plugin's license. Can be overwritten within OctoPrint's internal data via __plugin_license__ in the plugin module
 plugin_license = "AGPLv3"
 
-# Any additional requirements besides OctoPrint should be listed here
+# Any additional requirements besides OctoPrint should be listed here.
+# OctoPrint itself is left out on purpose: pip would upgrade a 1.x core to 2.x instead of
+# refusing the install. __plugin_check__ declines to load the plugin on 1.x.
 plugin_requires = []
 
 ### --------------------------------------------------------------------------------------------------------------------
@@ -59,7 +61,7 @@ plugin_ignored_packages = []
 # Example:
 #     plugin_requires = ["someDependency==dev"]
 #     additional_setup_parameters = {"dependency_links": ["https://github.com/someUser/someRepo/archive/master.zip#egg=someDependency-dev"]}
-additional_setup_parameters = {}
+additional_setup_parameters = {"python_requires": ">=3.11,<3.15"}
 
 ########################################################################################################################
 

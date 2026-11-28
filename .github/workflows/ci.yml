@@ -1,7 +1,7 @@
 name: CI
 
-# Runs the tests and checks that the plugin builds, installs and loads on both
-# OctoPrint generations, and that the JavaScript parses.
+# Runs the tests and checks that the plugin builds, installs and loads on OctoPrint 2.x
+# with each supported Python version, and that the JavaScript parses.
 on:
   push:
     branches: [master]
@@ -16,20 +16,13 @@ permissions:
 
 jobs:
   check:
-    name: Build & load (OctoPrint ${{ matrix.label }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    # Branch protection requires these checks by name; keep the format when editing.
+    name: Build & load (OctoPrint 2.x, Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # ubuntu-latest has no Python 3.9 any more.
-          - label: "1.x"
-            python: "3.9"
-            runner: ubuntu-24.04
-            octoprint: "OctoPrint>=1.11,<2"
-          - label: "2.x"
-            python: "3.13"
-            octoprint: "OctoPrint>=2,<3"
+        python: ["3.11", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +34,7 @@ jobs:
       - name: Install OctoPrint
         run: |
           python -m pip install --upgrade pip build setuptools wheel
-          python -m pip install "${{ matrix.octoprint }}"
+          python -m pip install "OctoPrint>=2,<3"
 
       # The tests import the plugin from the checkout (pythonpath in setup.cfg).
       - name: Run tests

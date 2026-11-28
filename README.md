@@ -19,8 +19,8 @@
 [![Made with Love][badge-love]](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus)
 
 [badge-license]: https://img.shields.io/github/license/Ajimaru/OctoPrint-MaintenanceManagerProPlus?style=flat-square&logo=gnu&logoColor=white
-[badge-python]: https://img.shields.io/badge/python-3.9%2B-blue.svg?style=flat-square&logo=python&logoColor=white
-[badge-octoprint]: https://img.shields.io/badge/OctoPrint-1.x%20%7C%202.x-blue.svg?style=flat-square&logo=octoprint&logoColor=white
+[badge-python]: https://img.shields.io/badge/python-3.11%2B-blue.svg?style=flat-square&logo=python&logoColor=white
+[badge-octoprint]: https://img.shields.io/badge/OctoPrint-2.0.0%2B-blue.svg?style=flat-square&logo=octoprint&logoColor=white
 [badge-release]: https://img.shields.io/github/v/release/Ajimaru/OctoPrint-MaintenanceManagerProPlus?style=flat-square&logo=github&logoColor=white
 [badge-prerelease]: https://img.shields.io/github/v/release/Ajimaru/OctoPrint-MaintenanceManagerProPlus?include_prereleases&label=prerelease&style=flat-square&logo=github&logoColor=white
 [badge-downloads]: https://img.shields.io/github/downloads/Ajimaru/OctoPrint-MaintenanceManagerProPlus/total.svg?style=flat-square&logo=github&logoColor=white
@@ -57,10 +57,10 @@ This fork is maintained by [Ajimaru](https://github.com/Ajimaru).
 
 ## Requirements
 
-- **OctoPrint 1.x or 2.x.** Last tested upstream with OctoPrint 1.7.2; a test on OctoPrint
-  2.x is still pending. On 2.x, travel is counted for printers connected through OctoPrint's
-  serial connector; other connectors are untested.
-- **Python 3.9 or newer.**
+- **OctoPrint 2.0.0 or newer**, tested with 2.0.2. The OctoPrint 1.x branch is **not
+  supported**: the plugin declines to load on a 1.x core. Travel is counted for printers
+  connected through OctoPrint's serial connector; other connectors are untested.
+- **Python 3.11 or newer** (up to 3.14).
 
 ## Installation
 

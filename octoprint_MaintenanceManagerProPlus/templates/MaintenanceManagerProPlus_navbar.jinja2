@@ -1,0 +1,25 @@
+<a href="javascript:void(0)"
+   class="dropdown-toggle"
+   data-toggle="dropdown"
+   title="{{ _('Maintenance counters') }}"
+   aria-label="{{ _('Maintenance counters') }}"
+   data-bind="visible: loginState.isUser">
+    <i class="fas fa-gauge-high"></i>
+    <b class="caret"></b>
+</a>
+<ul class="dropdown-menu mmpp-navbar-menu">
+    <li class="mmpp-navbar-counters">
+        <table>
+            <tbody data-bind="foreach: rows">
+                <tr>
+                    <th data-bind="text: label"></th>
+                    <td data-bind="text: text"></td>
+                </tr>
+            </tbody>
+        </table>
+        <span class="muted" data-bind="visible: rows().length === 0">{{ _('Loading…') }}</span>
+    </li>
+    <li class="divider"></li>
+    <li class="mmpp-navbar-since">{{ _('Tracking since') }} <span data-bind="text: trackingSince"></span></li>
+    <li><a href="javascript:void(0)" data-bind="click: openTab">{{ _('Details…') }}</a></li>
+</ul>

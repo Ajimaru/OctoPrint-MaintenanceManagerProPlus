@@ -1,19 +1,15 @@
-
-
 function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
-
     this.pluginId = pluginId;
     this.baseUrl = baseUrl;
 
-    //////////////////////////////////////////////////////////////////////////////// LOAD AdditionalSettingsValues
-    this.callTrackingInformation = function (responseHandler){
-        var urlToCall = this.baseUrl + "plugin/"+this.pluginId+"/trackingInformation";
+    // Raw counters; later changes arrive as plugin messages.
+    this.callCounters = function (responseHandler) {
         $.ajax({
-            url: urlToCall,
-            type: "GET"
-        }).always(function( data ){
-            responseHandler(data)
+            url: this.baseUrl + "plugin/" + this.pluginId + "/counters",
+            type: "GET",
+            dataType: "json"
+        }).done(function (data) {
+            responseHandler(data);
         });
-    }
-
+    };
 }

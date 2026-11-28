@@ -1,0 +1,15 @@
+<div class="mmpp-tab">
+    <h4>{{ _('Counters') }}</h4>
+    <table class="table table-condensed mmpp-counter-table">
+        <tbody data-bind="foreach: rows">
+            <tr>
+                <th data-bind="text: label"></th>
+                <td data-bind="text: text"></td>
+            </tr>
+        </tbody>
+    </table>
+    <p class="muted">
+        {{ _('Tracking since') }} <span data-bind="text: trackingSince"></span>.
+        {{ _("Counted from the plugin's first start and never reset automatically; moves from the Control tab count as well.") }}
+    </p>
+</div>

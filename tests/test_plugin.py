@@ -1,11 +1,12 @@
 """Tests for the plugin class and its module-level control properties."""
 
-import importlib
 import logging
 import os
+import re
 from datetime import datetime
 from unittest import mock
 
+import flask
 import octoprint.plugin
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
@@ -170,17 +171,107 @@ def test_every_template_config_has_a_template_file():
         assert os.path.isfile(os.path.join(templates, name)), name
 
 
-def test_string_utils_import_prints_nothing(capsys):
-    from octoprint_MaintenanceManagerProPlus.utils import StringUtils
-
-    importlib.reload(StringUtils)
-    assert capsys.readouterr().out == ""
+# ~~ UI
 
 
-def test_an_unknown_date_type_is_logged_not_printed(capsys, caplog):
-    from octoprint_MaintenanceManagerProPlus.utils import StringUtils
+def test_navbar_is_a_dropdown_and_the_tab_has_a_name():
+    configs = {c["type"]: c for c in MaintenanceManagerProPlusPlugin().get_template_configs()}
 
-    with caplog.at_level(logging.WARNING):
-        assert StringUtils.formatDateTime("2026-11-28") == ""
-    assert capsys.readouterr().out == ""
-    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert configs["navbar"]["classes"] == ["dropdown"]
+    assert configs["navbar"]["custom_bindings"] is True
+    assert configs["tab"]["name"] == "Maintenance"
+    assert configs["tab"]["custom_bindings"] is True
+
+
+def test_every_asset_exists():
+    base = os.path.join(os.path.dirname(plugin_module.__file__), "static")
+    for files in MaintenanceManagerProPlusPlugin().get_assets().values():
+        for name in files:
+            assert os.path.isfile(os.path.join(base, name)), name
+
+
+def test_the_popup_is_off_by_default():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+    defaults = plugin.get_settings_defaults()
+
+    assert defaults["showPopup"] is False
+    assert defaults["timeFormat"] == "dhms"
+
+
+def test_counters_payload_has_raw_values_and_a_unix_timestamp():
+    payload = MaintenanceManagerProPlusPlugin.countersPayload(VALUES)
+
+    assert payload == {
+        "trackingStarted": VALUES["trackingStarted"].timestamp(),
+        "printTime": 3600,
+        "axisX": 1110.0,
+        "axisY": 670.0,
+        "axisZ": 12.4,
+        "extrusion": [152.3],
+    }
+
+
+def test_counters_payload_without_a_start_date():
+    payload = MaintenanceManagerProPlusPlugin.countersPayload({**VALUES, "trackingStarted": None})
+
+    assert payload["trackingStarted"] is None
+
+
+def test_push_sends_the_payload_as_plugin_message():
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.push_counters(VALUES)
+
+    plugin._plugin_manager.send_plugin_message.assert_called_once_with(
+        "MaintenanceManagerProPlus",
+        {"counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES)},
+    )
+
+
+def test_counters_api_returns_the_raw_payload():
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.trackingService.getCounters.return_value = VALUES
+
+    with flask.Flask(__name__).app_context():
+        response = plugin.getCounters()
+
+    assert response.get_json() == {
+        "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES)
+    }
+
+
+def test_counters_api_before_initialisation():
+    plugin = make_plugin()
+
+    with flask.Flask(__name__).app_context():
+        response = plugin.getCounters()
+
+    assert response.get_json() == {"counters": None}
+
+
+def test_the_plugin_name_has_no_suffix():
+    # Shown in the settings dialog, the plugin manager and the update list.
+    assert plugin_module.__plugin_name__ == "MaintenanceManagerProPlus"
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+    info = plugin.get_update_information()
+    assert info["MaintenanceManagerProPlus"]["displayName"] == "MaintenanceManagerProPlus"
+
+
+def test_every_settings_tab_has_its_pane():
+    path = os.path.join(
+        os.path.dirname(plugin_module.__file__),
+        "templates",
+        "MaintenanceManagerProPlus_settings.jinja2",
+    )
+    with open(path, encoding="utf-8") as f:
+        template = f.read()
+
+    links = re.findall(r'href="#(mmpp_settings_tab_\w+)" data-toggle="tab"', template)
+    panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_settings_tab_\w+)"', template)
+    assert links == ["mmpp_settings_tab_display", "mmpp_settings_tab_mqtt"]
+    assert panes == links

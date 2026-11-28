@@ -1,1 +1,42 @@
-/* TODO: Have your plugin's CSS files generated to here. */
+/* Navbar menu: a compact two-column table of the counters. */
+.mmpp-navbar-menu .mmpp-navbar-counters,
+.mmpp-navbar-menu .mmpp-navbar-since {
+    padding: 3px 20px;
+    white-space: nowrap;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-since {
+    color: #999;
+    font-size: 90%;
+}
+
+.mmpp-navbar-menu table th,
+.mmpp-popup-table th {
+    font-weight: normal;
+    text-align: left;
+    padding-right: 16px;
+}
+
+/* Values right-aligned with even digit widths, so the columns line up. */
+.mmpp-navbar-menu table td,
+.mmpp-counter-table td,
+.mmpp-popup-table td {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.mmpp-counter-table {
+    width: auto;
+}
+
+.mmpp-counter-table th {
+    font-weight: normal;
+    padding-right: 32px;
+}
+
+.mmpp-popup-since {
+    margin-top: 4px;
+    font-size: 90%;
+    opacity: 0.8;
+}

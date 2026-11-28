@@ -105,8 +105,18 @@ Counted from the plugin's first start, kept across restarts and never reset auto
   so this is not the filament used
 - **Tracking start** — when counting began
 
-The current values are shown in a popup in the lower right corner of OctoPrint's UI, and
-can be published via MQTT (see [Optional plugins](#optional-plugins)).
+The current values are shown
+
+- in a **navbar menu**: click the gauge icon for a quick look at all counters
+- on the **Maintenance tab**, which will also hold maintenance tasks later on
+- optionally in a **popup** in the lower right corner, as in the original plugin; off by
+  default, switched on in the plugin settings
+
+They update live while printing. Distances are shown in millimetres below one metre and as
+metres or kilometres with three decimals above (`54.729 m`, `1.234 km`), with the decimal
+separator of OctoPrint's UI language. The print time reads `1d 04h 05m 09s`, or `28:05:09`
+if you pick that format in the plugin settings. The counters can also be published via MQTT
+(see [Optional plugins](#optional-plugins)).
 
 The counters are kept in an SQLite database, `data/<plugin identifier>/maintenanceManagerProPlus.db`
 inside OctoPrint's base folder (`~/.octoprint` on OctoPi). They are saved at most once a
@@ -144,9 +154,26 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
   }
   ```
 
-## Screenshots
+## API
 
-![Tracking display](screenshots/trackingDisplay.png "The tracking popup")
+`GET /plugin/MaintenanceManagerProPlus/counters` (logged-in users) returns the raw counters
+in seconds and millimetres, the tracking start as a Unix timestamp:
+
+```json
+{
+  "counters": {
+    "trackingStarted": 1764347000.0,
+    "printTime": 3600,
+    "axisX": 1110.0,
+    "axisY": 670.0,
+    "axisZ": 12.4,
+    "extrusion": [152.3]
+  }
+}
+```
+
+Changes reach the browser as plugin messages with the same `counters` object, at most once
+a second.
 
 ## Migrating from MaintenanceManager
 
@@ -160,7 +187,7 @@ database (see [Features](#features)) and does not read that file.
 Good to know:
 
 - **Uninstall or disable the original MaintenanceManager** — with both active, both count
-  and both show a popup.
+  and the original keeps showing its popup.
 - The default MQTT topic changed to `octoPrint/plugin/MaintenanceManagerProPlus`. Enter
   your old topic in the plugin settings, or update whatever reads it, such as Home Assistant.
 

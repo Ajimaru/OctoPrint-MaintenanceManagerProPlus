@@ -41,11 +41,15 @@ class FakeTimer:
 
 
 class FakePlugin:
-    """Records what would go out via MQTT; connected=False acts like a missing broker."""
+    """Records what would go out via MQTT and to the browser; connected=False acts like a missing broker."""
 
     def __init__(self):
         self.published = []
+        self.pushed = []
         self.connected = True
+
+    def push_counters(self, values):
+        self.pushed.append(values)
 
     def update_maintenance_stats(self, values):
         if not self.connected:
@@ -363,3 +367,58 @@ def test_nothing_is_published_without_mqtt(make_service, clock, timers):
     service.stopTracking()
 
     assert service.maintenance_manager.published == []
+
+
+# ~~ pushing to the browser
+
+
+def pushed(service, key="printTime"):
+    return [values[key] for values in service.maintenance_manager.pushed]
+
+
+def test_idle_pushes_only_changes(make_service, clock, timers):
+    service = make_service()
+    tick(timers)
+    tick(timers)
+    assert pushed(service, "axisX") == [0.0]
+
+    service.processGCodeLine("G1 X10")
+    tick(timers)
+    tick(timers)
+    assert pushed(service, "axisX") == [0.0, 10.0]
+
+
+def test_printing_pushes_once_per_tick_without_the_publish_interval(
+    make_service, clock, timers
+):
+    service = make_service()
+    service.publishInterval = 30
+    service.startTracking()
+    for _ in range(3):
+        clock.advance(1)
+        tick(timers)
+        tick(timers)  # nothing changed within the same second
+
+    assert pushed(service) == [1, 2, 3]
+
+
+def test_a_push_needs_no_mqtt(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.connected = False
+    service.startTracking()
+    clock.advance(2)
+    tick(timers)
+
+    assert service.maintenance_manager.published == []
+    assert pushed(service) == [2]
+
+
+def test_moves_are_counted_without_a_print(make_service):
+    service = make_service()
+    assert service.currentTrackingState == TrackingService.TRACKING_STATE_STOPPED
+
+    service.processGCodeLine("G91")
+    service.processGCodeLine("G1 X5 Y-3")  # a jog move from the Control tab
+
+    axis = service.getCounters()
+    assert (axis["axisX"], axis["axisY"]) == (5.0, 3.0)

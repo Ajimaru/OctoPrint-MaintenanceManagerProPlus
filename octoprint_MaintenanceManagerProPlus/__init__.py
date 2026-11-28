@@ -6,6 +6,7 @@ import socket
 import time
 
 import octoprint.plugin
+from flask_babel import gettext
 from octoprint.events import Events
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
@@ -113,6 +114,12 @@ class MaintenanceManagerProPlusPlugin(
         self._logger.debug("Maintenance data published to MQTT.")
         return True
 
+    def push_counters(self, values):
+        """Sends the counters to the browser clients (navbar, tab and popup)."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"counters": self.countersPayload(values)}
+        )
+
     def on_event(self, event, payload):
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
@@ -144,6 +151,10 @@ class MaintenanceManagerProPlusPlugin(
             mqttTopic="octoPrint/plugin/MaintenanceManagerProPlus",
             mqttInterval=60,
             mqttRetain=True,
+            # The navbar menu and the tab replace the popup; it stays as an option.
+            showPopup=False,
+            # "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09
+            timeFormat="dhms",
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
         )
@@ -161,17 +172,20 @@ class MaintenanceManagerProPlusPlugin(
     ## ~~ TemplatePlugin mixin
     def get_template_configs(self):
         return [
+            dict(type="navbar", custom_bindings=True, classes=["dropdown"]),
+            dict(type="tab", name=gettext("Maintenance"), custom_bindings=True),
             dict(type="settings", custom_bindings=False),
         ]
 
     ##~~ AssetPlugin mixin
     def get_assets(self):
-        # Define your plugin's asset files to automatically include in the
-        # core UI here.
         return {
-            "js": ["js/MaintenanceManagerProPlus.js", "js/MaintenanceManagerProPlus-APIClient.js"],
+            "js": [
+                "js/MaintenanceManagerProPlus-format.js",
+                "js/MaintenanceManagerProPlus-APIClient.js",
+                "js/MaintenanceManagerProPlus.js",
+            ],
             "css": ["css/MaintenanceManagerProPlus.css"],
-            "less": ["less/MaintenanceManagerProPlus.less"],
         }
 
     ##~~ Softwareupdate hook
@@ -181,7 +195,7 @@ class MaintenanceManagerProPlusPlugin(
         # for details.
         return dict(
             MaintenanceManagerProPlus=dict(
-                displayName="MaintenanceManagerProPlus Plugin",
+                displayName="MaintenanceManagerProPlus",
                 displayVersion=self._plugin_version,
                 # version check: github repository
                 type="github_release",
@@ -209,7 +223,7 @@ class MaintenanceManagerProPlusPlugin(
 # If you want your plugin to be registered within OctoPrint under a different name than what you defined in setup.py
 # ("OctoPrint-PluginSkeleton"), you may define that here. Same goes for the other metadata derived from setup.py that
 # can be overwritten via __plugin_xyz__ control properties. See the documentation for that.
-__plugin_name__ = "MaintenanceManagerProPlus Plugin"
+__plugin_name__ = "MaintenanceManagerProPlus"
 
 __plugin_pythoncompat__ = ">=3.11,<3.15"
 

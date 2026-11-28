@@ -4,39 +4,28 @@ from __future__ import absolute_import
 import flask
 import octoprint.plugin
 
-from octoprint_MaintenanceManagerProPlus.utils import StringUtils
-
 
 class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
+    @staticmethod
+    def countersPayload(values):
+        """Raw counters for the UI: seconds, millimetres and a Unix timestamp.
 
-    #######################################################################################   LOAD TRACKING INFORMATION
-    @octoprint.plugin.BlueprintPlugin.route("/trackingInformation", methods=["GET"])
-    def loadDatabaseMetaData(self):
+        The browser formats them, so units and date follow the viewer's settings.
+        """
+        started = values["trackingStarted"]
+        return {
+            "trackingStarted": started.timestamp() if started else None,
+            "printTime": values["printTime"],
+            "axisX": values["axisX"],
+            "axisY": values["axisY"],
+            "axisZ": values["axisZ"],
+            "extrusion": list(values["extrusion"]),
+        }
 
-        trackingInformation = None
-
-        if (self.trackingService != None):
-            trackingSince = self.trackingService.getTrackingSince()
-            totalPrintTime = self.trackingService.getCurrentTotalDuration()
-            axisTraveleing = self.trackingService.getAxisTraveling()
-            extrusionTraveleing = self.trackingService.getExtrusionTraveling()
-
-            trackingSince = StringUtils.formatDateTime(trackingSince)
-            totalPrintTime = StringUtils.secondsToText(totalPrintTime)
-            xMovement = StringUtils.mmToText(axisTraveleing.x)
-            yMovement = StringUtils.mmToText(axisTraveleing.y)
-            zMovement = StringUtils.mmToText(axisTraveleing.z)
-
-            eMovement = StringUtils.mmToText(extrusionTraveleing[0])
-            trackingInformation = {
-                "trackingSince": trackingSince,
-                "totalPrintTime": totalPrintTime,
-                "xMovement": xMovement,
-                "yMovement": yMovement,
-                "zMovement": zMovement,
-                "eMovement": eMovement
-            }
-        return flask.jsonify({
-            "trackingInformation": trackingInformation
-        })
-
+    @octoprint.plugin.BlueprintPlugin.route("/counters", methods=["GET"])
+    def getCounters(self):
+        trackingService = getattr(self, "trackingService", None)
+        counters = None
+        if trackingService is not None:
+            counters = self.countersPayload(trackingService.getCounters())
+        return flask.jsonify({"counters": counters})

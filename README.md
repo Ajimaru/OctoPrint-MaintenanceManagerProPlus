@@ -26,9 +26,9 @@
 [badge-downloads]: https://img.shields.io/github/downloads/Ajimaru/OctoPrint-MaintenanceManagerProPlus/total.svg?style=flat-square&logo=github&logoColor=white
 [badge-love]: https://img.shields.io/badge/made_with-%E2%9D%A4%EF%B8%8F-ff69b4?style=flat-square
 
-An OctoPrint plugin that works like an odometer for your printer: it adds up the print time
-and the travel of every axis and the extruder, so you can plan maintenance such as
-tightening belts or greasing rails.
+An OctoPrint plugin that works like an odometer for your printer: it adds up the print time,
+how long the heaters were on and the travel of every axis and the extruder, so you can plan
+maintenance such as tightening belts, greasing rails or replacing a heater cartridge.
 
 ## Disclaimer
 
@@ -59,7 +59,8 @@ This fork is maintained by [Ajimaru](https://github.com/Ajimaru).
 
 - **OctoPrint 2.0.0 or newer**, tested with 2.0.2. The OctoPrint 1.x branch is **not
   supported**: the plugin declines to load on a 1.x core. Travel is counted for printers
-  connected through OctoPrint's serial connector; other connectors are untested.
+  connected through OctoPrint's serial connector. Print time and heater time come from
+  OctoPrint itself and work with every connector that passes on temperatures.
 - **Python 3.11 or newer** (up to 3.14).
 
 ## Installation
@@ -99,6 +100,15 @@ All released versions are listed on the
 Counted from the plugin's first start, kept across restarts and never reset automatically:
 
 - **Print time** — the total time of all prints, from start to end or cancel; pauses are not counted
+- **Heater time** — how long the heated bed, each hotend and the chamber heater had a target
+  temperature above zero, printing or not, so preheating counts as well. Counted are the
+  heaters of the printer profile (*Heated bed*, *Heated chamber*, the number of extruders,
+  one for a shared nozzle); each shows up once the printer has reported it. The Bambu
+  connector reports only the active nozzle and the Moonraker connector only the first
+  extruder. With further heaters, such as a second extruder, the Moonraker connector
+  currently passes on no temperatures at all
+  ([MoonrakerConnector #2](https://github.com/OctoPrint/OctoPrint-MoonrakerConnector/issues/2)).
+  A chamber heater OctoPrint does not know as a heater, such as a Panda Breath, is not counted
 - **Axis travel** — the distance moved on X, Y and Z, each axis counted on its own
   (a diagonal move adds to both X and Y)
 - **Extruder travel** — the distance the extruder motor moved, retractions included,
@@ -114,8 +124,8 @@ The current values are shown
 
 They update live while printing. Distances are shown in millimetres below one metre and as
 metres or kilometres with three decimals above (`54.729 m`, `1.234 km`), with the decimal
-separator of OctoPrint's UI language. The print time reads `1d 04h 05m 09s`, or `28:05:09`
-if you pick that format in the plugin settings. The counters can also be published via MQTT
+separator of OctoPrint's UI language. Times read `1d 04h 05m 09s`, or `28:05:09` if you
+pick that format in the plugin settings. The counters can also be published via MQTT
 (see [Optional plugins](#optional-plugins)).
 
 The counters are kept in an SQLite database, `data/<plugin identifier>/maintenanceManagerProPlus.db`
@@ -139,7 +149,8 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
 ## Optional plugins
 
 - [MQTT](https://plugins.octoprint.org/plugins/mqtt/) — publishes the counters (seconds and
-  millimetres) to a topic set in the plugin settings, by default
+  millimetres, heater times by OctoPrint's heater name) to a topic set in the plugin
+  settings, by default
   `octoPrint/plugin/MaintenanceManagerProPlus`. Without it, the MQTT settings have no effect.
   Only changed values are sent: at once when a print is paused or ends, at most once per
   publish interval while printing (default 60 s), and otherwise whenever a value changes.
@@ -150,6 +161,7 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
     "tracking_started_datetime": "2026-11-28T16:21:55",
     "total_print_time": 3600,
     "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
+    "heater_on_time": {"bed": 5400, "tool0": 4000},
     "_timestamp": 1764347000.5
   }
   ```
@@ -167,7 +179,8 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "axisX": 1110.0,
     "axisY": 670.0,
     "axisZ": 12.4,
-    "extrusion": [152.3]
+    "extrusion": [152.3],
+    "heaterTime": {"bed": 5400, "tool0": 4000}
   }
 }
 ```

@@ -8,6 +8,7 @@ from time import perf_counter as now
 
 from octoprint.util import RepeatedTimer
 
+from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 
 
@@ -33,6 +34,7 @@ class TrackingService:
         self.totalDuration = 0
         self.axisTraveling = None
         self.extrusionTraveling = None
+        self.heaterTime = HeaterTime()
 
         self._isInitiallized = False
         self._logger = logging.getLogger(__name__)
@@ -142,6 +144,13 @@ class TrackingService:
         # Counted in every state, so jog moves from the Control tab add up as well.
         self.odometer.processGCodeLine(gcodeLine)
 
+    def processTemperatures(self, data):
+        """Takes one temperature update from OctoPrint; heaters count printing or not."""
+        # Taken before the lock, which a database write may hold for a moment.
+        timestamp = now()
+        with self._lock:
+            self.heaterTime.update(data, timestamp)
+
     def getTrackingSince(self):
         return self.trackingStartedDateTime
 
@@ -182,6 +191,10 @@ class TrackingService:
             "axisY": axis.y,
             "axisZ": axis.z,
             "extrusion": list(self.getExtrusionTraveling()),
+            # Whole seconds, so a push or save follows a visible change only.
+            "heaterTime": {
+                name: int(seconds) for name, seconds in self.heaterTime.totals().items()
+            },
         }
 
     # ~~ timer
@@ -251,6 +264,7 @@ class TrackingService:
         self.totalDuration = values["printTime"]
         self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
         self.extrusionTraveling = list(values["extrusion"])
+        self.heaterTime = HeaterTime(values["heaterTime"])
 
     def _saveValues(self, force=False):
         """Writes changed counters; without force at most once per SAVE_INTERVAL."""

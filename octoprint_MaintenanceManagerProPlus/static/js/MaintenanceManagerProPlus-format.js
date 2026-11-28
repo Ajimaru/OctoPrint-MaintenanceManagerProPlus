@@ -89,10 +89,71 @@
         return labels;
     }
 
+    // Number of an OctoPrint tool heater ("tool2" -> 2), null for other names.
+    function toolIndex(name) {
+        var match = /^tool(\d+)$/.exec(name);
+        return match ? parseInt(match[1], 10) : null;
+    }
+
+    function hasHeater(heaters, name) {
+        return Object.prototype.hasOwnProperty.call(heaters, name);
+    }
+
+    // The rows shown in navbar, tab and popup: times first, then distances.
+    // Heaters appear once the printer has reported them; hotends are numbered from 1
+    // unless the first one is the only one.
+    function counterRows(counters, options) {
+        if (!counters) {
+            return [];
+        }
+        var labels = options.labels;
+        var time = function (seconds) {
+            return formatPrintTime(seconds, options.timeFormat);
+        };
+        var distance = function (mm) {
+            return formatDistance(mm, options.locale);
+        };
+        var heaters = counters.heaterTime || {};
+
+        var rows = [{label: labels.printTime, text: time(counters.printTime)}];
+        if (hasHeater(heaters, "bed")) {
+            rows.push({label: labels.bedHeater, text: time(heaters.bed)});
+        }
+        var tools = Object.keys(heaters)
+            .map(toolIndex)
+            .filter(function (index) {
+                return index !== null;
+            })
+            .sort(function (a, b) {
+                return a - b;
+            });
+        tools.forEach(function (index) {
+            var label = labels.hotendHeater;
+            if (tools.length > 1 || index > 0) {
+                label += " " + (index + 1);
+            }
+            rows.push({label: label, text: time(heaters["tool" + index])});
+        });
+        if (hasHeater(heaters, "chamber")) {
+            rows.push({label: labels.chamberHeater, text: time(heaters.chamber)});
+        }
+
+        rows.push({label: labels.axisX, text: distance(counters.axisX)});
+        rows.push({label: labels.axisY, text: distance(counters.axisY)});
+        rows.push({label: labels.axisZ, text: distance(counters.axisZ)});
+        var extrusion = counters.extrusion && counters.extrusion.length ? counters.extrusion : [0];
+        var extruders = extruderLabels(extrusion.length, labels.extruder);
+        extrusion.forEach(function (mm, index) {
+            rows.push({label: extruders[index], text: distance(mm)});
+        });
+        return rows;
+    }
+
     var api = {
         formatDistance: formatDistance,
         formatPrintTime: formatPrintTime,
-        extruderLabels: extruderLabels
+        extruderLabels: extruderLabels,
+        counterRows: counterRows
     };
 
     if (typeof module !== "undefined" && module.exports) {

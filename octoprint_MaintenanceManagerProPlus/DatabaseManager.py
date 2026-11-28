@@ -7,6 +7,7 @@ from datetime import datetime
 from peewee import DatabaseError, OperationalError, SqliteDatabase
 
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
+from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
@@ -14,9 +15,9 @@ from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 1
+CURRENT_DATABASE_SCHEME_VERSION = 2
 
-MODELS = [PluginMetaDataModel, CountersModel]
+MODELS = [PluginMetaDataModel, CountersModel, HeaterTimeModel]
 # Journal files belong to their database and move with it.
 SIDE_FILE_SUFFIXES = ("-journal", "-wal", "-shm")
 
@@ -62,8 +63,12 @@ class DatabaseManager:
             row = CountersModel.get_or_none(
                 CountersModel.instanceName == self.instanceName
             )
-        if row is None:
-            return None
+            if row is None:
+                return None
+            heaters = HeaterTimeModel.select().where(
+                HeaterTimeModel.instanceName == self.instanceName
+            )
+            heaterTime = {heater.heater: heater.seconds for heater in heaters}
         return {
             "trackingStarted": row.trackingStarted,
             "printTime": row.printTime,
@@ -71,6 +76,7 @@ class DatabaseManager:
             "axisY": row.axisY,
             "axisZ": row.axisZ,
             "extrusion": [row.extrusionT0],
+            "heaterTime": heaterTime,
         }
 
     def saveCounters(self, values):
@@ -94,20 +100,72 @@ class DatabaseManager:
                 )
                 if changed == 0:
                     CountersModel.create(instanceName=self.instanceName, **fields)
+                for heater, seconds in values.get("heaterTime", {}).items():
+                    self._saveHeaterTime(heater, seconds, fields["updated"])
+
+    def _saveHeaterTime(self, heater, seconds, updated):
+        changed = (
+            HeaterTimeModel.update(seconds=seconds, updated=updated)
+            .where(
+                (HeaterTimeModel.instanceName == self.instanceName)
+                & (HeaterTimeModel.heater == heater)
+            )
+            .execute()
+        )
+        if changed == 0:
+            HeaterTimeModel.create(
+                instanceName=self.instanceName,
+                heater=heater,
+                seconds=seconds,
+                updated=updated,
+            )
 
     def _checkSchemeVersion(self):
         key = PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
         row = PluginMetaDataModel.get_or_none(PluginMetaDataModel.key == key)
         if row is None:
+            # A new database: create_tables has just made the current scheme.
             PluginMetaDataModel.create(
                 key=key, value=str(CURRENT_DATABASE_SCHEME_VERSION)
             )
-        elif int(row.value) > CURRENT_DATABASE_SCHEME_VERSION:
+            return
+        version = int(row.value)
+        if version > CURRENT_DATABASE_SCHEME_VERSION:
             self._logger.warning(
                 "The counter database has scheme version %s, this plugin knows %s",
                 row.value,
                 CURRENT_DATABASE_SCHEME_VERSION,
             )
+            return
+        if version < CURRENT_DATABASE_SCHEME_VERSION:
+            self._upgradeScheme(version, row)
+
+    def _upgradeScheme(self, fromVersion, row):
+        """Runs the upgrade steps in one transaction; a failure keeps the old version."""
+        steps = {1: self._upgradeFrom1To2}
+        version = fromVersion
+        try:
+            with self._database.atomic():
+                while version < CURRENT_DATABASE_SCHEME_VERSION:
+                    steps[version]()
+                    version += 1
+                row.value = str(version)
+                row.save()
+        except Exception:
+            # Tried again on the next start. Counters that need a missing column cannot be
+            # loaded then, and TrackingService does not write what it could not load.
+            self._logger.exception(
+                "Upgrading the counter database from scheme version %s failed",
+                fromVersion,
+            )
+            return
+        self._logger.info(
+            "Upgraded the counter database to scheme version %s", version
+        )
+
+    def _upgradeFrom1To2(self):
+        # The heater time table is new; create_tables has already made it.
+        pass
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

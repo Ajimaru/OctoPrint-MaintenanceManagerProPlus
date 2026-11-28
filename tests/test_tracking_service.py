@@ -422,3 +422,69 @@ def test_moves_are_counted_without_a_print(make_service):
 
     axis = service.getCounters()
     assert (axis["axisX"], axis["axisY"]) == (5.0, 3.0)
+
+
+# ~~ heater on-time
+
+
+def temps(**heaters):
+    data = {"time": 0}
+    for name, target in heaters.items():
+        data[name] = {"actual": 20.0, "target": target}
+    return data
+
+
+def heat(service, clock, seconds, **heaters):
+    """Temperature updates every two seconds, as OctoPrint polls with a target set."""
+    service.processTemperatures(temps(**heaters))
+    for _ in range(int(seconds // 2)):
+        clock.advance(2)
+        service.processTemperatures(temps(**heaters))
+
+
+def test_heater_time_counts_without_a_print(make_service, clock):
+    service = make_service()
+    heat(service, clock, 600, bed=60.0, tool0=200.0, tool1=0.0)
+
+    assert service.currentTrackingState == TrackingService.TRACKING_STATE_STOPPED
+    assert service.getCounters()["heaterTime"] == {"bed": 600, "tool0": 600, "tool1": 0}
+
+
+def test_heater_time_is_whole_seconds(make_service, clock):
+    service = make_service()
+    service.processTemperatures(temps(bed=60.0))
+    clock.advance(1.7)
+    service.processTemperatures(temps(bed=60.0))
+
+    assert service.getCounters()["heaterTime"] == {"bed": 1}
+
+
+def test_heater_time_is_saved_and_survives_a_restart(make_service, clock, timers):
+    service = make_service()
+    heat(service, clock, TrackingService.SAVE_INTERVAL, bed=60.0, chamber=40.0)
+    tick(timers)
+
+    assert stored(service)["heaterTime"] == {"bed": 60, "chamber": 60}
+    restarted = make_service()
+    restarted.processTemperatures(temps(bed=60.0))
+    clock.advance(2)
+    restarted.processTemperatures(temps(bed=0.0))
+    assert restarted.getCounters()["heaterTime"] == {"bed": 62, "chamber": 60}
+
+
+def test_heater_time_is_pushed_once_per_tick(make_service, clock, timers):
+    service = make_service()
+    tick(timers)
+    heat(service, clock, 4, tool0=200.0)
+    tick(timers)
+    tick(timers)
+
+    assert pushed(service, "heaterTime") == [{}, {"tool0": 4}]
+
+
+def test_shutdown_saves_the_heater_time(make_service, clock):
+    service = make_service()
+    heat(service, clock, 10, tool0=200.0)
+    service.shutdown()
+
+    assert stored(service)["heaterTime"] == {"tool0": 10}

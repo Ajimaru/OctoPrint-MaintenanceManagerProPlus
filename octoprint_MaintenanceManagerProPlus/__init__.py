@@ -12,7 +12,11 @@ from octoprint.util.version import get_octoprint_version_string, is_octoprint_co
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+    TemperatureListener,
+)
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
+from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 
 
 class MaintenanceManagerProPlusPlugin(
@@ -40,6 +44,12 @@ class MaintenanceManagerProPlusPlugin(
         self.databaseManager.initialize()
         self.trackingService = TrackingService(self)
         self.trackingService.initialize(self.databaseManager, self._logger)
+        self.temperatureListener = TemperatureListener(
+            self.trackingService, self._profileHeaters
+        )
+
+    def _profileHeaters(self):
+        return profileHeaters(self._printer_profile_manager.get_current_or_default())
 
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
@@ -67,8 +77,11 @@ class MaintenanceManagerProPlusPlugin(
 
         self.mqtt_helper = self._plugin_manager.get_helpers("mqtt", "mqtt_publish")
         self._applyPublishInterval()
+        # Temperature updates come from every connector, unlike the G-code hooks.
+        self._printer.register_callback(self.temperatureListener)
 
     def on_shutdown(self):
+        self._printer.unregister_callback(self.temperatureListener)
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         self.databaseManager.close()
@@ -90,6 +103,8 @@ class MaintenanceManagerProPlusPlugin(
                 "z": values["axisZ"],
                 "e": sum(values["extrusion"]),
             },
+            # Seconds with a target temperature set, by OctoPrint heater name.
+            "heater_on_time": dict(values["heaterTime"]),
             "_timestamp": time.time(),
         }
         try:

@@ -1,6 +1,8 @@
 """Tests for the plugin class and its module-level control properties."""
 
+import importlib
 import logging
+import os
 from datetime import datetime
 from unittest import mock
 
@@ -158,3 +160,27 @@ def test_saving_the_settings_applies_the_publish_interval(monkeypatch):
     plugin._settings.values["mqttInterval"] = "0"
     plugin.on_settings_save({})
     assert plugin.trackingService.publishInterval == 1
+
+
+def test_every_template_config_has_a_template_file():
+    plugin = MaintenanceManagerProPlusPlugin()
+    templates = os.path.join(os.path.dirname(plugin_module.__file__), "templates")
+    for config in plugin.get_template_configs():
+        name = "MaintenanceManagerProPlus_{}.jinja2".format(config["type"])
+        assert os.path.isfile(os.path.join(templates, name)), name
+
+
+def test_string_utils_import_prints_nothing(capsys):
+    from octoprint_MaintenanceManagerProPlus.utils import StringUtils
+
+    importlib.reload(StringUtils)
+    assert capsys.readouterr().out == ""
+
+
+def test_an_unknown_date_type_is_logged_not_printed(capsys, caplog):
+    from octoprint_MaintenanceManagerProPlus.utils import StringUtils
+
+    with caplog.at_level(logging.WARNING):
+        assert StringUtils.formatDateTime("2026-11-28") == ""
+    assert capsys.readouterr().out == ""
+    assert [record.levelname for record in caplog.records] == ["WARNING"]

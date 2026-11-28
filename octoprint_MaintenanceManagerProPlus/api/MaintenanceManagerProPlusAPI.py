@@ -1,13 +1,8 @@
 # coding=utf-8
 from __future__ import absolute_import
 
-import logging
-
-import octoprint.plugin
-import datetime
 import flask
-from flask import jsonify, request, make_response, Response, send_file, abort
-import json
+import octoprint.plugin
 
 from octoprint_MaintenanceManagerProPlus.utils import StringUtils
 

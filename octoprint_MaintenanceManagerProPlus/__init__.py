@@ -11,7 +11,6 @@ from octoprint.util.version import get_octoprint_version_string, is_octoprint_co
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
-from octoprint_MaintenanceManagerProPlus.services.MaintenanceService import MaintenanceService
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 
 
@@ -34,7 +33,6 @@ class MaintenanceManagerProPlusPlugin(
         self._mqttFailing = False
 
     def initialize(self):
-        self.maintenanceService = MaintenanceService()
         self.databaseManager = DatabaseManager(
             self.get_plugin_data_folder(), self._resolveInstanceName(), self._logger
         )
@@ -67,7 +65,6 @@ class MaintenanceManagerProPlusPlugin(
         )
 
         self.mqtt_helper = self._plugin_manager.get_helpers("mqtt", "mqtt_publish")
-        self.tracking_service = TrackingService(self)
         self._applyPublishInterval()
 
     def on_shutdown(self):
@@ -138,10 +135,7 @@ class MaintenanceManagerProPlusPlugin(
     def sentGCodeHook(
         self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs
     ):
-        # self.maintenanceService.analyseGCode(gcode, cmd) # cmd = M110 N0, gcode = M110
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
-
-        return
 
     ##~~ SettingsPlugin mixin
     def get_settings_defaults(self):
@@ -167,7 +161,6 @@ class MaintenanceManagerProPlusPlugin(
     ## ~~ TemplatePlugin mixin
     def get_template_configs(self):
         return [
-            dict(type="navbar", custom_bindings=False),
             dict(type="settings", custom_bindings=False),
         ]
 

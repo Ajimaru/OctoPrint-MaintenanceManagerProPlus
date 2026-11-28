@@ -1,6 +1,10 @@
 # coding=utf-8
 from __future__ import absolute_import
+
 import datetime
+import logging
+
+_logger = logging.getLogger(__name__)
 
 # result is a string: "15.11.2020 20:21"
 def formatDateTime(dateTimeValue):
@@ -11,7 +15,7 @@ def formatDateTime(dateTimeValue):
 		elif (type(dateTimeValue) is datetime.date):
 			result = dateTimeValue.strftime('%d.%m.%Y')
 		else:
-			print("error formating type '"+str(type(dateTimeValue))+"' with value '"+str(dateTimeValue)+"'")
+			_logger.warning("Cannot format %s value %r as a date", type(dateTimeValue).__name__, dateTimeValue)
 	return result
 
 
@@ -61,6 +65,3 @@ def mmToText(mm):
     #          ("{}m".format(minutes) if not days and minutes else "") + \
     #          ("{}s".format(seconds) if not days and not hours and seconds else "0s")
 	return result
-
-mm = 1111111
-print(mmToText(mm))

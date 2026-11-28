@@ -454,37 +454,3 @@ class Odometer(object):
             return None
 
         return result
-
-
-
-
-if __name__ == "__main__":
-    print("START !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-    odometer = Odometer()
-
-    odometer.processGCodeLine("G0 X12")
-    # odometer.processGCodeLine("G0 X-12")
-    # odometer.processGCodeLine("G91")
-    # odometer.processGCodeLine("G0 X-1")
-    # odometer.processGCodeLine("G0 X12")
-
-    # odometer.processGCodeLine("G0 E12")
-    # odometer.processGCodeLine("G91")
-    # odometer.processGCodeLine("G0 E-13")
-
-
-
-    # odometer.processGCodeLine("G2 X125 Y32 I10.5 J10.5")
-    # odometer.processGCodeLine("G0 F1500 ; set the feedrate to 1500 mm/min")
-    # odometer.processGCodeLine("G1 X90.6 Y13.8 ; move to 90.6mm on the X axis and 13.8mm on the Y axis")
-
-    # filename = "/Users/o0632/Library/Application Support/OctoPrint/uploads/prusa22-messschieber_boden.gcode"
-    filename = "/Users/o0632/0_Projekte/3DDruck/OctoPrint/OctoPrint-MaintenanceManager/testdata/xyzCalibration_cube.gcode"
-    lines = None
-    with open(filename) as file:
-        lines = file.readlines()
-    for line in lines:
-        odometer.processGCodeLine(line)
-
-    print("Axis-Traveling: " + str(odometer.getTotalAxisTraveling()))
-    print("Extrusion-Traveling: " + str(odometer.getTotalExtrusionTraveling()))

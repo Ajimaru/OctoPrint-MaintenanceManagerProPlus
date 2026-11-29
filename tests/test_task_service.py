@@ -299,3 +299,29 @@ def test_the_offered_counters_follow_the_reported_heaters(make_service, tracking
     assert "heater:bed" not in service.availableCounters()
     tracking.counters["heaterTime"] = {"tool0": 1, "bed": 0}
     assert "heater:bed" in service.availableCounters()
+
+
+def test_the_schedule_has_open_tasks_with_a_forecast_and_the_done_ones(
+    make_service, clock
+):
+    service = make_service()
+    service.create({"name": "Belts", "intervalDays": 30})
+    service.create(nozzle(interval=7200))
+    once = service.create({"name": "Once", "intervalDays": 5, "recurring": False})
+    clock.value += DAY
+    service.markDone(once["id"], {"note": "done"}, payload)
+
+    schedule = service.schedule(NOW, NOW + 7 * DAY)
+
+    assert schedule["now"] == NOW + DAY
+    assert [task["name"] for task in schedule["tasks"]] == ["Belts", "Nozzle"]
+    belts, hotend = schedule["tasks"]
+    assert belts["forecast"]["dueAt"] == pytest.approx(NOW + 30 * DAY)
+    assert belts["forecast"]["trigger"] == "days"
+    assert belts["rate"] is None
+    # No day rows yet: the hotend time since the tracking start gives the rate.
+    assert hotend["rate"]["basis"] == "lifetime"
+    assert hotend["forecast"]["trigger"] == "counter"
+    assert hotend["forecast"]["projected"] is True
+    assert [entry["note"] for entry in schedule["done"]] == ["done"]
+    assert service.schedule(NOW + 2 * DAY, NOW + 3 * DAY)["done"] == []

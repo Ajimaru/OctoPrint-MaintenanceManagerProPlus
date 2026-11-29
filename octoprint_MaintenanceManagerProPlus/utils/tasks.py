@@ -51,6 +51,16 @@ def availableCounters(counters):
     return list(FIXED_COUNTERS) + [HEATER_PREFIX + name for name in heaters]
 
 
+def triggerValues(counters):
+    """Every trigger counter with a value, by trigger key."""
+    values = {}
+    for key in availableCounters(counters):
+        value = counterValue(counters, key)
+        if value is not None:
+            values[key] = value
+    return values
+
+
 def isNumber(value):
     return (
         isinstance(value, numbers.Real)

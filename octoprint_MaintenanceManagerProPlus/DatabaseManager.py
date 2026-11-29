@@ -18,11 +18,13 @@ from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
+from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 3
+CURRENT_DATABASE_SCHEME_VERSION = 4
 
 MODELS = [
     PluginMetaDataModel,
@@ -30,6 +32,7 @@ MODELS = [
     HeaterTimeModel,
     MaintenanceTaskModel,
     MaintenanceLogModel,
+    UsageDayModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -130,6 +133,7 @@ class DatabaseManager:
                     CountersModel.create(instanceName=self.instanceName, **fields)
                 for heater, seconds in values.get("heaterTime", {}).items():
                     self._saveHeaterTime(heater, seconds, fields["updated"])
+                self._saveUsageDay(values, fields["updated"])
 
     def _saveHeaterTime(self, heater, seconds, updated):
         changed = (
@@ -147,6 +151,51 @@ class DatabaseManager:
                 seconds=seconds,
                 updated=updated,
             )
+
+    def _saveUsageDay(self, values, updated):
+        # One row per day, overwritten by each save: it ends up with the day's last values.
+        counters = json.dumps(triggerValues(values), sort_keys=True)
+        changed = (
+            UsageDayModel.update(counters=counters, updated=updated)
+            .where(
+                (UsageDayModel.instanceName == self.instanceName)
+                & (UsageDayModel.day == updated.date())
+            )
+            .execute()
+        )
+        if changed == 0:
+            UsageDayModel.create(
+                instanceName=self.instanceName,
+                day=updated.date(),
+                counters=counters,
+                updated=updated,
+            )
+
+    def loadUsageBaseline(self, windowStart):
+        """The stored counters as they were at windowStart (a datetime).
+
+        That is the newest day row saved before it; without one, the oldest row.
+        Counters are only saved when they change, so no row in between means no
+        use. Returns {"updated": datetime, "counters": dict} or None.
+        """
+        own = UsageDayModel.instanceName == self.instanceName
+        with self._database.connection_context():
+            row = (
+                UsageDayModel.select()
+                .where(own & (UsageDayModel.updated <= windowStart))
+                .order_by(UsageDayModel.updated.desc())
+                .first()
+            )
+            if row is None:
+                row = (
+                    UsageDayModel.select()
+                    .where(own)
+                    .order_by(UsageDayModel.updated)
+                    .first()
+                )
+            if row is None:
+                return None
+            return {"updated": row.updated, "counters": json.loads(row.counters or "{}")}
 
     # ~~ maintenance tasks
 
@@ -218,12 +267,20 @@ class DatabaseManager:
                 )
                 return self._taskDict(row)
 
-    def loadLog(self, limit=100):
-        """The latest log entries of this instance, newest first."""
+    def loadLog(self, limit=100, start=None, end=None):
+        """The latest log entries of this instance, newest first.
+
+        start and end (datetimes) limit them to entries done in [start, end).
+        """
+        condition = MaintenanceLogModel.instanceName == self.instanceName
+        if start is not None:
+            condition &= MaintenanceLogModel.doneAt >= start
+        if end is not None:
+            condition &= MaintenanceLogModel.doneAt < end
         with self._database.connection_context():
             rows = (
                 MaintenanceLogModel.select()
-                .where(MaintenanceLogModel.instanceName == self.instanceName)
+                .where(condition)
                 .order_by(
                     MaintenanceLogModel.doneAt.desc(),
                     MaintenanceLogModel.databaseId.desc(),
@@ -288,7 +345,11 @@ class DatabaseManager:
 
     def _upgradeScheme(self, fromVersion, row):
         """Runs the upgrade steps in one transaction; a failure keeps the old version."""
-        steps = {1: self._upgradeFrom1To2, 2: self._upgradeFrom2To3}
+        steps = {
+            1: self._upgradeFrom1To2,
+            2: self._upgradeFrom2To3,
+            3: self._upgradeFrom3To4,
+        }
         version = fromVersion
         try:
             with self._database.atomic():
@@ -315,6 +376,10 @@ class DatabaseManager:
 
     def _upgradeFrom2To3(self):
         # The task and log tables are new; create_tables has already made them.
+        pass
+
+    def _upgradeFrom3To4(self):
+        # The usage day table is new; create_tables has already made it.
         pass
 
     def _isReadable(self):

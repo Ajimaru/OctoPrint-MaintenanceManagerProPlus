@@ -1,5 +1,7 @@
 """Tests for the SQLite storage of the counters."""
 
+import importlib
+import json
 import logging
 import os
 import sqlite3
@@ -10,6 +12,9 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     DATABASE_FILE_NAME,
     DatabaseManager,
 )
+
+# The package exports the class under the module's name, so the module comes from here.
+database_module = importlib.import_module("octoprint_MaintenanceManagerProPlus.DatabaseManager")
 
 VALUES = {
     "trackingStarted": datetime(2026, 11, 28, 16, 21, 55, 789217),
@@ -175,6 +180,7 @@ def make_scheme_1_database(folder):
     connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
     with connection:
         connection.execute("DROP TABLE mmpp_heatertimemodel")
+        connection.execute("DROP TABLE mmpp_usagedaymodel")
         connection.execute(
             "UPDATE mmpp_pluginmetadatamodel SET value='1' WHERE key='databaseSchemeVersion'"
         )
@@ -208,12 +214,16 @@ def test_a_scheme_1_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 3" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == {**VALUES, "heaterTime": {}}
     assert query(
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
-    ) == [("3",)]
+    ) == [(str(CURRENT_DATABASE_SCHEME_VERSION),)]
     manager.saveCounters(VALUES)
     assert manager.loadCounters() == VALUES
 
@@ -262,6 +272,7 @@ def make_scheme_2_database(folder):
     with connection:
         connection.execute("DROP TABLE mmpp_maintenancetaskmodel")
         connection.execute("DROP TABLE mmpp_maintenancelogmodel")
+        connection.execute("DROP TABLE mmpp_usagedaymodel")
         connection.execute(
             "UPDATE mmpp_pluginmetadatamodel SET value='2' WHERE key='databaseSchemeVersion'"
         )
@@ -274,7 +285,11 @@ def test_a_scheme_2_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 3" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert manager.loadTasks() == []
     assert manager.createTask(TASK)["id"] == 1
@@ -452,3 +467,129 @@ def test_another_instance_name_cannot_reach_other_rows(tmp_path):
     assert sneaky.loadTasks() == []
     assert sneaky.deleteTask(1) is False
     assert len(open_manager(tmp_path, "K9").loadTasks()) == 1
+
+
+def test_the_log_can_be_limited_to_a_span(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    for day in (1, 15, 30):
+        manager.markTaskDone(taskId, {}, entry(str(day), datetime(2026, 11, day)), {})
+
+    notes = [
+        entry["note"]
+        for entry in manager.loadLog(start=datetime(2026, 11, 1), end=datetime(2026, 11, 30))
+    ]
+    assert notes == ["15", "1"]
+
+
+# ~~ usage per day
+
+
+class FixedDatetime(datetime):
+    """datetime with a settable now(), for the day rows."""
+
+    current = datetime(2026, 11, 1, 9, 0)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.current
+
+
+def save_at(manager, monkeypatch, when, **values):
+    FixedDatetime.current = when
+    monkeypatch.setattr(database_module, "datetime", FixedDatetime)
+    manager.saveCounters({**VALUES, **values})
+
+
+def usage_rows(folder):
+    return query(
+        folder,
+        "SELECT instanceName, day, counters FROM mmpp_usagedaymodel ORDER BY instanceName, day",
+    )
+
+
+def test_a_scheme_3_database_is_upgraded_and_keeps_its_tasks(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.createTask(TASK)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_usagedaymodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='3' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 4" in caplog.text
+    assert manager.loadCounters() == VALUES
+    assert [task["name"] for task in manager.loadTasks()] == ["Nozzle"]
+    assert manager.loadUsageBaseline(datetime(2030, 1, 1)) is None
+
+
+def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    save_at(manager, monkeypatch, datetime(2026, 11, 1, 9, 0), printTime=100)
+    save_at(manager, monkeypatch, datetime(2026, 11, 1, 22, 0), printTime=200)
+    save_at(manager, monkeypatch, datetime(2026, 11, 2, 8, 0), printTime=300)
+
+    rows = usage_rows(tmp_path)
+    assert [(row[1], json_value(row[2], "printTime")) for row in rows] == [
+        ("2026-11-01", 200.0),
+        ("2026-11-02", 300.0),
+    ]
+    stored = json_counters(rows[0][2])
+    assert stored == {
+        "printTime": 200.0,
+        "axisX": 1110.0,
+        "axisY": 670.0,
+        "axisZ": 12.4,
+        "extrusion": 152.3,
+        "heater:bed": 5400.0,
+        "heater:tool0": 4000.0,
+    }
+
+
+def json_counters(text):
+    return json.loads(text)
+
+
+def json_value(text, key):
+    return json_counters(text)[key]
+
+
+def test_the_baseline_is_the_last_save_before_the_window_start(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    save_at(manager, monkeypatch, datetime(2026, 10, 20, 18, 0), printTime=100)
+    save_at(manager, monkeypatch, datetime(2026, 10, 28, 18, 0), printTime=200)
+    save_at(manager, monkeypatch, datetime(2026, 11, 2, 18, 0), printTime=300)
+
+    baseline = manager.loadUsageBaseline(datetime(2026, 10, 30))
+
+    assert baseline["updated"] == datetime(2026, 10, 28, 18, 0)
+    assert baseline["counters"]["printTime"] == 200.0
+
+
+def test_without_an_older_save_the_baseline_is_the_oldest(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    save_at(manager, monkeypatch, datetime(2026, 11, 2, 18, 0), printTime=300)
+    save_at(manager, monkeypatch, datetime(2026, 11, 5, 18, 0), printTime=400)
+
+    baseline = manager.loadUsageBaseline(datetime(2026, 10, 30))
+
+    assert baseline["updated"] == datetime(2026, 11, 2, 18, 0)
+    assert baseline["counters"]["printTime"] == 300.0
+
+
+def test_usage_days_of_each_instance_are_kept_apart(tmp_path, monkeypatch):
+    k9 = open_manager(tmp_path, "K9")
+    save_at(k9, monkeypatch, datetime(2026, 11, 2, 18, 0), printTime=300)
+    u1 = open_manager(tmp_path, "U1")
+
+    assert u1.loadUsageBaseline(datetime(2026, 11, 30)) is None
+    save_at(u1, monkeypatch, datetime(2026, 11, 2, 19, 0), printTime=50)
+    assert [row[0] for row in usage_rows(tmp_path)] == ["K9", "U1"]
+    assert k9.loadUsageBaseline(datetime(2026, 11, 30))["counters"]["printTime"] == 300.0

@@ -44,6 +44,13 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         return OctoPrint.postJson(url("tasks/" + taskId + "/repeat"), {});
     };
 
+    // Log entries and open tasks with their due dates between two Unix timestamps.
+    this.callSchedule = function (start, end) {
+        return OctoPrint.get(
+            url("schedule?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end))
+        );
+    };
+
     this.callLog = function (limit) {
         return OctoPrint.get(url("log?limit=" + encodeURIComponent(limit)));
     };

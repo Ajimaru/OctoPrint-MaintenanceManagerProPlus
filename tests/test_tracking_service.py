@@ -45,20 +45,24 @@ class FakePlugin:
 
     def __init__(self):
         self.published = []
+        self.publishedTrips = []
         self.pushed = []
+        self.pushedTrips = []
         self.taskTicks = []
         self.connected = True
 
-    def push_counters(self, values):
+    def push_counters(self, values, trips=None):
         self.pushed.append(values)
+        self.pushedTrips.append(trips)
 
     def push_changed_tasks(self, values):
         self.taskTicks.append(values)
 
-    def update_maintenance_stats(self, values):
+    def update_maintenance_stats(self, values, trips=None):
         if not self.connected:
             return False
         self.published.append(values)
+        self.publishedTrips.append(trips)
         return True
 
 
@@ -503,3 +507,231 @@ def test_task_states_are_checked_on_every_tick(make_service, clock, timers):
     ticks = service.maintenance_manager.taskTicks
     assert len(ticks) == 2
     assert ticks[-1] == service.getCounters()
+
+
+# ~~ job and trip counters
+
+
+def job(service):
+    return service.getTrips()["job"]
+
+
+def test_there_is_no_job_before_the_first_print(make_service):
+    assert job(make_service()) is None
+
+
+def test_the_job_counts_the_running_print_with_its_pauses(make_service, clock):
+    service = make_service()
+    service.processGCodeLine("G1 X50 E5")  # before the print: lifetime only
+    service.startTracking()
+    service.processGCodeLine("G1 X80 E8")
+    clock.advance(600)
+    service.pauseTracking()
+    clock.advance(300)
+    service.resumeTracking()
+    clock.advance(100)
+
+    running = job(service)
+    assert running["running"] is True
+    assert running["counters"]["printTime"] == 700
+    assert running["counters"]["axisX"] == 30
+    assert running["counters"]["extrusion"] == [3.0]
+
+    service.stopTracking()
+    service.processGCodeLine("G1 X0")  # after the print: lifetime only
+    ended = job(service)
+    assert ended["running"] is False
+    assert ended["endedAt"] is not None
+    assert ended["counters"]["printTime"] == 700
+    assert ended["counters"]["axisX"] == 30
+    assert service.getCounters()["axisX"] == 160
+
+
+def test_a_cancel_ends_the_job_once(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+    service.stopTracking()
+    endedAt = job(service)["endedAt"]
+    clock.advance(50)
+    service.stopTracking()  # PrintFailed after PrintCancelled
+
+    assert job(service)["endedAt"] == endedAt
+    assert job(service)["counters"]["printTime"] == 100
+
+
+def test_the_next_print_starts_a_new_job(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+    service.stopTracking()
+    service.startTracking()
+    clock.advance(20)
+
+    assert job(service)["running"] is True
+    assert job(service)["counters"]["printTime"] == 20
+
+
+def test_the_last_job_survives_a_restart(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+    service.stopTracking()
+    service.shutdown()
+
+    restarted = make_service()
+
+    assert job(restarted)["running"] is False
+    assert job(restarted)["counters"]["printTime"] == 100
+    assert job(restarted)["startedAt"] == job(service)["startedAt"]
+
+
+def test_a_shutdown_during_a_print_ends_its_job(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(40)
+    service.shutdown()
+
+    restarted = make_service()
+
+    assert job(restarted)["running"] is False
+    assert job(restarted)["counters"]["printTime"] == 40
+
+
+def test_a_job_left_open_by_a_crash_ends_with_the_last_saved_counters(
+    make_service, clock, timers, caplog
+):
+    service = make_service()
+    service.startTracking()
+    clock.advance(1800)
+    tick(timers)  # saved at the interval, then the power goes
+    savedAt = service.database.loadCountersUpdated()
+    clock.advance(30)
+
+    with caplog.at_level("INFO"):
+        restarted = make_service()
+
+    ended = job(restarted)
+    assert ended["running"] is False
+    assert ended["counters"]["printTime"] == 1800
+    assert ended["endedAt"] == savedAt
+    assert "did not see finish" in caplog.text
+    # It stays ended on the next start.
+    assert job(make_service())["counters"]["printTime"] == 1800
+
+
+def test_a_trip_never_reset_matches_the_lifetime_counters(make_service):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+
+    trips = service.getTrips()
+
+    assert trips["a"]["counters"] == trips["b"]["counters"]
+    assert trips["a"]["counters"]["axisX"] == 10
+    assert trips["a"]["startedAt"] == service.getTrackingSince()
+
+
+def test_a_reset_starts_one_trip_from_zero(make_service, clock):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+
+    trips = service.resetTrip("a")
+    service.processGCodeLine("G1 X25")
+
+    assert trips["a"]["counters"]["axisX"] == 0
+    assert service.getTrips()["a"]["counters"]["axisX"] == 15
+    assert service.getTrips()["b"]["counters"]["axisX"] == 25
+    assert service.getCounters()["axisX"] == 25
+    assert service.getTrips()["a"]["startedAt"] > service.getTrackingSince()
+
+
+def test_a_reset_survives_a_restart(make_service):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+    service.resetTrip("b")
+    service.processGCodeLine("G1 X30")
+    service.shutdown()
+
+    trips = make_service().getTrips()
+
+    assert trips["b"]["counters"]["axisX"] == 20
+    assert trips["a"]["counters"]["axisX"] == 30
+
+
+def test_only_known_trips_can_be_reset(make_service):
+    service = make_service()
+
+    for key in ("job", "c"):
+        with pytest.raises(KeyError):
+            service.resetTrip(key)
+
+
+def test_a_failed_reset_changes_nothing(make_service, monkeypatch):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+
+    def broken(self, key, entry):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(DatabaseManager, "saveTrip", broken)
+    with pytest.raises(OSError):
+        service.resetTrip("a")
+
+    assert service.getTrips()["a"]["counters"]["axisX"] == 10
+
+
+def test_a_reset_is_published_and_pushed_at_once(make_service, clock, timers):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+    tick(timers)
+    plugin = service.maintenance_manager
+    published = len(plugin.published)
+    pushed = len(plugin.pushed)
+
+    service.resetTrip("a")
+    tick(timers)
+
+    # Published without waiting for the interval, pushed on the next tick.
+    assert len(plugin.published) == published + 1
+    assert plugin.publishedTrips[-1]["a"]["counters"]["axisX"] == 0
+    assert len(plugin.pushed) == pushed + 1
+    assert plugin.pushedTrips[-1]["a"]["counters"]["axisX"] == 0
+
+
+def test_a_running_job_is_pushed_with_the_counters(make_service, clock, timers):
+    service = make_service()
+    service.startTracking()
+    clock.advance(5)
+    tick(timers)
+
+    trips = service.maintenance_manager.pushedTrips[-1]
+    assert trips["job"]["running"] is True
+    assert trips["job"]["counters"]["printTime"] == 5
+
+
+def test_trips_are_neither_reset_nor_stored_while_the_counters_are_unreadable(
+    make_service, clock, monkeypatch
+):
+    from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
+        CountersReadOnly,
+    )
+
+    make_service().shutdown()
+
+    def broken(self):
+        raise RuntimeError("no such column")
+
+    monkeypatch.setattr(DatabaseManager, "loadCounters", broken)
+    trips = []
+    monkeypatch.setattr(
+        DatabaseManager, "saveTrip", lambda self, key, entry: trips.append(key)
+    )
+    service = make_service()
+
+    with pytest.raises(CountersReadOnly):
+        service.resetTrip("a")
+    service.startTracking()
+    clock.advance(5)
+    service.stopTracking()
+
+    assert trips == []

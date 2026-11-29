@@ -139,6 +139,67 @@ test("names that are no heaters are left out", () => {
     assert.deepEqual(labels, ["Print time", "X axis", "Y axis", "Z axis", "Extruder"]);
 });
 
+// ~~ counter table: lifetime, job, trip A, trip B
+
+function table(counters, trips) {
+    return format.counterTable(counters, trips, {labels: LABELS, locale: "en", timeFormat: "dhms"});
+}
+
+const JOB_COUNTERS = {
+    printTime: 600,
+    axisX: 110.0,
+    axisY: 70.0,
+    axisZ: 2.4,
+    extrusion: [52.3],
+    heaterTime: {bed: 700, tool0: 650}
+};
+
+const TRIPS = {
+    job: {startedAt: 1764421320, endedAt: 1764421920, running: false, counters: JOB_COUNTERS},
+    a: {startedAt: 1764403200, counters: {...JOB_COUNTERS, printTime: 1200}},
+    b: {startedAt: 1764347000, counters: COUNTERS}
+};
+
+test("no counters, no table", () => {
+    assert.deepEqual(table(null, TRIPS), []);
+});
+
+test("each row has the lifetime, job and trip values", () => {
+    assert.deepEqual(table(COUNTERS, TRIPS)[0], {
+        label: "Print time",
+        cells: ["1h 00m 00s", "10m 00s", "20m 00s", "1h 00m 00s"]
+    });
+    assert.deepEqual(table(COUNTERS, TRIPS)[3].cells, ["1.110 m", "110 mm", "110 mm", "1.110 m"]);
+});
+
+test("the table has the rows of the lifetime counters", () => {
+    const labels = table(COUNTERS, TRIPS).map((row) => row.label);
+    assert.deepEqual(labels, rows(COUNTERS).map((row) => row.label));
+});
+
+test("without a job the job cells are a dash", () => {
+    const cells = table(COUNTERS, {...TRIPS, job: null}).map((row) => row.cells[1]);
+    assert.ok(cells.every((cell) => cell === "-"));
+});
+
+test("without trips only the lifetime cells have values", () => {
+    assert.deepEqual(table(COUNTERS, null)[0].cells, ["1h 00m 00s", "-", "-", "-"]);
+});
+
+test("a heater a job lacks shows zero", () => {
+    const counters = {...COUNTERS, heaterTime: {...COUNTERS.heaterTime, chamber: 90}};
+    const chamber = table(counters, TRIPS).find((row) => row.label === "Chamber heater");
+    assert.deepEqual(chamber.cells, ["1m 30s", "0s", "0s", "0s"]);
+});
+
+test("several extruders get a row each in every column", () => {
+    const counters = {...COUNTERS, extrusion: [152.3, 20]};
+    const trips = {...TRIPS, a: {startedAt: 1, counters: {...JOB_COUNTERS, extrusion: [1, 2]}}};
+    const extruders = table(counters, trips).slice(-2);
+    assert.deepEqual(extruders.map((row) => row.label), ["Extruder 1", "Extruder 2"]);
+    assert.deepEqual(extruders[1].cells, ["20 mm", "0 mm", "2 mm", "0 mm"]);
+});
+
 // ~~ maintenance tasks
 
 const TASK_LABELS = {
@@ -522,4 +583,70 @@ test("the notice puts due tasks first and keeps the latest alert time", () => {
 
 test("the print start warning lists due tasks with alerts on", () => {
     assert.deepEqual(format.dueForPrintStart(ALERT_TASKS).map((task) => task.name), ["Fresh", "Nozzle"]);
+});
+
+// ~~ counter table heads
+
+const COLUMN_OPTIONS = {
+    texts: {
+        lifetime: "Lifetime",
+        currentJob: "Current job",
+        lastJob: "Last job",
+        tripA: "Trip A",
+        tripB: "Trip B",
+        since: "since %(date)s",
+        ended: "ended %(date)s",
+        noJob: "No print yet",
+        reset: "Reset %(name)s"
+    },
+    sprintf: (text, values) => text.replace(/%\((\w+)\)s/g, (match, key) => values[key]),
+    dateText: (timestamp) => "D" + timestamp,
+    dateTitle: (timestamp) => "T" + timestamp
+};
+
+function columns(counters, trips) {
+    return format.counterColumns(counters, trips, COLUMN_OPTIONS);
+}
+
+test("every column head has every field the bindings read", () => {
+    const fields = ["key", "title", "detail", "detailTitle", "resettable", "resetTitle"];
+    for (const trips of [TRIPS, null, {...TRIPS, job: null}]) {
+        for (const column of columns(COUNTERS, trips)) {
+            assert.deepEqual(Object.keys(column).sort(), [...fields].sort());
+        }
+    }
+});
+
+test("the heads say since when each column counts", () => {
+    assert.deepEqual(
+        columns(COUNTERS, TRIPS).map((column) => [column.key, column.title, column.detail, column.detailTitle]),
+        [
+            ["lifetime", "Lifetime", "since D1764347000", "T1764347000"],
+            ["job", "Last job", "ended D1764421920", "T1764421920"],
+            ["a", "Trip A", "since D1764403200", "T1764403200"],
+            ["b", "Trip B", "since D1764347000", "T1764347000"]
+        ]
+    );
+});
+
+test("a running job counts since its start", () => {
+    const job = {...TRIPS.job, running: true, endedAt: null};
+    const head = columns(COUNTERS, {...TRIPS, job})[1];
+    assert.equal(head.title, "Current job");
+    assert.equal(head.detail, "since D1764421320");
+});
+
+test("before the first print the job says so", () => {
+    const head = columns(COUNTERS, {...TRIPS, job: null})[1];
+    assert.deepEqual([head.title, head.detail, head.detailTitle], ["Last job", "No print yet", ""]);
+});
+
+test("only the trips can be reset", () => {
+    const heads = columns(COUNTERS, TRIPS);
+    assert.deepEqual(heads.map((column) => column.resettable), [false, false, true, true]);
+    assert.deepEqual(heads.map((column) => column.resetTitle), ["", "", "Reset Trip A", "Reset Trip B"]);
+});
+
+test("without counters and trips the heads have no dates", () => {
+    assert.deepEqual(columns(null, null).map((column) => column.detail), ["", "No print yet", "", ""]);
 });

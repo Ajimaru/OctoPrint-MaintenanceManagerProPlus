@@ -99,25 +99,25 @@
         return Object.prototype.hasOwnProperty.call(heaters, name);
     }
 
-    // The rows shown in navbar, tab and popup: times first, then distances.
+    // The counters to show, times first, then distances; each with how to read its value.
     // Heaters appear once the printer has reported them; hotends are numbered from 1
     // unless the first one is the only one.
-    function counterRows(counters, options) {
-        if (!counters) {
-            return [];
-        }
-        var labels = options.labels;
-        var time = function (seconds) {
-            return formatPrintTime(seconds, options.timeFormat);
-        };
-        var distance = function (mm) {
-            return formatDistance(mm, options.locale);
-        };
+    function counterSpecs(counters, labels) {
         var heaters = counters.heaterTime || {};
+        var heater = function (name) {
+            return function (values) {
+                return (values.heaterTime || {})[name];
+            };
+        };
+        var field = function (name) {
+            return function (values) {
+                return values[name];
+            };
+        };
 
-        var rows = [{label: labels.printTime, text: time(counters.printTime)}];
+        var specs = [{label: labels.printTime, kind: "time", value: field("printTime")}];
         if (hasHeater(heaters, "bed")) {
-            rows.push({label: labels.bedHeater, text: time(heaters.bed)});
+            specs.push({label: labels.bedHeater, kind: "time", value: heater("bed")});
         }
         var tools = Object.keys(heaters)
             .map(toolIndex)
@@ -132,21 +132,109 @@
             if (tools.length > 1 || index > 0) {
                 label += " " + (index + 1);
             }
-            rows.push({label: label, text: time(heaters["tool" + index])});
+            specs.push({label: label, kind: "time", value: heater("tool" + index)});
         });
         if (hasHeater(heaters, "chamber")) {
-            rows.push({label: labels.chamberHeater, text: time(heaters.chamber)});
+            specs.push({label: labels.chamberHeater, kind: "time", value: heater("chamber")});
         }
 
-        rows.push({label: labels.axisX, text: distance(counters.axisX)});
-        rows.push({label: labels.axisY, text: distance(counters.axisY)});
-        rows.push({label: labels.axisZ, text: distance(counters.axisZ)});
-        var extrusion = counters.extrusion && counters.extrusion.length ? counters.extrusion : [0];
-        var extruders = extruderLabels(extrusion.length, labels.extruder);
-        extrusion.forEach(function (mm, index) {
-            rows.push({label: extruders[index], text: distance(mm)});
+        specs.push({label: labels.axisX, kind: "distance", value: field("axisX")});
+        specs.push({label: labels.axisY, kind: "distance", value: field("axisY")});
+        specs.push({label: labels.axisZ, kind: "distance", value: field("axisZ")});
+        var count = counters.extrusion && counters.extrusion.length ? counters.extrusion.length : 1;
+        extruderLabels(count, labels.extruder).forEach(function (label, index) {
+            specs.push({
+                label: label,
+                kind: "distance",
+                value: function (values) {
+                    var extrusion = values.extrusion && values.extrusion.length ? values.extrusion : [0];
+                    return extrusion[index];
+                }
+            });
         });
-        return rows;
+        return specs;
+    }
+
+    function specText(spec, value, options) {
+        if (spec.kind === "time") {
+            return formatPrintTime(value, options.timeFormat);
+        }
+        return formatDistance(value, options.locale);
+    }
+
+    // The rows shown in navbar and popup: the lifetime counters.
+    function counterRows(counters, options) {
+        if (!counters) {
+            return [];
+        }
+        return counterSpecs(counters, options.labels).map(function (spec) {
+            return {label: spec.label, text: specText(spec, spec.value(counters), options)};
+        });
+    }
+
+    // The order of the columns after the lifetime counters.
+    var TRIP_COLUMNS = ["job", "a", "b"];
+
+    // The rows of the counter table: lifetime, job, trip A and trip B per counter.
+    // The rows follow the lifetime counters; a counter a job or trip lacks (a heater
+    // reported later) shows 0, and "-" stands for no job yet.
+    function counterTable(counters, trips, options) {
+        if (!counters) {
+            return [];
+        }
+        trips = trips || {};
+        var sets = [counters].concat(
+            TRIP_COLUMNS.map(function (key) {
+                return trips[key] ? trips[key].counters : null;
+            })
+        );
+        return counterSpecs(counters, options.labels).map(function (spec) {
+            return {
+                label: spec.label,
+                cells: sets.map(function (values) {
+                    if (!values) {
+                        return "-";
+                    }
+                    var value = spec.value(values);
+                    return specText(spec, isNumber(value) ? value : 0, options);
+                })
+            };
+        });
+    }
+
+    // The heads of the counter table: lifetime, job, trip A and trip B, each with its
+    // title, since when (the date, the full time as tooltip) and whether it can be reset.
+    // Every column has every field, as the bindings read them all. options holds the
+    // texts, sprintf and the date formatters (Unix timestamp -> text).
+    function counterColumns(counters, trips, options) {
+        var texts = options.texts;
+        // text names the date with %(date)s; without a timestamp it stands alone or is "".
+        var column = function (key, title, text, timestamp, resettable) {
+            return {
+                key: key,
+                title: title,
+                detail: timestamp ? options.sprintf(text, {date: options.dateText(timestamp)}) : text,
+                detailTitle: timestamp ? options.dateTitle(timestamp) : "",
+                resettable: resettable,
+                resetTitle: resettable ? options.sprintf(texts.reset, {name: title}) : ""
+            };
+        };
+        trips = trips || {};
+        var job = trips.job;
+        var started = counters ? counters.trackingStarted : null;
+        var columns = [column("lifetime", texts.lifetime, started ? texts.since : "", started, false)];
+        if (!job) {
+            columns.push(column("job", texts.lastJob, texts.noJob, null, false));
+        } else if (job.running) {
+            columns.push(column("job", texts.currentJob, texts.since, job.startedAt, false));
+        } else {
+            columns.push(column("job", texts.lastJob, texts.ended, job.endedAt || job.startedAt, false));
+        }
+        [["a", texts.tripA], ["b", texts.tripB]].forEach(function (trip) {
+            var state = trips[trip[0]];
+            columns.push(column(trip[0], trip[1], state ? texts.since : "", state ? state.startedAt : null, true));
+        });
+        return columns;
     }
 
     // ~~ maintenance tasks
@@ -677,6 +765,8 @@
         formatPrintTime: formatPrintTime,
         extruderLabels: extruderLabels,
         counterRows: counterRows,
+        counterTable: counterTable,
+        counterColumns: counterColumns,
         counterKind: counterKind,
         counterLabel: counterLabel,
         toolHeaterCount: toolHeaterCount,

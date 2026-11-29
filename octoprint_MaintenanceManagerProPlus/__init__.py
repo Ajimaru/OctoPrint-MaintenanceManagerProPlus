@@ -19,6 +19,11 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
+from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
+
+
+def isoDate(value):
+    return value.isoformat(timespec="seconds") if value else None
 
 
 class MaintenanceManagerProPlusPlugin(
@@ -92,16 +97,10 @@ class MaintenanceManagerProPlusPlugin(
         self.trackingService.shutdown()
         self.databaseManager.close()
 
-    def update_maintenance_stats(self, values):
-        """Publishes the counters via OctoPrint-MQTT; returns False when nothing was sent."""
-        if not self.mqtt_helper:
-            return False
-
-        topic = self._settings.get(["mqttTopic"])
-        payload = {
-            "tracking_started_datetime": values["trackingStarted"].isoformat(
-                timespec="seconds"
-            ),
+    @staticmethod
+    def mqttCounters(values):
+        """The counter fields of an MQTT message: seconds and millimetres."""
+        return {
             "total_print_time": values["printTime"],
             "axis_movement": {
                 "x": values["axisX"],
@@ -111,6 +110,40 @@ class MaintenanceManagerProPlusPlugin(
             },
             # Seconds with a target temperature set, by OctoPrint heater name.
             "heater_on_time": dict(values["heaterTime"]),
+        }
+
+    @classmethod
+    def mqttTrips(cls, trips):
+        """The job (None before the first print) and the trips for an MQTT message."""
+        job = trips.get(JOB)
+        payload = {
+            "job": None
+            if job is None
+            else {
+                "started": isoDate(job["startedAt"]),
+                "ended": isoDate(job["endedAt"]),
+                "running": job["running"],
+                **cls.mqttCounters(job["counters"]),
+            }
+        }
+        for key in TRIPS:
+            trip = trips[key]
+            payload["trip_" + key] = {
+                "since": isoDate(trip["startedAt"]),
+                **cls.mqttCounters(trip["counters"]),
+            }
+        return payload
+
+    def update_maintenance_stats(self, values, trips=None):
+        """Publishes the counters via OctoPrint-MQTT; returns False when nothing was sent."""
+        if not self.mqtt_helper:
+            return False
+
+        topic = self._settings.get(["mqttTopic"])
+        payload = {
+            "tracking_started_datetime": isoDate(values["trackingStarted"]),
+            **self.mqttCounters(values),
+            **(self.mqttTrips(trips) if trips is not None else {}),
             "_timestamp": time.time(),
         }
         try:
@@ -135,10 +168,11 @@ class MaintenanceManagerProPlusPlugin(
         self._logger.debug("Maintenance data published to MQTT.")
         return True
 
-    def push_counters(self, values):
-        """Sends the counters to the browser clients (navbar, tab and popup)."""
+    def push_counters(self, values, trips=None):
+        """Sends the counters, the job and the trips to the browser clients."""
         self._plugin_manager.send_plugin_message(
-            self._identifier, {"counters": self.countersPayload(values)}
+            self._identifier,
+            {"counters": self.countersPayload(values), "trips": self.tripsPayload(trips)},
         )
 
     def push_tasks(self, states):
@@ -248,9 +282,10 @@ class MaintenanceManagerProPlusPlugin(
         return [
             {
                 "key": "MANAGE",
-                "name": "Manage maintenance tasks",
+                "name": "Manage maintenance",
                 "description": gettext(
-                    "Allows to add, change, delete and complete maintenance tasks"
+                    "Allows to add, change, delete and complete maintenance tasks "
+                    "and to reset the trip counters"
                 ),
                 "default_groups": [ADMIN_GROUP],
                 "roles": ["manage"],

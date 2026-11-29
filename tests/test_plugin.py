@@ -23,6 +23,25 @@ VALUES = {
     "heaterTime": {"bed": 5400, "tool0": 4000},
 }
 
+JOB_COUNTERS = {
+    "printTime": 600,
+    "axisX": 110.0,
+    "axisY": 70.0,
+    "axisZ": 2.4,
+    "extrusion": [52.3],
+    "heaterTime": {"bed": 700, "tool0": 650},
+}
+TRIPS = {
+    "job": {
+        "startedAt": datetime(2026, 11, 29, 14, 2, 0),
+        "endedAt": datetime(2026, 11, 29, 14, 12, 0),
+        "running": False,
+        "counters": JOB_COUNTERS,
+    },
+    "a": {"startedAt": datetime(2026, 11, 29, 9, 0, 0), "counters": JOB_COUNTERS},
+    "b": {"startedAt": VALUES["trackingStarted"], "counters": VALUES},
+}
+
 
 class FakeSettings:
     """The subset of OctoPrint's PluginSettings the plugin uses."""
@@ -194,6 +213,38 @@ def test_payload_has_an_iso_date_and_a_plain_extrusion_value():
     assert kwargs == {"retained": True, "allow_queueing": False}
 
 
+def test_payload_has_the_job_and_both_trips():
+    helper = mock.Mock(return_value=True)
+    plugin = make_plugin(helper)
+
+    plugin.update_maintenance_stats(VALUES, TRIPS)
+
+    payload = helper.call_args[0][1]
+    assert payload["job"] == {
+        "started": "2026-11-29T14:02:00",
+        "ended": "2026-11-29T14:12:00",
+        "running": False,
+        "total_print_time": 600,
+        "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
+        "heater_on_time": {"bed": 700, "tool0": 650},
+    }
+    assert payload["trip_a"]["since"] == "2026-11-29T09:00:00"
+    assert payload["trip_a"]["total_print_time"] == 600
+    assert payload["trip_b"]["since"] == "2026-11-28T16:21:55"
+    assert payload["trip_b"]["axis_movement"]["e"] == 152.3
+    # The lifetime counters stay where they were.
+    assert payload["total_print_time"] == 3600
+
+
+def test_payload_before_the_first_print_has_no_job():
+    helper = mock.Mock(return_value=True)
+    plugin = make_plugin(helper)
+
+    plugin.update_maintenance_stats(VALUES, {**TRIPS, "job": None})
+
+    assert helper.call_args[0][1]["job"] is None
+
+
 def test_retain_follows_the_setting():
     helper = mock.Mock(return_value=True)
     make_plugin(helper, mqttRetain=False).update_maintenance_stats(VALUES)
@@ -298,24 +349,28 @@ def test_push_sends_the_payload_as_plugin_message():
     plugin._identifier = "MaintenanceManagerProPlus"
     plugin._plugin_manager = mock.Mock()
 
-    plugin.push_counters(VALUES)
+    plugin.push_counters(VALUES, TRIPS)
 
     plugin._plugin_manager.send_plugin_message.assert_called_once_with(
         "MaintenanceManagerProPlus",
-        {"counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES)},
+        {
+            "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
+            "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
+        },
     )
 
 
 def test_counters_api_returns_the_raw_payload():
     plugin = make_plugin()
     plugin.trackingService = mock.Mock()
-    plugin.trackingService.getCounters.return_value = VALUES
+    plugin.trackingService.getCountersAndTrips.return_value = (VALUES, TRIPS)
 
     with flask.Flask(__name__).app_context():
         response = plugin.getCounters()
 
     assert response.get_json() == {
-        "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES)
+        "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
+        "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
     }
 
 
@@ -325,7 +380,104 @@ def test_counters_api_before_initialisation():
     with flask.Flask(__name__).app_context():
         response = plugin.getCounters()
 
-    assert response.get_json() == {"counters": None}
+    assert response.get_json() == {"counters": None, "trips": None}
+
+
+def test_the_trips_payload_has_unix_timestamps_and_raw_values():
+    payload = MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS)
+
+    assert payload["job"] == {
+        "startedAt": datetime(2026, 11, 29, 14, 2, 0).timestamp(),
+        "endedAt": datetime(2026, 11, 29, 14, 12, 0).timestamp(),
+        "running": False,
+        "counters": JOB_COUNTERS,
+    }
+    assert payload["a"] == {
+        "startedAt": datetime(2026, 11, 29, 9, 0, 0).timestamp(),
+        "counters": JOB_COUNTERS,
+    }
+    # A trip has neither an end nor the tracking start.
+    assert set(payload["b"]) == {"startedAt", "counters"}
+    assert "trackingStarted" not in payload["b"]["counters"]
+
+
+def test_before_the_first_print_the_job_is_none():
+    payload = MaintenanceManagerProPlusPlugin.tripsPayload({**TRIPS, "job": None})
+
+    assert payload["job"] is None
+    assert MaintenanceManagerProPlusPlugin.tripsPayload(None) is None
+
+
+def make_trip_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+    from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
+        TrackingService,
+    )
+
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+    plugin._logger = logging.getLogger("test")
+    plugin._canManage = lambda: canManage
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    plugin.trackingService = TrackingService(plugin)
+    with mock.patch(
+        "octoprint_MaintenanceManagerProPlus.services.TrackingService.RepeatedTimer"
+    ):
+        plugin.trackingService.initialize(database)
+    return plugin
+
+
+def test_a_trip_is_reset_and_returned(tmp_path):
+    plugin = make_trip_plugin(tmp_path)
+    plugin.trackingService.processGCodeLine("G1 X100")
+
+    response = call(plugin, "resetTrip", "POST", key="a")
+
+    assert response.status_code == 200
+    trips = response.get_json()["trips"]
+    assert trips["a"]["counters"]["axisX"] == 0
+    assert trips["b"]["counters"]["axisX"] == 100
+    assert trips["job"] is None
+
+
+def test_resetting_a_trip_needs_the_manage_permission(tmp_path):
+    plugin = make_trip_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "resetTrip", "POST", key="a").status_code == 403
+
+
+def test_the_job_and_unknown_trips_cannot_be_reset(tmp_path):
+    plugin = make_trip_plugin(tmp_path)
+
+    for key in ("job", "c", "A"):
+        response = call(plugin, "resetTrip", "POST", key=key)
+        assert response.status_code == 404
+        assert response.get_json() == {"errors": ["No such trip counter"]}
+
+
+def test_no_trip_is_reset_while_the_counters_are_unreadable(tmp_path):
+    plugin = make_trip_plugin(tmp_path)
+    plugin.trackingService._readOnly = True
+
+    response = call(plugin, "resetTrip", "POST", key="b")
+
+    assert response.status_code == 409
+
+
+def test_a_failing_trip_write_is_reported(tmp_path, monkeypatch, caplog):
+    plugin = make_trip_plugin(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(plugin.trackingService.database, "saveTrip", fail)
+
+    response = call(plugin, "resetTrip", "POST", key="a")
+
+    assert response.status_code == 500
+    assert "Resetting trip a failed" in caplog.text
 
 
 def test_the_plugin_name_has_no_suffix():
@@ -411,6 +563,9 @@ def test_the_manage_permission_defaults_to_admins():
 
     assert [p["key"] for p in permissions] == ["MANAGE"]
     assert permissions[0]["default_groups"] == [ADMIN_GROUP]
+    # It covers the tasks and the trip reset; the key stays, so granted rights stay too.
+    assert permissions[0]["name"] == "Manage maintenance"
+    assert "trip counters" in permissions[0]["description"]
 
 
 def test_the_permission_hook_is_registered():

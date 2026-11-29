@@ -18,6 +18,11 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         });
     };
 
+    // Starts trip "a" or "b" again from zero; answers with the job and both trips.
+    this.resetTrip = function (key) {
+        return OctoPrint.postJson(url("trips/" + encodeURIComponent(key) + "/reset"), {});
+    };
+
     // ~~ maintenance tasks; each change answers with the new task list
 
     this.callTasks = function () {

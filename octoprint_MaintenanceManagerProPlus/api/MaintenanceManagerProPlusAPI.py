@@ -12,6 +12,10 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
     TaskNotFound,
     TaskValidationError,
 )
+from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
+    CountersReadOnly,
+)
+from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 LOG_LIMIT_DEFAULT = 100
 LOG_LIMIT_MAX = 500
@@ -32,6 +36,13 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         """
         return {
             "trackingStarted": timestamp(values["trackingStarted"]),
+            **MaintenanceManagerProPlusAPI.counterFields(values),
+        }
+
+    @staticmethod
+    def counterFields(values):
+        """The raw counters of a snapshot, a job or a trip."""
+        return {
             "printTime": values["printTime"],
             "axisX": values["axisX"],
             "axisY": values["axisY"],
@@ -39,6 +50,26 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "extrusion": list(values["extrusion"]),
             "heaterTime": dict(values["heaterTime"]),
         }
+
+    @classmethod
+    def tripsPayload(cls, trips):
+        """The job (None before the first print) and the trips, by key."""
+        if trips is None:
+            return None
+        payload = {}
+        for key, state in trips.items():
+            if state is None:
+                payload[key] = None
+                continue
+            entry = {
+                "startedAt": timestamp(state["startedAt"]),
+                "counters": cls.counterFields(state["counters"]),
+            }
+            if key == JOB:
+                entry["endedAt"] = timestamp(state["endedAt"])
+                entry["running"] = state["running"]
+            payload[key] = entry
+        return payload
 
     @staticmethod
     def taskPayload(task):
@@ -123,9 +154,30 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     def getCounters(self):
         trackingService = getattr(self, "trackingService", None)
         counters = None
+        trips = None
         if trackingService is not None:
-            counters = self.countersPayload(trackingService.getCounters())
-        return flask.jsonify({"counters": counters})
+            values, states = trackingService.getCountersAndTrips()
+            counters = self.countersPayload(values)
+            trips = self.tripsPayload(states)
+        return flask.jsonify({"counters": counters, "trips": trips})
+
+    @octoprint.plugin.BlueprintPlugin.route("/trips/<key>/reset", methods=["POST"])
+    def resetTrip(self, key):
+        # The other browsers get the new trip with the next push.
+        self._requireManage()
+        if key not in TRIPS:
+            return self._errors(["No such trip counter"], 404)
+        try:
+            trips = self.trackingService.resetTrip(key)
+        except CountersReadOnly:
+            return self._errors(
+                ["The stored counters could not be read, so nothing is reset until OctoPrint restarts"],
+                409,
+            )
+        except Exception:
+            self._logger.exception("Resetting trip %s failed", key)
+            return self._errors(["The trip counter could not be saved"], 500)
+        return flask.jsonify({"trips": self.tripsPayload(trips)})
 
     # ~~ maintenance tasks
 

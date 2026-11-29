@@ -54,10 +54,24 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "notes": task["notes"],
             "recurring": task["recurring"],
             "completed": timestamp(task["completed"]),
+            "alerts": task["alerts"],
+            # When the task last became due soon or due; browsers that missed it catch up.
+            "alertedAt": timestamp(task["alertedAt"]),
         }
         if "state" in task:
             payload["state"] = task["state"]
         return payload
+
+    @staticmethod
+    def alertPayload(alert):
+        """A task that became due soon or due, for the browsers."""
+        return {
+            "id": alert["id"],
+            "name": alert["name"],
+            "status": alert["status"],
+            "previous": alert["previous"],
+            "alertedAt": timestamp(alert["alertedAt"]),
+        }
 
     @staticmethod
     def logPayload(entry):

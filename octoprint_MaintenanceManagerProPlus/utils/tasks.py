@@ -9,6 +9,8 @@ SOON = 0.9
 STATUS_OK = "ok"
 STATUS_SOON = "soon"
 STATUS_DUE = "due"
+# Order of the states; an alert is due when a task climbs in it.
+STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
 # Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>".
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
@@ -134,12 +136,8 @@ def validateTask(data, available, now=None, current=None):
     elif len(notes) > NOTES_MAX_LENGTH:
         errors.append("The notes are longer than {} characters".format(NOTES_MAX_LENGTH))
 
-    recurring = data.get("recurring", True)
-    if recurring is None:
-        recurring = True
-    if not isinstance(recurring, bool):
-        errors.append("Recurring must be true or false")
-        recurring = True
+    recurring = _flag(data, "recurring", "Recurring", errors)
+    alerts = _flag(data, "alerts", "Alerts", errors)
 
     lastDone = data.get("lastDone")
     if lastDone is not None:
@@ -155,8 +153,20 @@ def validateTask(data, available, now=None, current=None):
         "durationMinutes": durationMinutes,
         "notes": notes,
         "recurring": recurring,
+        "alerts": alerts,
         "lastDone": float(lastDone) if lastDone is not None else None,
     }
+
+
+def _flag(data, key, label, errors):
+    # A missing flag is on.
+    value = data.get(key, True)
+    if value is None:
+        return True
+    if not isinstance(value, bool):
+        errors.append("{} must be true or false".format(label))
+        return True
+    return value
 
 
 def validateDone(data, now=None):
@@ -234,6 +244,17 @@ def taskState(task, counters, now):
     ]
     progress = max(known) if known else None
     return {**parts, "progress": progress, "status": _status(progress)}
+
+
+def alertTransition(alertedStatus, status):
+    """The state to alert for when a task climbs above its alerted state, else None.
+
+    A drop is no transition: the alerted state only goes down when the task is
+    changed or done, so a counter missing for a moment gives no second alert.
+    """
+    if STATUS_RANK.get(status, 0) > STATUS_RANK.get(alertedStatus, 0):
+        return status
+    return None
 
 
 def _status(progress):

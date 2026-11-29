@@ -154,7 +154,10 @@ $(function () {
         };
 
         self.loadTasks = function () {
-            self.apiClient.callTasks().done(self._applyTasks);
+            self.apiClient.callTasks().done(function (data) {
+                self._applyTasks(data);
+                self._catchUpAlerts();
+            });
         };
 
         self.loadHistory = function () {
@@ -188,6 +191,7 @@ $(function () {
             durationMinutes: ko.observable(""),
             notes: ko.observable(""),
             recurring: ko.observable(true),
+            alerts: ko.observable(true),
             lastDone: ko.observable(""),
             errors: ko.observableArray([]),
             saving: ko.observable(false)
@@ -236,6 +240,7 @@ $(function () {
             editor.durationMinutes(task && task.durationMinutes ? String(task.durationMinutes) : "");
             editor.notes(task ? task.notes || "" : "");
             editor.recurring(task ? task.recurring !== false : true);
+            editor.alerts(task ? task.alerts !== false : true);
             editor.lastDone("");
             editor.errors([]);
             editor.saving(false);
@@ -263,7 +268,8 @@ $(function () {
                 intervalDays: numberOrNull(editor.intervalDays()),
                 durationMinutes: numberOrNull(editor.durationMinutes()),
                 notes: editor.notes(),
-                recurring: Boolean(editor.recurring())
+                recurring: Boolean(editor.recurring()),
+                alerts: Boolean(editor.alerts())
             };
             if (editor.isNew()) {
                 data.lastDone = format.dateInputToTimestamp(editor.lastDone(), new Date());
@@ -704,6 +710,221 @@ $(function () {
             }
         });
 
+        // ~~ alerts
+
+        var ALERTS_SEEN_KEY = PLUGIN_ID + ".alertsSeen";
+        // A print start warning from the server this soon after this browser's own
+        // dialog is about the same start.
+        var PRINT_START_CONFIRM_WINDOW = 120000;
+
+        self._setting = function (name, fallback) {
+            var settings = self._pluginSettings();
+            return settings && settings[name] ? settings[name]() : fallback;
+        };
+
+        self._alertsOn = function () {
+            return self.loginState.loggedIn() && Boolean(self._setting("alerts", false));
+        };
+
+        // When this browser last closed an alert notice, as the server's alert time.
+        // Storage may be blocked; then it lasts as long as the page.
+        self._alertsSeenFallback = null;
+        self._loadAlertsSeen = function () {
+            try {
+                var raw = window.localStorage.getItem(ALERTS_SEEN_KEY);
+                if (raw !== null && raw !== "" && isFinite(Number(raw))) {
+                    return Number(raw);
+                }
+            } catch (ignored) {
+                // Falls back to the value of this page.
+            }
+            return self._alertsSeenFallback;
+        };
+        self._storeAlertsSeen = function (value) {
+            self._alertsSeenFallback = value;
+            try {
+                window.localStorage.setItem(ALERTS_SEEN_KEY, String(value));
+            } catch (ignored) {
+                // Kept for this page only.
+            }
+        };
+
+        // One notice at a time; new alerts join it.
+        self.alertEntries = [];
+        self.alertNotice = null;
+        self._alertNoticeToken = null;
+        self._alertNoticeSeen = 0;
+
+        self._alertListHtml = function (summary) {
+            var item = function (entry, css, icon, text) {
+                return '<li><i class="' + icon + " " + css + '"></i> ' + _.escape(entry.name) +
+                    ' <span class="muted">(' + _.escape(text) + ")</span></li>";
+            };
+            return '<ul class="mmpp-alert-list">' +
+                summary.due.map(function (entry) {
+                    return item(entry, "mmpp-status-due", "fas fa-triangle-exclamation", gettext("due"));
+                }).join("") +
+                summary.soon.map(function (entry) {
+                    return item(entry, "mmpp-status-soon", "fas fa-clock", gettext("due soon"));
+                }).join("") +
+                "</ul>";
+        };
+
+        self._noticeButtons = function () {
+            return {
+                confirm: true,
+                buttons: [
+                    {
+                        text: gettext("Task list"),
+                        addClass: "btn-primary",
+                        click: function (notice) {
+                            self.openTasks();
+                            notice.remove();
+                        }
+                    },
+                    {
+                        text: gettext("Close"),
+                        click: function (notice) {
+                            notice.remove();
+                        }
+                    }
+                ]
+            };
+        };
+
+        self._renderAlertNotice = function () {
+            if (!self.alertEntries.length) {
+                self._closeAlertNotice(true);
+                return;
+            }
+            var summary = format.alertSummary(self.alertEntries);
+            self._alertNoticeSeen = Math.max(self._alertNoticeSeen, summary.seen);
+            var options = {
+                title: summary.due.length ? gettext("Maintenance due") : gettext("Maintenance due soon"),
+                text: self._alertListHtml(summary),
+                type: summary.type
+            };
+            if (self.alertNotice) {
+                self.alertNotice.update(options);
+                return;
+            }
+            // A notice closed from here has been handled already when PNotify reports it.
+            var token = {};
+            self._alertNoticeToken = token;
+            self.alertNotice = new PNotify(_.extend(options, {
+                addclass: "mmpp-alert-notice",
+                hide: false,
+                confirm: self._noticeButtons(),
+                buttons: {closer_hover: false, sticker: false},
+                after_close: function () {
+                    if (self._alertNoticeToken === token) {
+                        self._alertNoticeClosed(true);
+                    }
+                }
+            }));
+        };
+
+        self._alertNoticeClosed = function (markSeen) {
+            if (markSeen) {
+                self._storeAlertsSeen(Math.max(self._loadAlertsSeen() || 0, self._alertNoticeSeen));
+            }
+            self.alertNotice = null;
+            self._alertNoticeToken = null;
+            self.alertEntries = [];
+            self._alertNoticeSeen = 0;
+        };
+
+        // markSeen false (logout, alerts turned off) shows them again next time.
+        self._closeAlertNotice = function (markSeen) {
+            var notice = self.alertNotice;
+            self._alertNoticeClosed(markSeen && notice !== null);
+            if (notice) {
+                notice.remove();
+            }
+        };
+
+        self._showAlerts = function (entries) {
+            if (!entries.length || !self._alertsOn()) {
+                return;
+            }
+            self.alertEntries = format.mergeAlerts(self.alertEntries, entries);
+            self._renderAlertNotice();
+        };
+
+        // What happened while this browser was closed.
+        self._catchUpAlerts = function () {
+            if (self._alertsOn()) {
+                self._showAlerts(format.pendingAlerts(self.tasks(), self._loadAlertsSeen()));
+            }
+        };
+
+        // A task done or changed meanwhile leaves the notice.
+        self.tasks.subscribe(function (tasks) {
+            if (self.alertNotice) {
+                self.alertEntries = format.currentAlerts(self.alertEntries, tasks);
+                self._renderAlertNotice();
+            }
+        });
+
+        // ~~ print start warning
+
+        self._printStartConfirmedAt = null;
+
+        self._dueListHtml = function (tasks) {
+            return '<ul class="mmpp-alert-list">' + tasks.map(function (task) {
+                return '<li><i class="fas fa-triangle-exclamation mmpp-status-due"></i> ' +
+                    _.escape(task.name) + "</li>";
+            }).join("") + "</ul>";
+        };
+
+        // Called by OctoPrint before a print starts from its UI; false holds the start
+        // back until the dialog calls callback.
+        self.onBeforePrintStart = function (callback) {
+            if (!self.loginState.loggedIn() || !self._setting("printStartWarning", false)) {
+                return undefined;
+            }
+            var due = format.dueForPrintStart(self.tasks());
+            if (!due.length) {
+                return undefined;
+            }
+            showConfirmationDialog({
+                title: gettext("Maintenance due"),
+                html: "<p>" + _.escape(gettext("These maintenance tasks are due:")) + "</p>" +
+                    self._dueListHtml(due) +
+                    "<p>" + _.escape(gettext("Start the print anyway?")) + "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Print anyway"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self._printStartConfirmedAt = Date.now();
+                    callback();
+                }
+            });
+            return false;
+        };
+
+        // A print started elsewhere (printer display, another UI, the API) while tasks are due.
+        self._showPrintStartWarning = function (warning) {
+            if (!self.loginState.loggedIn() || !warning || !warning.tasks || !warning.tasks.length) {
+                return;
+            }
+            var confirmed = self._printStartConfirmedAt;
+            self._printStartConfirmedAt = null;
+            if (confirmed !== null && Date.now() - confirmed < PRINT_START_CONFIRM_WINDOW) {
+                return;
+            }
+            new PNotify({
+                title: gettext("Print started with maintenance due"),
+                text: self._dueListHtml(warning.tasks),
+                type: "error",
+                addclass: "mmpp-alert-notice",
+                hide: false,
+                confirm: self._noticeButtons(),
+                buttons: {closer_hover: false, sticker: false}
+            });
+        };
+
         // ~~ OctoPrint hooks
 
         self.onBeforeBinding = function () {
@@ -762,6 +983,16 @@ $(function () {
             self.schedule.data(null);
             self.canManage(false);
             self.hidePopup();
+            self._closeAlertNotice(false);
+        };
+
+        // Turning alerts on shows what this browser has not seen yet.
+        self.onSettingsSaved = function () {
+            if (self._alertsOn()) {
+                self._catchUpAlerts();
+            } else {
+                self._closeAlertNotice(false);
+            }
         };
 
         // After an OctoPrint restart the counters may have moved on.
@@ -792,6 +1023,12 @@ $(function () {
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);
+            }
+            if (data.alerts) {
+                self._showAlerts(data.alerts);
+            }
+            if (data.printStartWarning) {
+                self._showPrintStartWarning(data.printStartWarning);
             }
         };
     }

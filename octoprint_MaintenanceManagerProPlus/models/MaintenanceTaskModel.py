@@ -30,4 +30,9 @@ class MaintenanceTaskModel(BaseModel):
     # A one-time task (recurring False) is completed when done and leaves the task list.
     recurring = BooleanField(default=True)
     completed = DateTimeField(null=True)
+    # Off: the task raises no alerts and no print start warning.
+    alerts = BooleanField(default=True)
+    # The highest state alerted since the task was changed or done, and when.
+    alertedStatus = CharField(default="ok")
+    alertedAt = DateTimeField(null=True)
     updated = DateTimeField(default=datetime.datetime.now)

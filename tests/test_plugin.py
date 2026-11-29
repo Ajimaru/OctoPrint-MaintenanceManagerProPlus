@@ -348,8 +348,22 @@ def test_every_settings_tab_has_its_pane():
 
     links = re.findall(r'href="#(mmpp_settings_tab_\w+)" data-toggle="tab"', template)
     panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_settings_tab_\w+)"', template)
-    assert links == ["mmpp_settings_tab_display", "mmpp_settings_tab_mqtt"]
+    assert links == [
+        "mmpp_settings_tab_display",
+        "mmpp_settings_tab_alerts",
+        "mmpp_settings_tab_mqtt",
+    ]
     assert panes == links
+
+
+def test_template_texts_have_no_bare_percent_sign():
+    # Jinja's gettext formats every text, so a lone % breaks the whole template.
+    folder = os.path.join(os.path.dirname(plugin_module.__file__), "templates")
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            texts = re.findall(r"_\((['\"])(.*?)\1\)", f.read())
+        for _quote, text in texts:
+            assert re.search(r"%(?!%|\(\w+\)[sd])", text.replace("%%", "")) is None, (name, text)
 
 
 def test_the_maintenance_tab_has_four_sub_tabs():
@@ -392,15 +406,21 @@ def test_the_permission_hook_is_registered():
 
 
 class FakeTracking:
+    def __init__(self):
+        self.values = dict(VALUES)
+
     def getCounters(self):
-        return dict(VALUES)
+        return dict(self.values)
+
+    def startTracking(self):
+        pass
 
 
-def make_task_plugin(tmp_path, canManage=True):
+def make_task_plugin(tmp_path, canManage=True, helper=None, **settings):
     from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
     from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 
-    plugin = make_plugin()
+    plugin = make_plugin(helper, **settings)
     plugin._identifier = "MaintenanceManagerProPlus"
     plugin._plugin_manager = mock.Mock()
     plugin._canManage = lambda: canManage
@@ -456,7 +476,8 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
     assert "reference" not in task
     assert set(task) == {
         "id", "name", "counter", "interval", "intervalDays", "since",
-        "durationMinutes", "notes", "recurring", "completed", "state",
+        "durationMinutes", "notes", "recurring", "completed", "alerts",
+        "alertedAt", "state",
     }
 
 
@@ -615,3 +636,123 @@ def test_the_schedule_needs_a_valid_span(tmp_path):
     ):
         response = call(plugin, "getSchedule", query=query)
         assert response.status_code == 400, query
+
+
+# ~~ alerts
+
+
+def used(plugin, seconds):
+    """Lets the hotend run seconds past the nozzle task's reference (4000 s)."""
+    values = {**VALUES, "heaterTime": {"bed": 5400, "tool0": 4000 + seconds}}
+    plugin.trackingService.values = values
+    return values
+
+
+def messages(plugin):
+    return [call.args[1] for call in plugin._plugin_manager.send_plugin_message.call_args_list]
+
+
+def test_alerts_and_the_print_start_warning_are_off_by_default():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+    defaults = plugin.get_settings_defaults()
+    assert defaults["alerts"] is False
+    assert defaults["printStartWarning"] is False
+
+
+def test_an_alert_goes_to_the_browsers_and_mqtt_once(tmp_path):
+    helper = mock.Mock(return_value=True)
+    plugin = make_task_plugin(tmp_path, helper=helper, alerts=True)
+    call(plugin, "createTask", "POST", NOZZLE)
+    plugin._plugin_manager.reset_mock()
+
+    values = used(plugin, 3600)
+    plugin.push_changed_tasks(values)
+    plugin.push_changed_tasks(values)
+
+    sent = messages(plugin)
+    alertedAt = sent[0]["alerts"][0]["alertedAt"]
+    assert sent[0] == {
+        "alerts": [
+            {"id": 1, "name": "Nozzle", "status": "due", "previous": "ok", "alertedAt": alertedAt}
+        ]
+    }
+    assert abs(alertedAt - time.time()) < 60
+    # The task push follows and carries the time of the alert.
+    assert sent[1]["tasks"][0]["alertedAt"] == alertedAt
+    assert len(sent) == 2
+
+    (topic, payload), kwargs = helper.call_args
+    assert helper.call_count == 1
+    assert topic == "maintenance/alert"
+    assert {key: payload[key] for key in ("id", "name", "status", "previous", "counter")} == {
+        "id": 1,
+        "name": "Nozzle",
+        "status": "due",
+        "previous": "ok",
+        "counter": "heater:tool0",
+    }
+    assert payload["progress"] == 1.0
+    assert kwargs == {"retained": False, "allow_queueing": True}
+
+
+def test_no_alert_is_sent_while_alerts_are_off(tmp_path):
+    helper = mock.Mock(return_value=True)
+    plugin = make_task_plugin(tmp_path, helper=helper)
+    call(plugin, "createTask", "POST", NOZZLE)
+    plugin._plugin_manager.reset_mock()
+
+    plugin.push_changed_tasks(used(plugin, 3600))
+
+    assert [list(message) for message in messages(plugin)] == [["tasks"]]
+    helper.assert_not_called()
+    # Still stored, so turning alerts on brings no flood of old alerts.
+    assert plugin.taskService.states()[0]["alertedStatus"] == "due"
+
+
+def test_an_alert_without_mqtt_still_reaches_the_browsers(tmp_path):
+    plugin = make_task_plugin(tmp_path, alerts=True)
+    call(plugin, "createTask", "POST", NOZZLE)
+    plugin._plugin_manager.reset_mock()
+
+    plugin.push_changed_tasks(used(plugin, 3600))
+
+    assert "alerts" in messages(plugin)[0]
+
+
+def test_a_failing_alert_publish_is_logged(caplog):
+    plugin = make_plugin(mock.Mock(side_effect=RuntimeError("boom")))
+    alert = {
+        "id": 1, "name": "Nozzle", "status": "due", "previous": "ok",
+        "progress": 1.0, "counter": None, "alertedAt": datetime(2026, 12, 1),
+    }
+    with caplog.at_level(logging.WARNING, logger="test.mmpp"):
+        assert plugin.publish_alert(alert) is False
+    assert "boom" in caplog.text
+    assert make_plugin().publish_alert(alert) is False
+
+
+def test_a_print_start_with_due_tasks_warns_the_browsers(tmp_path):
+    plugin = make_task_plugin(tmp_path, printStartWarning=True)
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "createTask", "POST", {**NOZZLE, "name": "Quiet", "alerts": False})
+    used(plugin, 3600)
+    plugin._plugin_manager.reset_mock()
+
+    plugin.on_event(plugin_module.Events.PRINT_STARTED, {})
+
+    assert messages(plugin) == [{"printStartWarning": {"tasks": [{"id": 1, "name": "Nozzle"}]}}]
+
+
+def test_no_print_start_warning_when_off_or_nothing_is_due(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", NOZZLE)
+    used(plugin, 3600)
+    plugin._plugin_manager.reset_mock()
+    plugin.on_event(plugin_module.Events.PRINT_STARTED, {})
+    assert messages(plugin) == []
+
+    plugin._settings.values["printStartWarning"] = True
+    used(plugin, 0)
+    plugin.on_event(plugin_module.Events.PRINT_STARTED, {})
+    assert messages(plugin) == []

@@ -258,6 +258,9 @@ TASK = {
     "notes": "0.4 mm brass",
     "recurring": True,
     "completed": None,
+    "alerts": True,
+    "alertedStatus": "ok",
+    "alertedAt": None,
 }
 
 
@@ -524,10 +527,75 @@ def test_a_scheme_3_database_is_upgraded_and_keeps_its_tasks(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 4" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert [task["name"] for task in manager.loadTasks()] == ["Nozzle"]
     assert manager.loadUsageBaseline(datetime(2030, 1, 1)) is None
+
+
+def make_scheme_4_database(folder):
+    """A database as scheme version 4 left it: tasks without the alert columns."""
+    manager = open_manager(folder)
+    manager.saveCounters(VALUES)
+    taskId = manager.createTask(TASK)["id"]
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
+    with connection:
+        for column in ("alerts", "alertedStatus", "alertedAt"):
+            connection.execute(
+                "ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN %s" % column
+            )
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+    return taskId
+
+
+def task_columns(folder):
+    return [row[1] for row in query(folder, "PRAGMA table_info(mmpp_maintenancetaskmodel)")]
+
+
+def test_a_scheme_4_database_gets_the_alert_columns(tmp_path, caplog):
+    taskId = make_scheme_4_database(tmp_path)
+    assert "alertedStatus" not in task_columns(tmp_path)
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 5" in caplog.text
+    assert {"alerts", "alertedStatus", "alertedAt"} <= set(task_columns(tmp_path))
+    assert manager.loadTasks() == [{**TASK, "id": taskId}]
+    assert manager.loadCounters() == VALUES
+    # The new columns take values like any other.
+    updated = manager.updateTask(
+        taskId, {"alerts": False, "alertedStatus": "due", "alertedAt": datetime(2026, 12, 1)}
+    )
+    assert updated["alerts"] is False
+    assert open_manager(tmp_path).loadTasks()[0]["alertedStatus"] == "due"
+
+
+def test_the_alert_upgrade_skips_columns_that_exist(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.createTask(TASK)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 5" in caplog.text
+    assert task_columns(tmp_path).count("alertedStatus") == 1
+    assert manager.loadTasks()[0]["alerts"] is True
 
 
 def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):

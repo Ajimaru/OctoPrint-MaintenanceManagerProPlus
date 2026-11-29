@@ -3,6 +3,9 @@
         <a href="#mmpp_settings_tab_display" data-toggle="tab">{{ _('Display') }}</a>
     </li>
     <li>
+        <a href="#mmpp_settings_tab_alerts" data-toggle="tab">{{ _('Alerts') }}</a>
+    </li>
+    <li>
         <a href="#mmpp_settings_tab_mqtt" data-toggle="tab">{{ _('MQTT') }}</a>
     </li>
 </ul>
@@ -38,6 +41,28 @@
                     <span class="help-block">{{ _("In the schedule. By language follows the language OctoPrint is shown in.") }}</span>
                 </div>
             </div>
+        </form>
+    </div>
+
+    <div class="tab-pane" id="mmpp_settings_tab_alerts">
+        <form class="form-horizontal">
+            <div class="control-group">
+                <div class="controls">
+                    <label class="checkbox">
+                        <input type="checkbox" data-bind="checked: settings.plugins.MaintenanceManagerProPlus.alerts"> {{ _('Maintenance alerts') }}
+                    </label>
+                    <span class="help-block">{{ _('A notice in the browser and an MQTT message when a task becomes due soon (90 %%) or due, once each time. A browser that was closed shows what it missed the next time it is opened.') }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <div class="controls">
+                    <label class="checkbox">
+                        <input type="checkbox" data-bind="checked: settings.plugins.MaintenanceManagerProPlus.printStartWarning"> {{ _('Warn at print start') }}
+                    </label>
+                    <span class="help-block">{{ _('Asks before a print started in OctoPrint while tasks are due. A print started elsewhere, on the printer or in another interface, gets a notice once it runs.') }}</span>
+                </div>
+            </div>
+            <span class="help-block">{{ _('Tasks with alerts turned off in the task dialog raise neither. Due tasks stay marked in the navbar and the Maintenance tab either way.') }}</span>
         </form>
     </div>
 

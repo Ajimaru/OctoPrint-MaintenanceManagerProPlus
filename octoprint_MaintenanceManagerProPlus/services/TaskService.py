@@ -11,7 +11,10 @@ from octoprint_MaintenanceManagerProPlus.utils.forecast import (
     windowStart,
 )
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    STATUS_DUE,
+    STATUS_OK,
     TaskValidationError,
+    alertTransition,
     availableCounters,
     counterValue,
     taskState,
@@ -43,6 +46,8 @@ class TaskService:
         # Kept in memory, so the state needs no database read per tick.
         self._tasks = {}
         self._lastStates = None
+        # Logs a failing write of the alert state once instead of on every tick.
+        self._alertStoreFailing = False
 
     def initialize(self):
         with self._lock:
@@ -78,6 +83,66 @@ class TaskService:
                 return None
             self._lastStates = states
         return states
+
+    def dueTasks(self, counters=None):
+        """Open tasks with alerts on that are due now, for the print start warning."""
+        return [
+            task
+            for task in self.states(counters)
+            if task["alerts"] and task["state"] and task["state"]["status"] == STATUS_DUE
+        ]
+
+    def checkAlerts(self, counters=None):
+        """Stores every task that climbed to soon or due and returns the alerts.
+
+        Runs on every timer tick. The states are worked out under the lock, so a
+        task done at the same moment is never alerted with its old state. Tasks
+        with alerts off are stored as well, but not returned.
+        """
+        if counters is None:
+            counters = self.trackingService.getCounters()
+        now = self._clock()
+        alerts = []
+        with self._lock:
+            for taskId in sorted(self._tasks):
+                task = self._tasks[taskId]
+                if task["completed"]:
+                    continue
+                state = taskState(self._stateInput(task), counters, now)
+                status = alertTransition(task["alertedStatus"], state["status"])
+                if status is None:
+                    continue
+                alertedAt = datetime.fromtimestamp(now)
+                fields = {"alertedStatus": status, "alertedAt": alertedAt}
+                try:
+                    stored = self.database.updateTask(taskId, fields)
+                except Exception:
+                    # Kept in memory, so the alert is not repeated on every tick;
+                    # only a restart before the next successful write repeats it.
+                    if not self._alertStoreFailing:
+                        self._logger.exception("Storing the alert state failed")
+                    self._alertStoreFailing = True
+                    stored = {**task, **fields}
+                else:
+                    self._alertStoreFailing = False
+                if stored is None:
+                    self._tasks.pop(taskId, None)
+                    continue
+                self._tasks[taskId] = stored
+                self._logger.info("Maintenance task %r is %s", task["name"], status)
+                if stored["alerts"]:
+                    alerts.append(
+                        {
+                            "id": taskId,
+                            "name": stored["name"],
+                            "status": status,
+                            "previous": task["alertedStatus"],
+                            "progress": state["progress"],
+                            "counter": stored["counter"],
+                            "alertedAt": alertedAt,
+                        }
+                    )
+        return alerts
 
     def log(self, limit=100):
         return self.database.loadLog(limit)
@@ -133,6 +198,7 @@ class TaskService:
         lastDone = fields.pop("lastDone")
         fields["reference"] = self._reference(fields["counter"], counters)
         fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
+        fields["alertedStatus"] = self._currentStatus(fields, counters, now)
         with self._lock:
             task = self.database.createTask(fields)
             self._tasks[task["id"]] = task
@@ -142,15 +208,20 @@ class TaskService:
     def update(self, taskId, data):
         """Changes a task; a new counter starts counting from now, the rest keeps its reference."""
         counters = self.trackingService.getCounters()
+        now = self._clock()
         with self._lock:
             current = self._get(taskId)
             fields = validateTask(
-                data, availableCounters(counters), now=self._clock(), current=current
+                data, availableCounters(counters), now=now, current=current
             )
             # Only new tasks take a last done date; a done task has its own.
             fields.pop("lastDone")
             if fields["counter"] != current["counter"]:
                 fields["reference"] = self._reference(fields["counter"], counters)
+            if not current["completed"]:
+                fields["alertedStatus"] = self._currentStatus(
+                    {**current, **fields}, counters, now
+                )
             task = self.database.updateTask(taskId, fields)
             if task is None:
                 self._tasks.pop(taskId, None)
@@ -194,8 +265,12 @@ class TaskService:
                     "reference": self._reference(current["counter"], counters),
                     "since": doneAt,
                 }
+                # A done date in the past may leave the days part well under way.
+                fields["alertedStatus"] = self._currentStatus(
+                    {**current, **fields}, counters, now
+                )
             else:
-                fields = {"completed": doneAt}
+                fields = {"completed": doneAt, "alertedStatus": STATUS_OK}
             task = self.database.markTaskDone(
                 taskId, fields, entry, countersPayload(counters)
             )
@@ -219,6 +294,7 @@ class TaskService:
                 "completed": None,
                 "reference": self._reference(current["counter"], counters),
                 "since": datetime.fromtimestamp(self._clock()),
+                "alertedStatus": STATUS_OK,
             }
             task = self.database.updateTask(taskId, fields)
             if task is None:
@@ -252,6 +328,11 @@ class TaskService:
         if value is None:
             return None
         return max(0.0, value - (task["reference"] or 0.0))
+
+    @classmethod
+    def _currentStatus(cls, task, counters, now):
+        # The state right after a change of the user's own; it is never alerted.
+        return taskState(cls._stateInput(task), counters, now)["status"]
 
     @staticmethod
     def _stateInput(task):

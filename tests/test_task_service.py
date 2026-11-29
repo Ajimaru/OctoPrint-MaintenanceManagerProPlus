@@ -325,3 +325,185 @@ def test_the_schedule_has_open_tasks_with_a_forecast_and_the_done_ones(
     assert hotend["forecast"]["projected"] is True
     assert [entry["note"] for entry in schedule["done"]] == ["done"]
     assert service.schedule(NOW + 2 * DAY, NOW + 3 * DAY)["done"] == []
+
+
+# ~~ alerts
+
+
+def use(tracking, seconds):
+    """Sets the hotend time the nozzle task (reference 4000) has used."""
+    tracking.counters["heaterTime"] = {"tool0": 4000 + seconds}
+
+
+def alerted(service):
+    return [(alert["name"], alert["status"]) for alert in service.checkAlerts()]
+
+
+def test_a_task_alerts_once_when_due_soon_and_once_when_due(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    assert service.checkAlerts() == []
+
+    use(tracking, 3240)
+    alerts = service.checkAlerts()
+    assert alerts == [
+        {
+            "id": taskId,
+            "name": "Nozzle",
+            "status": "soon",
+            "previous": "ok",
+            "progress": 0.9,
+            "counter": "heater:tool0",
+            "alertedAt": datetime.fromtimestamp(NOW),
+        }
+    ]
+    assert service.checkAlerts() == []
+
+    use(tracking, 3600)
+    assert [(alert["status"], alert["previous"]) for alert in service.checkAlerts()] == [
+        ("due", "soon")
+    ]
+    assert service.checkAlerts() == []
+    assert only(service)["alertedStatus"] == "due"
+
+
+def test_a_task_can_go_from_ok_to_due_in_one_step(make_service, tracking):
+    service = make_service()
+    service.create(nozzle())
+    use(tracking, 7200)
+    assert alerted(service) == [("Nozzle", "due")]
+
+
+def test_an_alert_is_not_repeated_after_a_restart(make_service, tracking):
+    service = make_service()
+    service.create(nozzle())
+    use(tracking, 3240)
+    assert alerted(service) == [("Nozzle", "soon")]
+
+    restarted = make_service()
+    assert restarted.checkAlerts() == []
+    assert only(restarted)["alertedAt"] == datetime.fromtimestamp(NOW)
+
+
+def test_the_day_interval_alerts_as_time_goes_by(make_service, clock):
+    service = make_service()
+    service.create({"name": "Belts", "intervalDays": 10})
+    clock.value = NOW + 9 * DAY
+    assert alerted(service) == [("Belts", "soon")]
+    clock.value = NOW + 10 * DAY
+    assert alerted(service) == [("Belts", "due")]
+
+
+def test_done_starts_the_alerts_again(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    use(tracking, 3600)
+    assert alerted(service) == [("Nozzle", "due")]
+
+    service.markDone(taskId, {}, payload)
+    assert only(service)["alertedStatus"] == "ok"
+    assert service.checkAlerts() == []
+
+    use(tracking, 3600 + 3240)
+    assert alerted(service) == [("Nozzle", "soon")]
+
+
+def test_done_in_the_past_keeps_the_days_already_used(make_service, clock):
+    service = make_service()
+    taskId = service.create({"name": "Belts", "intervalDays": 10})["id"]
+    clock.value = NOW + 10 * DAY
+    assert alerted(service) == [("Belts", "due")]
+
+    # Done nine days ago: due soon right away, which the user has just seen.
+    service.markDone(taskId, {"doneAt": clock.value - 9 * DAY}, payload)
+    assert only(service)["alertedStatus"] == "soon"
+    assert service.checkAlerts() == []
+    clock.value += DAY
+    assert alerted(service) == [("Belts", "due")]
+
+
+def test_own_changes_raise_no_alert(make_service, tracking):
+    service = make_service()
+    # Added with a last done date long ago: due at once, but the user knows.
+    service.create({"name": "Belts", "intervalDays": 10, "lastDone": NOW - 20 * DAY})
+    taskId = service.create(nozzle())["id"]
+    use(tracking, 1800)
+    # A smaller interval makes the nozzle due.
+    service.update(taskId, nozzle(interval=1800))
+
+    assert service.checkAlerts() == []
+    assert [task["alertedStatus"] for task in service.states()] == ["due", "due"]
+
+
+def test_a_larger_interval_lowers_the_alerted_state(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    use(tracking, 3600)
+    assert alerted(service) == [("Nozzle", "due")]
+
+    service.update(taskId, nozzle(interval=36000))
+    assert only(service)["alertedStatus"] == "ok"
+    use(tracking, 32400)
+    assert alerted(service) == [("Nozzle", "soon")]
+
+
+def test_a_missing_counter_gives_no_second_alert(make_service, tracking):
+    service = make_service()
+    service.create(nozzle())
+    use(tracking, 3240)
+    assert alerted(service) == [("Nozzle", "soon")]
+
+    # The heater is not reported for a moment: no progress, state ok.
+    tracking.counters["heaterTime"] = {}
+    assert only(service)["state"]["status"] == "ok"
+    assert service.checkAlerts() == []
+    use(tracking, 3240)
+    assert service.checkAlerts() == []
+
+
+def test_a_task_with_alerts_off_is_tracked_but_not_alerted(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle(alerts=False))["id"]
+    use(tracking, 3600)
+
+    assert service.checkAlerts() == []
+    assert only(service)["alertedStatus"] == "due"
+    # Turned on again: what has passed raises no flood of alerts.
+    service.update(taskId, nozzle(alerts=True))
+    assert service.checkAlerts() == []
+
+
+def test_a_completed_task_raises_no_alert(make_service, clock):
+    service = make_service()
+    taskId = service.create({"name": "Once", "intervalDays": 10, "recurring": False})["id"]
+    service.markDone(taskId, {}, payload)
+    clock.value = NOW + 20 * DAY
+    assert service.checkAlerts() == []
+
+
+def test_a_failing_write_alerts_once_and_is_logged_once(make_service, tracking, caplog):
+    service = make_service()
+    service.create(nozzle())
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    service.database.updateTask = fail
+    use(tracking, 3240)
+    assert alerted(service) == [("Nozzle", "soon")]
+    assert service.checkAlerts() == []
+    use(tracking, 3600)
+    assert alerted(service) == [("Nozzle", "due")]
+    assert caplog.text.count("Storing the alert state failed") == 1
+
+
+def test_only_due_tasks_with_alerts_on_warn_at_print_start(make_service, tracking):
+    service = make_service()
+    service.create(nozzle(name="Nozzle"))
+    service.create(nozzle(name="Quiet", alerts=False))
+    service.create(nozzle(name="Later", interval=36000))
+    once = service.create({"name": "Once", "intervalDays": 1, "recurring": False})
+    service.markDone(once["id"], {}, payload)
+    use(tracking, 3600)
+
+    assert [task["name"] for task in service.dueTasks()] == ["Nozzle"]

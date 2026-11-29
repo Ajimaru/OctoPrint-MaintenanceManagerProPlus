@@ -46,10 +46,14 @@ class FakePlugin:
     def __init__(self):
         self.published = []
         self.pushed = []
+        self.taskTicks = []
         self.connected = True
 
     def push_counters(self, values):
         self.pushed.append(values)
+
+    def push_changed_tasks(self, values):
+        self.taskTicks.append(values)
 
     def update_maintenance_stats(self, values):
         if not self.connected:
@@ -488,3 +492,14 @@ def test_shutdown_saves_the_heater_time(make_service, clock):
     service.shutdown()
 
     assert stored(service)["heaterTime"] == {"tool0": 10}
+
+
+def test_task_states_are_checked_on_every_tick(make_service, clock, timers):
+    # The plugin decides whether they changed; days move on without a counter change.
+    service = make_service()
+    tick(timers)
+    tick(timers)
+
+    ticks = service.maintenance_manager.taskTicks
+    assert len(ticks) == 2
+    assert ticks[-1] == service.getCounters()

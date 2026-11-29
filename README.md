@@ -27,8 +27,8 @@
 [badge-love]: https://img.shields.io/badge/made_with-%E2%9D%A4%EF%B8%8F-ff69b4?style=flat-square
 
 An OctoPrint plugin that works like an odometer for your printer: it adds up the print time,
-how long the heaters were on and the travel of every axis and the extruder, so you can plan
-maintenance such as tightening belts, greasing rails or replacing a heater cartridge.
+how long the heaters were on and the travel of every axis and the extruder, and tells you
+when maintenance such as tightening belts, greasing rails or replacing a nozzle is due.
 
 ## Disclaimer
 
@@ -118,9 +118,17 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 The current values are shown
 
 - in a **navbar menu**: click the gauge icon for a quick look at all counters
-- on the **Maintenance tab**, which will also hold maintenance tasks later on
+- on the **Maintenance tab**, which has three sub-tabs: *Counters*, *Maintenance tasks* and
+  *Maintenance history*
 - optionally in a **popup** in the lower right corner, as in the original plugin; off by
   default, switched on in the plugin settings
+
+<!-- markdownlint-disable MD033 -->
+<p>
+  <img src="screenshots/navbar-menu.png" alt="Navbar menu: due tasks and all counters" width="420">
+  <img src="screenshots/counters.png" alt="Counters sub-tab of the Maintenance tab" width="540">
+</p>
+<!-- markdownlint-enable MD033 -->
 
 They update live while printing. Distances are shown in millimetres below one metre and as
 metres or kilometres with three decimals above (`54.729 m`, `1.234 km`), with the decimal
@@ -142,9 +150,59 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
 - prints running from the printer's SD card (their print time is counted)
 - extruders other than the first
 
+### Maintenance tasks
+
+The *Maintenance tasks* sub-tab lists your maintenance tasks, most urgent first, each with a
+progress bar per trigger:
+
+- **Counter** — print time, one of the heaters, an axis or the extruder, every so many hours
+  or metres since the task was last done
+- **Days** — every so many days
+- or **both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
+  hours or every 180 days"
+
+<!-- markdownlint-disable MD033 -->
+<img src="screenshots/maintenance-tasks.png" alt="Maintenance tasks sub-tab: one task due, one due soon, the others in time" width="760">
+<!-- markdownlint-enable MD033 -->
+
+A task turns orange from 90 % and red when it is due; the gauge icon in the navbar takes the
+colour of the most urgent task, its menu says how many tasks are due, and the sub-tab shows
+the same count as a badge. A new task counts from now; for the days you can enter when it
+was last done.
+
+*Done* (with an optional note, and that day or an earlier one) depends on *Recurring*, which
+is on by default:
+
+- a **recurring** task starts again, its counter from the current value and its days from
+  the done date
+- a **one-time** task, such as replacing a PTFE tube once, is completed: it leaves the task
+  list, and its entry in the history gets a *Repeat* button that brings it back, counting
+  from then
+
+<!-- markdownlint-disable MD033 -->
+<p>
+  <img src="screenshots/task-dialog.png" alt="Dialog to add a maintenance task, here a one-time task" width="400">
+  <img src="screenshots/done-dialog.png" alt="Done dialog of a one-time task" width="400">
+</p>
+<!-- markdownlint-enable MD033 -->
+
+Every *Done* goes to the *Maintenance history* sub-tab with what the task used since it was
+last done (or added), such as `312 h Hotend heater · 41 d`. The history can be narrowed to
+one task and keeps its entries when the task is deleted.
+
+<!-- markdownlint-disable MD033 -->
+<img src="screenshots/maintenance-history.png" alt="Maintenance history sub-tab with Repeat on completed one-time tasks" width="760">
+<!-- markdownlint-enable MD033 -->
+
+Only users with the permission *Manage maintenance tasks* (by default the admins, see
+OctoPrint's *Access Control*) can add, change, delete or complete tasks; every logged-in
+user sees them. On printers that are not on the serial connection, such as Bambu or
+Klipper/Moonraker printers, axis and extruder travel stay at zero, so use print time,
+heater time or days there.
+
 > [!NOTE]
-> Maintenance reports, maintenance alerts and per-part tracking, planned in the original
-> project, are not implemented yet.
+> Maintenance alerts (notifications when a task becomes due), reports and per-part tracking,
+> planned in the original project, are not implemented yet.
 
 ## Optional plugins
 
@@ -187,6 +245,49 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
 
 Changes reach the browser as plugin messages with the same `counters` object, at most once
 a second.
+
+`GET /plugin/MaintenanceManagerProPlus/tasks` returns the maintenance tasks with their state,
+the counters a task can use and whether the user may manage tasks. A completed one-time task
+has a `completed` timestamp and no `state`. Intervals are in the
+counter's unit (seconds or millimetres), `since` is a Unix timestamp; `progress` is the share
+of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 90 %) or `due`:
+
+```json
+{
+  "tasks": [
+    {
+      "id": 1,
+      "name": "Nozzle",
+      "counter": "heater:tool0",
+      "interval": 1800000.0,
+      "intervalDays": 180,
+      "since": 1764400000.0,
+      "durationMinutes": 15,
+      "notes": "",
+      "recurring": true,
+      "completed": null,
+      "state": {
+        "counter": {"used": 1123200.0, "interval": 1800000.0, "progress": 0.624, "status": "ok"},
+        "days": {"used": 3542400.0, "interval": 180, "progress": 0.228, "status": "ok"},
+        "progress": 0.624,
+        "status": "ok"
+      }
+    }
+  ],
+  "availableCounters": ["printTime", "axisX", "axisY", "axisZ", "extrusion", "heater:bed", "heater:tool0"],
+  "canManage": true
+}
+```
+
+With the *Manage maintenance tasks* permission: `POST /tasks` adds a task (`name`, `counter`
+or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` (default
+`true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
+`POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and
+`POST /tasks/<id>/repeat` brings back a completed one-time task. Each answers with the new
+task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
+latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
+used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
+list.
 
 ## Migrating from MaintenanceManager
 

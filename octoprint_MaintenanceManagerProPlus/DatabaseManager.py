@@ -1,5 +1,6 @@
-"""SQLite storage of the counters, one row per OctoPrint instance."""
+"""SQLite storage of the counters and maintenance tasks, kept apart per OctoPrint instance."""
 
+import json
 import logging
 import os
 from datetime import datetime
@@ -8,6 +9,12 @@ from peewee import DatabaseError, OperationalError, SqliteDatabase
 
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
 from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
+from octoprint_MaintenanceManagerProPlus.models.MaintenanceLogModel import (
+    MaintenanceLogModel,
+)
+from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
+    MaintenanceTaskModel,
+)
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
@@ -15,9 +22,30 @@ from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 2
+CURRENT_DATABASE_SCHEME_VERSION = 3
 
-MODELS = [PluginMetaDataModel, CountersModel, HeaterTimeModel]
+MODELS = [
+    PluginMetaDataModel,
+    CountersModel,
+    HeaterTimeModel,
+    MaintenanceTaskModel,
+    MaintenanceLogModel,
+]
+# Task fields a caller may set; the rest is managed here.
+TASK_FIELDS = (
+    "name",
+    "counter",
+    "interval",
+    "reference",
+    "intervalDays",
+    "since",
+    "durationMinutes",
+    "notes",
+    "recurring",
+    "completed",
+)
+# Log fields a caller passes to markTaskDone.
+LOG_FIELDS = ("doneAt", "note", "counter", "counterUsed", "secondsUsed")
 # Journal files belong to their database and move with it.
 SIDE_FILE_SUFFIXES = ("-journal", "-wal", "-shm")
 
@@ -120,6 +148,124 @@ class DatabaseManager:
                 updated=updated,
             )
 
+    # ~~ maintenance tasks
+
+    def loadTasks(self):
+        """All tasks of this instance, oldest first."""
+        with self._database.connection_context():
+            rows = (
+                MaintenanceTaskModel.select()
+                .where(MaintenanceTaskModel.instanceName == self.instanceName)
+                .order_by(MaintenanceTaskModel.databaseId)
+            )
+            return [self._taskDict(row) for row in rows]
+
+    def createTask(self, fields):
+        """Stores a new task and returns it with its id."""
+        with self._database.connection_context():
+            row = MaintenanceTaskModel.create(
+                instanceName=self.instanceName,
+                updated=datetime.now(),
+                **self._taskFields(fields),
+            )
+            return self._taskDict(row)
+
+    def updateTask(self, taskId, fields):
+        """Changes a task; returns it, or None if this instance has no such task."""
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = (
+                    MaintenanceTaskModel.update(
+                        updated=datetime.now(), **self._taskFields(fields)
+                    )
+                    .where(self._ownTask(taskId))
+                    .execute()
+                )
+                if changed == 0:
+                    return None
+                return self._taskDict(MaintenanceTaskModel.get(self._ownTask(taskId)))
+
+    def deleteTask(self, taskId):
+        """Deletes a task, its log entries stay; returns False if there was none."""
+        with self._database.connection_context():
+            return MaintenanceTaskModel.delete().where(self._ownTask(taskId)).execute() > 0
+
+    def markTaskDone(self, taskId, fields, entry, counters):
+        """Changes the task (new reference, or completed) and logs it in one transaction.
+
+        entry holds the LOG_FIELDS; counters are all counters at that moment.
+        Returns the changed task, or None if this instance has no such task.
+        """
+        unknown = set(entry) - set(LOG_FIELDS)
+        if unknown:
+            raise ValueError("Unknown log fields: {}".format(sorted(unknown)))
+        with self._database.connection_context():
+            with self._database.atomic():
+                row = MaintenanceTaskModel.get_or_none(self._ownTask(taskId))
+                if row is None:
+                    return None
+                for name, value in self._taskFields(fields).items():
+                    setattr(row, name, value)
+                row.updated = datetime.now()
+                row.save()
+                MaintenanceLogModel.create(
+                    instanceName=self.instanceName,
+                    taskId=row.databaseId,
+                    taskName=row.name,
+                    recurring=row.recurring,
+                    counters=json.dumps(counters, sort_keys=True),
+                    **entry,
+                )
+                return self._taskDict(row)
+
+    def loadLog(self, limit=100):
+        """The latest log entries of this instance, newest first."""
+        with self._database.connection_context():
+            rows = (
+                MaintenanceLogModel.select()
+                .where(MaintenanceLogModel.instanceName == self.instanceName)
+                .order_by(
+                    MaintenanceLogModel.doneAt.desc(),
+                    MaintenanceLogModel.databaseId.desc(),
+                )
+                .limit(limit)
+            )
+            return [
+                {
+                    "id": row.databaseId,
+                    "taskId": row.taskId,
+                    "taskName": row.taskName,
+                    "doneAt": row.doneAt,
+                    "note": row.note,
+                    "counter": row.counter,
+                    "counterUsed": row.counterUsed,
+                    "secondsUsed": row.secondsUsed,
+                    "recurring": row.recurring,
+                    "counters": json.loads(row.counters or "{}"),
+                }
+                for row in rows
+            ]
+
+    def _ownTask(self, taskId):
+        return (MaintenanceTaskModel.databaseId == taskId) & (
+            MaintenanceTaskModel.instanceName == self.instanceName
+        )
+
+    @staticmethod
+    def _taskFields(fields):
+        unknown = set(fields) - set(TASK_FIELDS)
+        if unknown:
+            raise ValueError("Unknown task fields: {}".format(sorted(unknown)))
+        return dict(fields)
+
+    @staticmethod
+    def _taskDict(row):
+        task = {name: getattr(row, name) for name in TASK_FIELDS}
+        task["id"] = row.databaseId
+        return task
+
+    # ~~ scheme
+
     def _checkSchemeVersion(self):
         key = PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
         row = PluginMetaDataModel.get_or_none(PluginMetaDataModel.key == key)
@@ -142,7 +288,7 @@ class DatabaseManager:
 
     def _upgradeScheme(self, fromVersion, row):
         """Runs the upgrade steps in one transaction; a failure keeps the old version."""
-        steps = {1: self._upgradeFrom1To2}
+        steps = {1: self._upgradeFrom1To2, 2: self._upgradeFrom2To3}
         version = fromVersion
         try:
             with self._database.atomic():
@@ -165,6 +311,10 @@ class DatabaseManager:
 
     def _upgradeFrom1To2(self):
         # The heater time table is new; create_tables has already made it.
+        pass
+
+    def _upgradeFrom2To3(self):
+        # The task and log tables are new; create_tables has already made them.
         pass
 
     def _isReadable(self):

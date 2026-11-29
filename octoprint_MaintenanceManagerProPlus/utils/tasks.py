@@ -1,0 +1,238 @@
+"""Maintenance tasks: which counters can trigger them, input checks and due state."""
+
+import math
+import numbers
+
+# Share of an interval from which a task is shown as due soon.
+SOON = 0.9
+
+STATUS_OK = "ok"
+STATUS_SOON = "soon"
+STATUS_DUE = "due"
+
+# Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>".
+FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
+HEATER_PREFIX = "heater:"
+
+NAME_MAX_LENGTH = 100
+NOTES_MAX_LENGTH = 2000
+
+# Days are measured in whole minutes, so the state changes about once a minute.
+DAYS_RESOLUTION = 60
+
+
+class TaskValidationError(ValueError):
+    """The submitted task is not valid; messages lists every problem."""
+
+    def __init__(self, messages):
+        super().__init__("; ".join(messages))
+        self.messages = list(messages)
+
+
+def counterValue(counters, key):
+    """The current value of a trigger counter, or None if the snapshot lacks it."""
+    if not counters or not key:
+        return None
+    if key.startswith(HEATER_PREFIX):
+        value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX):])
+    elif key == "extrusion":
+        extrusion = counters.get("extrusion") or []
+        value = extrusion[0] if extrusion else None
+    elif key in FIXED_COUNTERS:
+        value = counters.get(key)
+    else:
+        value = None
+    return float(value) if isNumber(value) else None
+
+
+def availableCounters(counters):
+    """The counters a task can use: the fixed ones and every heater counted so far."""
+    heaters = sorted((counters or {}).get("heaterTime") or {})
+    return list(FIXED_COUNTERS) + [HEATER_PREFIX + name for name in heaters]
+
+
+def isNumber(value):
+    return (
+        isinstance(value, numbers.Real)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def validateTask(data, available, now=None, current=None):
+    """Checks a submitted task and returns its cleaned fields.
+
+    available lists the counters a task may use; the counter of the task being
+    edited (current) stays allowed, even if it is not reported right now.
+    lastDone (a Unix timestamp, only for new tasks) must not lie after now.
+    """
+    if not isinstance(data, dict):
+        raise TaskValidationError(["The task must be a JSON object"])
+    errors = []
+
+    name = data.get("name")
+    name = name.strip() if isinstance(name, str) else ""
+    if not name:
+        errors.append("A name is required")
+    elif len(name) > NAME_MAX_LENGTH:
+        errors.append("The name is longer than {} characters".format(NAME_MAX_LENGTH))
+
+    counter = data.get("counter") or None
+    interval = None
+    allowed = set(available)
+    if current and current.get("counter"):
+        allowed.add(current["counter"])
+    if counter is not None:
+        if not isinstance(counter, str) or counter not in allowed:
+            errors.append("Unknown counter: {}".format(counter))
+        interval = data.get("interval")
+        if not isNumber(interval) or interval <= 0:
+            errors.append("The counter interval must be a number above zero")
+            interval = None
+        else:
+            interval = float(interval)
+
+    intervalDays = data.get("intervalDays")
+    if intervalDays is not None:
+        if not isNumber(intervalDays) or intervalDays < 1 or intervalDays != int(intervalDays):
+            errors.append("The interval in days must be a whole number of at least 1")
+            intervalDays = None
+        else:
+            intervalDays = int(intervalDays)
+
+    if counter is None and data.get("intervalDays") is None:
+        errors.append("A task needs a counter interval, an interval in days or both")
+
+    durationMinutes = data.get("durationMinutes")
+    if durationMinutes is not None:
+        if (
+            not isNumber(durationMinutes)
+            or durationMinutes < 1
+            or durationMinutes != int(durationMinutes)
+        ):
+            errors.append("The duration must be a whole number of minutes, at least 1")
+            durationMinutes = None
+        else:
+            durationMinutes = int(durationMinutes)
+
+    notes = data.get("notes")
+    if notes is None:
+        notes = ""
+    if not isinstance(notes, str):
+        errors.append("The notes must be text")
+        notes = ""
+    elif len(notes) > NOTES_MAX_LENGTH:
+        errors.append("The notes are longer than {} characters".format(NOTES_MAX_LENGTH))
+
+    recurring = data.get("recurring", True)
+    if recurring is None:
+        recurring = True
+    if not isinstance(recurring, bool):
+        errors.append("Recurring must be true or false")
+        recurring = True
+
+    lastDone = data.get("lastDone")
+    if lastDone is not None:
+        errors.extend(_checkTimestamp(lastDone, now, "last done"))
+
+    if errors:
+        raise TaskValidationError(errors)
+    return {
+        "name": name,
+        "counter": counter,
+        "interval": interval,
+        "intervalDays": intervalDays,
+        "durationMinutes": durationMinutes,
+        "notes": notes,
+        "recurring": recurring,
+        "lastDone": float(lastDone) if lastDone is not None else None,
+    }
+
+
+def validateDone(data, now=None):
+    """Checks a "done" request; returns (note, doneAt as Unix timestamp or None)."""
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise TaskValidationError(["The request must be a JSON object"])
+    errors = []
+    note = data.get("note")
+    if note is None:
+        note = ""
+    if not isinstance(note, str):
+        errors.append("The note must be text")
+        note = ""
+    elif len(note) > NOTES_MAX_LENGTH:
+        errors.append("The note is longer than {} characters".format(NOTES_MAX_LENGTH))
+    doneAt = data.get("doneAt")
+    if doneAt is not None:
+        errors.extend(_checkTimestamp(doneAt, now, "done"))
+    if errors:
+        raise TaskValidationError(errors)
+    return note.strip(), float(doneAt) if doneAt is not None else None
+
+
+def _checkTimestamp(value, now, label):
+    if not isNumber(value) or value <= 0:
+        return ["The {} date must be a Unix timestamp".format(label)]
+    # A minute of slack for clocks that differ between browser and server.
+    if now is not None and value > now + 60:
+        return ["The {} date lies in the future".format(label)]
+    return []
+
+
+def taskState(task, counters, now):
+    """Due state of a task: one part per trigger, the further one decides.
+
+    task holds counter, interval, reference, intervalDays and since (Unix
+    timestamp); now is a Unix timestamp. A part whose counter is missing
+    has no progress and never makes the task due.
+    """
+    parts = {"counter": None, "days": None}
+
+    if task.get("counter") and task.get("interval"):
+        value = counterValue(counters, task["counter"])
+        used = None
+        progress = None
+        if value is not None:
+            # Whole seconds and millimetres; finer steps would only cause pushes.
+            used = float(math.floor(max(0.0, value - (task.get("reference") or 0.0))))
+            progress = used / task["interval"]
+        progress = _roundProgress(progress)
+        parts["counter"] = {
+            "used": used,
+            "interval": task["interval"],
+            "progress": progress,
+            "status": _status(progress),
+        }
+
+    if task.get("intervalDays"):
+        elapsed = max(0.0, now - task["since"])
+        used = math.floor(elapsed / DAYS_RESOLUTION) * DAYS_RESOLUTION
+        progress = _roundProgress(used / (task["intervalDays"] * 86400.0))
+        parts["days"] = {
+            "used": used,
+            "interval": task["intervalDays"],
+            "progress": progress,
+            "status": _status(progress),
+        }
+
+    known = [
+        part["progress"]
+        for part in parts.values()
+        if part and part["progress"] is not None
+    ]
+    progress = max(known) if known else None
+    return {**parts, "progress": progress, "status": _status(progress)}
+
+
+def _status(progress):
+    if progress is not None and progress >= 1:
+        return STATUS_DUE
+    if progress is not None and progress >= SOON:
+        return STATUS_SOON
+    return STATUS_OK
+
+
+def _roundProgress(value):
+    return None if value is None else round(value, 3)

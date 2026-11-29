@@ -240,10 +240,11 @@ class TrackingService:
     def _pushValues(self):
         """Sends changed counters to the browser clients, at most once per tick."""
         values = self.getCounters()
-        if values == self._lastPushedValues:
-            return
-        self._lastPushedValues = values
-        self.maintenance_manager.push_counters(values)
+        if values != self._lastPushedValues:
+            self._lastPushedValues = values
+            self.maintenance_manager.push_counters(values)
+        # Task states also follow the time, so they are checked on every tick.
+        self.maintenance_manager.push_changed_tasks(values)
 
     # ~~ storage
 

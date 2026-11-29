@@ -3,6 +3,20 @@ from __future__ import absolute_import
 
 import flask
 import octoprint.plugin
+from octoprint.access.permissions import Permissions
+
+from octoprint_MaintenanceManagerProPlus.services.TaskService import (
+    TaskCompleted,
+    TaskNotFound,
+    TaskValidationError,
+)
+
+LOG_LIMIT_DEFAULT = 100
+LOG_LIMIT_MAX = 500
+
+
+def timestamp(value):
+    return value.timestamp() if value else None
 
 
 class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
@@ -12,9 +26,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
         The browser formats them, so units and date follow the viewer's settings.
         """
-        started = values["trackingStarted"]
         return {
-            "trackingStarted": started.timestamp() if started else None,
+            "trackingStarted": timestamp(values["trackingStarted"]),
             "printTime": values["printTime"],
             "axisX": values["axisX"],
             "axisY": values["axisY"],
@@ -23,6 +36,62 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "heaterTime": dict(values["heaterTime"]),
         }
 
+    @staticmethod
+    def taskPayload(task):
+        """A task for the UI, with its due state when it has one; dates as Unix timestamps."""
+        payload = {
+            "id": task["id"],
+            "name": task["name"],
+            "counter": task["counter"],
+            "interval": task["interval"],
+            "intervalDays": task["intervalDays"],
+            "since": timestamp(task["since"]),
+            "durationMinutes": task["durationMinutes"],
+            "notes": task["notes"],
+            "recurring": task["recurring"],
+            "completed": timestamp(task["completed"]),
+        }
+        if "state" in task:
+            payload["state"] = task["state"]
+        return payload
+
+    @staticmethod
+    def logPayload(entry):
+        return {
+            "id": entry["id"],
+            "taskId": entry["taskId"],
+            "taskName": entry["taskName"],
+            "doneAt": timestamp(entry["doneAt"]),
+            "note": entry["note"],
+            "counter": entry["counter"],
+            "counterUsed": entry["counterUsed"],
+            "secondsUsed": entry["secondsUsed"],
+            "recurring": entry["recurring"],
+        }
+
+    def tasksPayload(self, states):
+        return [self.taskPayload(task) for task in states]
+
+    def _canManage(self):
+        return Permissions.PLUGIN_MAINTENANCEMANAGERPROPLUS_MANAGE.can()
+
+    def _requireManage(self):
+        if not self._canManage():
+            flask.abort(403)
+
+    @staticmethod
+    def _errors(messages, status=400):
+        return flask.make_response(flask.jsonify({"errors": messages}), status)
+
+    def _tasksResponse(self, status=200, **extra):
+        # Every change goes to the other browsers as well.
+        states = self.taskService.changedStates(force=True)
+        self.push_tasks(states)
+        body = {"tasks": self.tasksPayload(states), **extra}
+        return flask.make_response(flask.jsonify(body), status)
+
+    # ~~ counters
+
     @octoprint.plugin.BlueprintPlugin.route("/counters", methods=["GET"])
     def getCounters(self):
         trackingService = getattr(self, "trackingService", None)
@@ -30,3 +99,79 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         if trackingService is not None:
             counters = self.countersPayload(trackingService.getCounters())
         return flask.jsonify({"counters": counters})
+
+    # ~~ maintenance tasks
+
+    @octoprint.plugin.BlueprintPlugin.route("/tasks", methods=["GET"])
+    def getTasks(self):
+        return flask.jsonify(
+            {
+                "tasks": self.tasksPayload(self.taskService.states()),
+                "availableCounters": self.taskService.availableCounters(),
+                "canManage": self._canManage(),
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/tasks", methods=["POST"])
+    def createTask(self):
+        self._requireManage()
+        try:
+            task = self.taskService.create(flask.request.get_json(silent=True))
+        except TaskValidationError as error:
+            return self._errors(error.messages)
+        return self._tasksResponse(201, id=task["id"])
+
+    @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>", methods=["PUT"])
+    def updateTask(self, taskId):
+        self._requireManage()
+        try:
+            self.taskService.update(taskId, flask.request.get_json(silent=True))
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        except TaskValidationError as error:
+            return self._errors(error.messages)
+        return self._tasksResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>", methods=["DELETE"])
+    def deleteTask(self, taskId):
+        self._requireManage()
+        try:
+            self.taskService.delete(taskId)
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        return self._tasksResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/tasks/<int:taskId>/done", methods=["POST"]
+    )
+    def markTaskDone(self, taskId):
+        self._requireManage()
+        try:
+            self.taskService.markDone(
+                taskId, flask.request.get_json(silent=True), self.countersPayload
+            )
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        except TaskCompleted:
+            return self._errors(["This one-time task is already completed"])
+        except TaskValidationError as error:
+            return self._errors(error.messages)
+        return self._tasksResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/tasks/<int:taskId>/repeat", methods=["POST"]
+    )
+    def repeatTask(self, taskId):
+        self._requireManage()
+        try:
+            self.taskService.repeat(taskId)
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        return self._tasksResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/log", methods=["GET"])
+    def getLog(self):
+        limit = flask.request.args.get("limit", LOG_LIMIT_DEFAULT, type=int)
+        limit = max(1, min(LOG_LIMIT_MAX, limit))
+        entries = self.taskService.log(limit)
+        return flask.jsonify({"log": [self.logPayload(entry) for entry in entries]})

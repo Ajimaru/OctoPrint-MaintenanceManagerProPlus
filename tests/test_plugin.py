@@ -356,6 +356,20 @@ def test_every_settings_tab_has_its_pane():
     assert panes == links
 
 
+def test_the_task_bars_keep_their_state_colours_under_ui_themes():
+    # Themes paint ".progress .bar" with four classes; these rules must outrank that.
+    path = os.path.join(
+        os.path.dirname(plugin_module.__file__), "static", "css", "MaintenanceManagerProPlus.css"
+    )
+    with open(path, encoding="utf-8") as f:
+        css = f.read()
+    for state in ("success", "warning", "danger"):
+        selector = ".mmpp-task-part div.progress.progress-%s > div.bar {" % state
+        assert selector in css
+        rule = css.split(selector, 1)[1].split("}", 1)[0]
+        assert "background-color" in rule and "background-image" in rule
+
+
 def test_template_texts_have_no_bare_percent_sign():
     # Jinja's gettext formats every text, so a lone % breaks the whole template.
     folder = os.path.join(os.path.dirname(plugin_module.__file__), "templates")

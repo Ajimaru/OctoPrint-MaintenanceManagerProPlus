@@ -118,6 +118,23 @@
     margin: 2px 0 0;
 }
 
+/* The due state colours of the task bars. Some UI themes paint every progress bar in one
+   colour with more specific rules, so these name the elements as well. */
+.mmpp-task-part div.progress.progress-success > div.bar {
+    background-color: #5eb95e;
+    background-image: linear-gradient(to bottom, #62c462, #57a957);
+}
+
+.mmpp-task-part div.progress.progress-warning > div.bar {
+    background-color: #faa732;
+    background-image: linear-gradient(to bottom, #fbb450, #f89406);
+}
+
+.mmpp-task-part div.progress.progress-danger > div.bar {
+    background-color: #dd514c;
+    background-image: linear-gradient(to bottom, #ee5f5b, #c43c35);
+}
+
 .mmpp-task-part-text,
 .mmpp-history-date,
 .mmpp-history-used {

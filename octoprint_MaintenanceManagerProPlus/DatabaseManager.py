@@ -6,6 +6,7 @@ import os
 from datetime import datetime
 
 from peewee import DatabaseError, OperationalError, SqliteDatabase
+from playhouse.migrate import SchemaMigrator, migrate
 
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
 from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
@@ -24,7 +25,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 4
+CURRENT_DATABASE_SCHEME_VERSION = 5
 
 MODELS = [
     PluginMetaDataModel,
@@ -46,7 +47,12 @@ TASK_FIELDS = (
     "notes",
     "recurring",
     "completed",
+    "alerts",
+    "alertedStatus",
+    "alertedAt",
 )
+# Task columns added by scheme 5.
+SCHEME_5_TASK_COLUMNS = ("alerts", "alertedStatus", "alertedAt")
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = ("doneAt", "note", "counter", "counterUsed", "secondsUsed")
 # Journal files belong to their database and move with it.
@@ -349,6 +355,7 @@ class DatabaseManager:
             1: self._upgradeFrom1To2,
             2: self._upgradeFrom2To3,
             3: self._upgradeFrom3To4,
+            4: self._upgradeFrom4To5,
         }
         version = fromVersion
         try:
@@ -381,6 +388,21 @@ class DatabaseManager:
     def _upgradeFrom3To4(self):
         # The usage day table is new; create_tables has already made it.
         pass
+
+    def _upgradeFrom4To5(self):
+        # The alert columns of the task table. A task table made by create_tables
+        # during this start has them already, so only missing ones are added.
+        table = MaintenanceTaskModel._meta.table_name
+        existing = {column.name for column in self._database.get_columns(table)}
+        fields = MaintenanceTaskModel._meta.fields
+        migrator = SchemaMigrator.from_database(self._database)
+        operations = [
+            migrator.add_column(table, fields[name].column_name, fields[name])
+            for name in SCHEME_5_TASK_COLUMNS
+            if fields[name].column_name not in existing
+        ]
+        if operations:
+            migrate(*operations)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

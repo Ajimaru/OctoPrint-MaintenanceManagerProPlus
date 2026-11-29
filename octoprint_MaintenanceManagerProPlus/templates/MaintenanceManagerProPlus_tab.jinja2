@@ -100,6 +100,7 @@
                         <td class="mmpp-task-name">
                             <span data-bind="text: name"></span>
                             <span class="label" data-bind="visible: !recurring" title="{{ _('Completed once done, does not start again') }}">{{ _('one-time') }}</span>
+                            <i class="fas fa-bell-slash muted" data-bind="visible: task.alerts === false" title="{{ _('Alerts off') }}"></i>
                             <i class="fas fa-circle-info muted" data-bind="visible: notes, attr: {title: notes}"></i>
                             <span class="mmpp-task-since muted">
                                 {{ _('Since') }} <span data-bind="text: $root.formatSince(task.since)"></span>
@@ -227,6 +228,14 @@
                             <input type="checkbox" data-bind="checked: recurring"> {{ _('Recurring') }}
                         </label>
                         <span class="help-block">{{ _('Off: a one-time task, completed once it is done.') }}</span>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <div class="controls">
+                        <label class="checkbox">
+                            <input type="checkbox" data-bind="checked: alerts"> {{ _('Alerts') }}
+                        </label>
+                        <span class="help-block">{{ _('Off: no notice and no print start warning for this task; it still shows when it is due.') }}</span>
                     </div>
                 </div>
                 <div class="control-group" data-bind="visible: isNew">

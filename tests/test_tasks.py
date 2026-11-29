@@ -7,6 +7,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     STATUS_OK,
     STATUS_SOON,
     TaskValidationError,
+    alertTransition,
     availableCounters,
     counterValue,
     taskState,
@@ -87,6 +88,7 @@ def test_a_valid_task_is_cleaned_up():
         "durationMinutes": None,
         "notes": "",
         "recurring": True,
+        "alerts": True,
         "lastDone": None,
     }
 
@@ -95,6 +97,12 @@ def test_a_task_is_recurring_unless_told_otherwise():
     assert validateTask(valid(), AVAILABLE)["recurring"] is True
     assert validateTask(valid(recurring=None), AVAILABLE)["recurring"] is True
     assert validateTask(valid(recurring=False), AVAILABLE)["recurring"] is False
+
+
+def test_alerts_are_on_unless_turned_off():
+    assert validateTask(valid(), AVAILABLE)["alerts"] is True
+    assert validateTask(valid(alerts=None), AVAILABLE)["alerts"] is True
+    assert validateTask(valid(alerts=False), AVAILABLE)["alerts"] is False
 
 
 def test_a_task_on_days_only_is_valid():
@@ -135,6 +143,7 @@ def test_a_task_needs_a_trigger():
         (valid(lastDone="yesterday"), "The last done date must be a Unix timestamp"),
         (valid(recurring="no"), "Recurring must be true or false"),
         (valid(recurring=0), "Recurring must be true or false"),
+        (valid(alerts="off"), "Alerts must be true or false"),
     ],
 )
 def test_invalid_fields_are_reported(data, message):
@@ -267,3 +276,27 @@ def test_a_counter_below_its_reference_counts_as_unused():
 def test_a_since_in_the_future_counts_as_unused():
     state = taskState(task(intervalDays=1, since=NOW + DAY), COUNTERS, NOW)
     assert state["days"]["used"] == 0
+
+
+# ~~ alerts
+
+
+@pytest.mark.parametrize(
+    "alerted, status, expected",
+    [
+        (STATUS_OK, STATUS_SOON, STATUS_SOON),
+        (STATUS_SOON, STATUS_DUE, STATUS_DUE),
+        # A task can skip "soon" between two ticks or after a long print.
+        (STATUS_OK, STATUS_DUE, STATUS_DUE),
+        (STATUS_OK, STATUS_OK, None),
+        (STATUS_SOON, STATUS_SOON, None),
+        (STATUS_DUE, STATUS_DUE, None),
+        # A drop is no transition; the alerted state only goes down on a change.
+        (STATUS_DUE, STATUS_OK, None),
+        (STATUS_DUE, STATUS_SOON, None),
+        # A missing alerted state counts as ok.
+        (None, STATUS_SOON, STATUS_SOON),
+    ],
+)
+def test_an_alert_follows_a_climb_only(alerted, status, expected):
+    assert alertTransition(alerted, status) == expected

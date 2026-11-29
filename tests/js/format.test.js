@@ -458,3 +458,68 @@ test("the date part of a date and time format is kept", () => {
     assert.equal(format.dateOnlyFormat(""), "YYYY-MM-DD");
     assert.equal(format.fill("%(a)s and %(b)d", {a: "x", b: 2}), "x and 2");
 });
+
+// ~~ alerts
+
+function alertTask(id, name, status, alertedAt, extra) {
+    return Object.assign({id: id, name: name, alerts: true, alertedAt: alertedAt, completed: null, state: {status: status}}, extra);
+}
+
+const ALERT_TASKS = [
+    alertTask(1, "Nozzle", "due", 200),
+    alertTask(2, "Belts", "soon", 100),
+    alertTask(3, "Rods", "ok", 50),
+    alertTask(4, "Quiet", "due", 300, {alerts: false}),
+    alertTask(5, "Once", "due", 300, {completed: 400, state: null}),
+    alertTask(6, "Fresh", "due", null)
+];
+
+test("a first visit shows every task due soon or due with alerts on", () => {
+    assert.deepEqual(format.pendingAlerts(ALERT_TASKS, null).map((entry) => entry.name), ["Nozzle", "Belts", "Fresh"]);
+});
+
+test("a later visit shows only what was alerted since", () => {
+    assert.deepEqual(format.pendingAlerts(ALERT_TASKS, 100), [
+        {id: 1, name: "Nozzle", status: "due", alertedAt: 200}
+    ]);
+    assert.deepEqual(format.pendingAlerts(ALERT_TASKS, 200), []);
+});
+
+test("an alert that climbs again replaces its entry", () => {
+    const shown = [{id: 2, name: "Belts", status: "soon", alertedAt: 100}];
+    const merged = format.mergeAlerts(shown, [
+        {id: 2, name: "Belts", status: "due", alertedAt: 150},
+        {id: 1, name: "Nozzle", status: "due", alertedAt: 150}
+    ]);
+    assert.deepEqual(merged.map((entry) => [entry.name, entry.status]), [["Belts", "due"], ["Nozzle", "due"]]);
+});
+
+test("alerts drop out once their task is done, deleted or quiet", () => {
+    const shown = [
+        {id: 1, name: "Nozzle", status: "soon", alertedAt: 100},
+        {id: 3, name: "Rods", status: "soon", alertedAt: 100},
+        {id: 4, name: "Quiet", status: "due", alertedAt: 100},
+        {id: 9, name: "Gone", status: "due", alertedAt: 100}
+    ];
+    assert.deepEqual(format.currentAlerts(shown, ALERT_TASKS), [
+        {id: 1, name: "Nozzle", status: "due", alertedAt: 100}
+    ]);
+});
+
+test("the notice puts due tasks first and keeps the latest alert time", () => {
+    const summary = format.alertSummary([
+        {id: 2, name: "Belts", status: "soon", alertedAt: 100},
+        {id: 1, name: "Nozzle", status: "due", alertedAt: 200},
+        {id: 6, name: "Fresh", status: "due", alertedAt: null}
+    ]);
+    assert.equal(summary.type, "error");
+    assert.deepEqual(summary.due.map((entry) => entry.name), ["Fresh", "Nozzle"]);
+    assert.deepEqual(summary.soon.map((entry) => entry.name), ["Belts"]);
+    assert.equal(summary.seen, 200);
+    assert.equal(format.alertSummary([{id: 2, name: "Belts", status: "soon", alertedAt: null}]).type, "notice");
+    assert.equal(format.alertSummary([]).seen, 0);
+});
+
+test("the print start warning lists due tasks with alerts on", () => {
+    assert.deepEqual(format.dueForPrintStart(ALERT_TASKS).map((task) => task.name), ["Fresh", "Nozzle"]);
+});

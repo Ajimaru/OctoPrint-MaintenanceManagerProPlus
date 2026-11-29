@@ -225,9 +225,26 @@ entry, what the task used and when it is due next.
 </p>
 <!-- markdownlint-enable MD033 -->
 
+### Maintenance alerts
+
+Two switches in the plugin settings (tab *Alerts*), both **off** by default:
+
+- **Maintenance alerts**: when a task becomes due soon (90 %) or due, every open browser
+  shows a notice with a link to the task list, and an MQTT message goes out (see below).
+  Each change is alerted once, and a restart doesn't repeat it. A browser that was closed at
+  the time shows what it missed the next time it is opened, until its notice is closed.
+- **Warn at print start**: a print started in OctoPrint while tasks are due asks first
+  (*Print anyway* or *Cancel*). A print started elsewhere (on the printer's display, in
+  another interface or through the API) can't be held back; open browsers get a notice once
+  it runs.
+
+Only what use and time bring about is alerted. Your own changes, such as adding a task that
+is already due or making an interval shorter, are not. *Done* starts the alerts of a
+recurring task again. A task with *Alerts* turned off in the task dialog raises neither
+alerts nor a print start warning, but it still shows when it is due.
+
 > [!NOTE]
-> Maintenance alerts (notifications when a task becomes due), reports and per-part tracking,
-> planned in the original project, are not implemented yet.
+> Reports and per-part tracking, planned in the original project, are not implemented yet.
 
 ## Optional plugins
 
@@ -245,6 +262,22 @@ entry, what the task used and when it is due next.
     "total_print_time": 3600,
     "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
     "heater_on_time": {"bed": 5400, "tool0": 4000},
+    "_timestamp": 1764347000.5
+  }
+  ```
+
+  With *Maintenance alerts* on, a task that becomes due soon or due is also published to
+  `<topic>/alert`. This message isn't retained, because it is an event, but it is queued
+  while the broker is offline. `progress` is the share of the interval used:
+
+  ```json
+  {
+    "id": 1,
+    "name": "Nozzle",
+    "status": "due",
+    "previous": "soon",
+    "progress": 1.0,
+    "counter": "heater:tool0",
     "_timestamp": 1764347000.5
   }
   ```
@@ -291,6 +324,8 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
       "notes": "",
       "recurring": true,
       "completed": null,
+      "alerts": true,
+      "alertedAt": null,
       "state": {
         "counter": {"used": 1123200.0, "interval": 1800000.0, "progress": 0.624, "status": "ok"},
         "days": {"used": 3542400.0, "interval": 180, "progress": 0.228, "status": "ok"},
@@ -305,14 +340,16 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
 ```
 
 With the *Manage maintenance tasks* permission: `POST /tasks` adds a task (`name`, `counter`
-or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` (default
-`true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
+or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` and `alerts`
+(both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
 `POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and
 `POST /tasks/<id>/repeat` brings back a completed one-time task. Each answers with the new
 task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
 latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
 used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
-list.
+list. `alertedAt` is when the task last became due soon or due. Alerts arrive as an
+`alerts` list (`id`, `name`, `status`, `previous`, `alertedAt`), a print started elsewhere
+while tasks are due as `printStartWarning` with the due `tasks`.
 
 `GET /schedule?start=<ts>&end=<ts>` (Unix timestamps, at most 62 days apart) returns the
 history entries done in that span (`done`, as in `/log`) and every open task (`tasks`, as in

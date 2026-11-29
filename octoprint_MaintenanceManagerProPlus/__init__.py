@@ -148,20 +148,80 @@ class MaintenanceManagerProPlusPlugin(
         )
 
     def push_changed_tasks(self, values):
-        """Pushes the task states if they changed; runs on every timer tick.
+        """Sends new alerts and pushes the task states if they changed.
 
-        The day intervals move on with the time, not only with the counters.
+        Runs on every timer tick: the day intervals move on with the time, not
+        only with the counters. Alerts come first, so the push has their time.
         """
         taskService = getattr(self, "taskService", None)
         if taskService is None:
             return
+        alerts = taskService.checkAlerts(values)
+        if alerts and self._settings.get_boolean(["alerts"]):
+            self.send_alerts(alerts)
         states = taskService.changedStates(values)
         if states is not None:
             self.push_tasks(states)
 
+    def send_alerts(self, alerts):
+        """Tells the browsers and MQTT that tasks became due soon or due."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"alerts": [self.alertPayload(alert) for alert in alerts]}
+        )
+        for alert in alerts:
+            self.publish_alert(alert)
+
+    def publish_alert(self, alert):
+        """Publishes one alert via OctoPrint-MQTT; returns False when nothing was sent."""
+        if not self.mqtt_helper:
+            return False
+        topic = self._settings.get(["mqttTopic"]) + "/alert"
+        payload = {
+            "id": alert["id"],
+            "name": alert["name"],
+            "status": alert["status"],
+            "previous": alert["previous"],
+            "progress": alert["progress"],
+            "counter": alert["counter"],
+            "_timestamp": time.time(),
+        }
+        try:
+            # An event, so not retained; queued, so a broker outage doesn't lose it.
+            result = self.mqtt_helper["mqtt_publish"](
+                topic, payload, retained=False, allow_queueing=True
+            )
+        except Exception as e:
+            self._logger.warning("Failed to publish the alert to MQTT: %s", e)
+            return False
+        return result is not False
+
+    def warn_at_print_start(self):
+        """Tells the browsers that a print started while tasks are due.
+
+        Covers starts from the printer's display, another UI or the API; a start
+        from OctoPrint's UI has asked already (onBeforePrintStart).
+        """
+        if not self._settings.get_boolean(["printStartWarning"]):
+            return
+        taskService = getattr(self, "taskService", None)
+        if taskService is None:
+            return
+        due = taskService.dueTasks()
+        if not due:
+            return
+        self._plugin_manager.send_plugin_message(
+            self._identifier,
+            {
+                "printStartWarning": {
+                    "tasks": [{"id": task["id"], "name": task["name"]} for task in due]
+                }
+            },
+        )
+
     def on_event(self, event, payload):
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
+            self.warn_at_print_start()
             return
         if event == Events.PRINT_PAUSED:
             self.trackingService.pauseTracking()
@@ -211,6 +271,10 @@ class MaintenanceManagerProPlusPlugin(
             # First day of the week in the schedule: "locale" follows OctoPrint's
             # language, else "monday" or "sunday".
             weekStart="locale",
+            # Browser notice and MQTT message when a task becomes due soon or due.
+            alerts=False,
+            # Asks before a print starts while tasks are due.
+            printStartWarning=False,
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
         )

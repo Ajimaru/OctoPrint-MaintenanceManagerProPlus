@@ -55,6 +55,16 @@
     color: #da4f49;
 }
 
+/* Alert notice and print start warning: the text keeps the notice's colour, only the icons carry the state. */
+.mmpp-alert-list {
+    margin: 4px 0 0;
+    list-style: none;
+}
+
+.mmpp-alert-list li {
+    margin: 2px 0;
+}
+
 .mmpp-navbar-menu .mmpp-navbar-tasks a > span {
     display: block;
 }

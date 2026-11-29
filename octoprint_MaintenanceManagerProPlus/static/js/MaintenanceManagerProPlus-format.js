@@ -291,6 +291,96 @@
         return Boolean(task && task.completed);
     }
 
+    // ~~ alerts
+
+    function alertStatus(task) {
+        var status = task && task.state && task.state.status;
+        if (!task || isCompleted(task) || task.alerts === false) {
+            return null;
+        }
+        return status === "soon" || status === "due" ? status : null;
+    }
+
+    function byName(a, b) {
+        return String(a.name).localeCompare(String(b.name));
+    }
+
+    // Tasks this browser has not been told about: alerted after lastSeen (a Unix
+    // timestamp). Without lastSeen, on a browser's first visit, every task that is due
+    // soon or due counts.
+    function pendingAlerts(tasks, lastSeen) {
+        return (tasks || [])
+            .filter(function (task) {
+                if (!alertStatus(task)) {
+                    return false;
+                }
+                if (!isNumber(lastSeen)) {
+                    return true;
+                }
+                return isNumber(task.alertedAt) && task.alertedAt > lastSeen;
+            })
+            .map(function (task) {
+                return {id: task.id, name: task.name, status: alertStatus(task), alertedAt: task.alertedAt};
+            });
+    }
+
+    // Adds new alerts to the shown ones; a task that climbs again replaces its entry.
+    function mergeAlerts(shown, incoming) {
+        var merged = {};
+        (shown || []).concat(incoming || []).forEach(function (entry) {
+            merged[entry.id] = entry;
+        });
+        return Object.keys(merged)
+            .map(function (id) {
+                return merged[id];
+            })
+            .sort(byName);
+    }
+
+    // Keeps the shown alerts whose task is still due soon or due, with its current state.
+    function currentAlerts(shown, tasks) {
+        var byId = {};
+        (tasks || []).forEach(function (task) {
+            byId[task.id] = task;
+        });
+        return (shown || [])
+            .filter(function (entry) {
+                return alertStatus(byId[entry.id]) !== null;
+            })
+            .map(function (entry) {
+                var task = byId[entry.id];
+                return {id: entry.id, name: task.name, status: alertStatus(task), alertedAt: entry.alertedAt};
+            });
+    }
+
+    // What the notice shows: due tasks first; seen is what the browser keeps once it is closed.
+    function alertSummary(entries) {
+        var due = [];
+        var soon = [];
+        var seen = 0;
+        (entries || []).forEach(function (entry) {
+            (entry.status === "due" ? due : soon).push(entry);
+            if (isNumber(entry.alertedAt) && entry.alertedAt > seen) {
+                seen = entry.alertedAt;
+            }
+        });
+        return {
+            type: due.length ? "error" : "notice",
+            due: due.sort(byName),
+            soon: soon.sort(byName),
+            seen: seen
+        };
+    }
+
+    // Open tasks with alerts on that are due now, for the print start warning.
+    function dueForPrintStart(tasks) {
+        return (tasks || [])
+            .filter(function (task) {
+                return alertStatus(task) === "due";
+            })
+            .sort(byName);
+    }
+
     // What a task used between two completions: "312 h Hotend heater · 41 d".
     function usedText(entry, options) {
         var parts = [];
@@ -597,6 +687,11 @@
         progressPercent: progressPercent,
         worstStatus: worstStatus,
         countStatus: countStatus,
+        pendingAlerts: pendingAlerts,
+        mergeAlerts: mergeAlerts,
+        currentAlerts: currentAlerts,
+        alertSummary: alertSummary,
+        dueForPrintStart: dueForPrintStart,
         taskRows: taskRows,
         usedText: usedText,
         historyKey: historyKey,

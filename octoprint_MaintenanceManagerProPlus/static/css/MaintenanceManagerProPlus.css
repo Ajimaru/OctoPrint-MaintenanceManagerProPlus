@@ -30,9 +30,52 @@
     width: auto;
 }
 
+/* Four value columns fit OctoPrint's tab even with day-long times and five heaters. */
+.mmpp-tab .mmpp-counter-table {
+    font-size: 90%;
+}
+
 .mmpp-counter-table th {
     font-weight: normal;
     padding-right: 32px;
+}
+
+/* Counter table: lifetime, job and trips side by side; scrolls on narrow screens. */
+.mmpp-counter-scroll {
+    overflow-x: auto;
+}
+
+.mmpp-counter-table tbody th {
+    white-space: nowrap;
+    padding-right: 4px;
+}
+
+.mmpp-counter-table td,
+.mmpp-counter-table thead th.mmpp-counter-head {
+    padding-left: 10px;
+}
+
+.mmpp-counter-table thead th.mmpp-counter-head {
+    text-align: right;
+    vertical-align: bottom;
+    padding-right: 4px;
+}
+
+.mmpp-counter-head-title {
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.mmpp-counter-head-detail {
+    display: block;
+    font-size: 85%;
+    font-weight: normal;
+    white-space: nowrap;
+}
+
+.mmpp-counter-table .mmpp-trip-reset {
+    margin-left: 4px;
+    vertical-align: baseline;
 }
 
 .mmpp-popup-since {

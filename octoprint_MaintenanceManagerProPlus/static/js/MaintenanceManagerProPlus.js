@@ -73,6 +73,66 @@ $(function () {
             return formatDate(counters.trackingStarted);
         });
 
+        // ~~ job and trip counters
+
+        // The job (null before the first print) and the trips "a" and "b", as sent by the server.
+        self.trips = ko.observable(null);
+
+        self.tableRows = ko.pureComputed(function () {
+            return format.counterTable(self.counters(), self.trips(), {
+                labels: self.labels,
+                locale: self._locale(),
+                timeFormat: self.timeFormat()
+            });
+        });
+
+        // Column heads of the counter table: name, since when, and a reset for the trips.
+        self.counterColumns = ko.pureComputed(function () {
+            return format.counterColumns(self.counters(), self.trips(), {
+                texts: {
+                    lifetime: gettext("Lifetime"),
+                    currentJob: gettext("Current job"),
+                    lastJob: gettext("Last job"),
+                    tripA: gettext("Trip A"),
+                    tripB: gettext("Trip B"),
+                    since: gettext("since %(date)s"),
+                    ended: gettext("ended %(date)s"),
+                    noJob: gettext("No print yet"),
+                    reset: gettext("Reset %(name)s")
+                },
+                sprintf: _.sprintf,
+                dateText: self._dateText,
+                dateTitle: formatDate
+            });
+        });
+
+        self.resetTrip = function (column) {
+            showConfirmationDialog({
+                title: gettext("Reset trip counter"),
+                message: _.escape(
+                    _.sprintf(
+                        gettext(
+                            "%(name)s will count from zero again. The lifetime counters, the job and the maintenance tasks stay as they are."
+                        ),
+                        {name: column.title}
+                    )
+                ),
+                proceed: gettext("Reset"),
+                onproceed: function () {
+                    self.apiClient
+                        .resetTrip(column.key)
+                        .done(function (data) {
+                            if (data && data.trips) {
+                                self.trips(data.trips);
+                            }
+                        })
+                        .fail(function (jqXHR) {
+                            self._notifyError(jqXHR, gettext("Trip counters"));
+                        });
+                }
+            });
+        };
+
         // ~~ maintenance tasks
 
         // Tasks as sent by the server, each with its due state.
@@ -321,9 +381,9 @@ $(function () {
             });
         };
 
-        self._notifyError = function (jqXHR) {
+        self._notifyError = function (jqXHR, title) {
             new PNotify({
-                title: gettext("Maintenance tasks"),
+                title: title || gettext("Maintenance tasks"),
                 text: self._errorMessages(jqXHR).map(_.escape).join("<br>"),
                 type: "error",
                 hide: true
@@ -633,6 +693,7 @@ $(function () {
             self.apiClient.callCounters(function (data) {
                 if (data && data.counters) {
                     self.counters(data.counters);
+                    self.trips(data.trips || null);
                 }
             });
         };
@@ -1020,6 +1081,9 @@ $(function () {
             }
             if (data.counters) {
                 self.counters(data.counters);
+                if (data.trips !== undefined) {
+                    self.trips(data.trips);
+                }
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);

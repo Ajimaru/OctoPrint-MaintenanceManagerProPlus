@@ -10,6 +10,11 @@ from octoprint.util import RepeatedTimer
 
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
+from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS, core, tripStates
+
+
+class CountersReadOnly(RuntimeError):
+    """The stored counters could not be read, so nothing is written until the next start."""
 
 
 class TrackingService:
@@ -35,6 +40,8 @@ class TrackingService:
         self.axisTraveling = None
         self.extrusionTraveling = None
         self.heaterTime = HeaterTime()
+        # The stored job and trips by key, see DatabaseManager.loadTrips().
+        self.trips = {}
 
         self._isInitiallized = False
         self._logger = logging.getLogger(__name__)
@@ -69,6 +76,8 @@ class TrackingService:
         )
         if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
+        # Before the first save, which would change the time of the last one.
+        self._loadTrips()
 
         # Also writes the counters of a fresh database right away.
         self._saveValues(force=True)
@@ -80,6 +89,10 @@ class TrackingService:
             self._storageTimer.cancel()
             self._storageTimer = None
         if self._isInitiallized:
+            with self._lock:
+                # A print cut off by the shutdown ends its job here.
+                if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
+                    self._endJob()
             self._saveValues(force=True)
 
     # ~~ tracking state
@@ -96,6 +109,7 @@ class TrackingService:
                 return
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
             self.startTime = now()
+            self._startJob()
         self._logger.info("Tracking started")
 
     def pauseTracking(self):
@@ -136,6 +150,7 @@ class TrackingService:
                 self.totalDuration = self._calcTotalDuration()
             self.currentTrackingState = self.TRACKING_STATE_STOPPED
             self.startTime = None
+            self._endJob()
             self._saveValues(force=True)
         self._logger.info("Tracking stopped")
         self._publishValues(force=True)
@@ -172,6 +187,40 @@ class TrackingService:
         with self._lock:
             return self._snapshot()
 
+    def getTrips(self):
+        """The job and the trips: when each started and what it counted since."""
+        return self.getCountersAndTrips()[1]
+
+    def getCountersAndTrips(self):
+        """The counters and the job and trips worked out from the same snapshot."""
+        with self._lock:
+            values = self._snapshot()
+            return values, self._tripStates(values)
+
+    def resetTrip(self, key):
+        """Starts a trip again from the current counters; returns the new trip states.
+
+        Raises KeyError for an unknown trip, CountersReadOnly while the stored counters
+        are unreadable, and whatever the database raises when the write fails.
+        """
+        if key not in TRIPS:
+            raise KeyError(key)
+        with self._lock:
+            if self._readOnly:
+                raise CountersReadOnly(key)
+            entry = {
+                "startedAt": datetime.now(),
+                "endedAt": None,
+                "baseline": core(self._snapshot()),
+                "final": None,
+            }
+            # Kept only once it is stored, so a failed reset changes nothing.
+            self.database.saveTrip(key, entry)
+            self.trips[key] = entry
+        self._logger.info("Trip %s reset", key.upper())
+        self._publishValues(force=True)
+        return self.getTrips()
+
     def getAxisTraveling(self):
         return self.odometer.getTotalAxisTraveling()
 
@@ -197,6 +246,40 @@ class TrackingService:
             },
         }
 
+    def _tripStates(self, values):
+        return tripStates(self.trips, values, self.trackingStartedDateTime)
+
+    # ~~ job
+
+    def _startJob(self):
+        self.trips[JOB] = {
+            "startedAt": datetime.now(),
+            "endedAt": None,
+            "baseline": core(self._snapshot()),
+            "final": None,
+        }
+        self._writeTrip(JOB)
+
+    def _endJob(self, endedAt=None):
+        job = self.trips.get(JOB)
+        if job is None or job["final"] is not None:
+            return
+        self.trips[JOB] = {
+            **job,
+            "endedAt": endedAt or datetime.now(),
+            "final": core(self._snapshot()),
+        }
+        self._writeTrip(JOB)
+
+    def _writeTrip(self, key):
+        # The job stays in memory when the write fails; the next print replaces it.
+        if self._readOnly:
+            return
+        try:
+            self.database.saveTrip(key, self.trips[key])
+        except Exception:
+            self._logger.exception("Saving the %s counters failed", key)
+
     # ~~ timer
 
     def _initStorageTimer(self):
@@ -218,8 +301,8 @@ class TrackingService:
         """Publishes changed counters; without force at most once per publishInterval."""
         with self._publishLock:
             force = force or self._forcedPublishPending
-            values = self._snapshot()
-            if values == self._lastPublishedValues:
+            values, trips = self.getCountersAndTrips()
+            if (values, trips) == self._lastPublishedValues:
                 self._forcedPublishPending = False
                 return
             if (
@@ -229,20 +312,21 @@ class TrackingService:
             ):
                 return
 
-            if not self.maintenance_manager.update_maintenance_stats(values):
+            if not self.maintenance_manager.update_maintenance_stats(values, trips):
                 # No MQTT plugin or broker offline: retried on the next tick.
                 self._forcedPublishPending = force
                 return
             self._forcedPublishPending = False
-            self._lastPublishedValues = values
+            self._lastPublishedValues = (values, trips)
             self._lastPublishTime = now()
 
     def _pushValues(self):
         """Sends changed counters to the browser clients, at most once per tick."""
-        values = self.getCounters()
-        if values != self._lastPushedValues:
-            self._lastPushedValues = values
-            self.maintenance_manager.push_counters(values)
+        values, trips = self.getCountersAndTrips()
+        # A trip reset changes the trips alone, so both are compared.
+        if (values, trips) != self._lastPushedValues:
+            self._lastPushedValues = (values, trips)
+            self.maintenance_manager.push_counters(values, trips)
         # Task states also follow the time, so they are checked on every tick.
         self.maintenance_manager.push_changed_tasks(values)
 
@@ -266,6 +350,26 @@ class TrackingService:
         self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
         self.extrusionTraveling = list(values["extrusion"])
         self.heaterTime = HeaterTime(values["heaterTime"])
+
+    def _loadTrips(self):
+        if self._readOnly:
+            return
+        try:
+            self.trips = self.database.loadTrips()
+        except Exception:
+            self._logger.exception("Could not read the job and trip counters")
+            return
+        job = self.trips.get(JOB)
+        if job is None or job["final"] is not None:
+            return
+        # OctoPrint stopped during that print without a shutdown: the job ends with
+        # the counters as last saved.
+        try:
+            endedAt = self.database.loadCountersUpdated()
+        except Exception:
+            endedAt = None
+        self._endJob(endedAt)
+        self._logger.info("Ended the job of a print that OctoPrint did not see finish")
 
     def _saveValues(self, force=False):
         """Writes changed counters; without force at most once per SAVE_INTERVAL."""

@@ -567,7 +567,11 @@ def test_a_scheme_4_database_gets_the_alert_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 5" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert {"alerts", "alertedStatus", "alertedAt"} <= set(task_columns(tmp_path))
     assert manager.loadTasks() == [{**TASK, "id": taskId}]
     assert manager.loadCounters() == VALUES
@@ -593,7 +597,11 @@ def test_the_alert_upgrade_skips_columns_that_exist(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 5" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert task_columns(tmp_path).count("alertedStatus") == 1
     assert manager.loadTasks()[0]["alerts"] is True
 
@@ -661,3 +669,90 @@ def test_usage_days_of_each_instance_are_kept_apart(tmp_path, monkeypatch):
     save_at(u1, monkeypatch, datetime(2026, 11, 2, 19, 0), printTime=50)
     assert [row[0] for row in usage_rows(tmp_path)] == ["K9", "U1"]
     assert k9.loadUsageBaseline(datetime(2026, 11, 30))["counters"]["printTime"] == 300.0
+
+
+# ~~ job and trip counters and scheme 6
+
+TRIP_BASELINE = {
+    "printTime": 1000,
+    "axisX": 500.0,
+    "axisY": 400.0,
+    "axisZ": 10.0,
+    "extrusion": [100.0],
+    "heaterTime": {"bed": 2000},
+}
+
+
+def trip_entry(final=None):
+    return {
+        "startedAt": datetime(2026, 11, 29, 14, 2),
+        "endedAt": datetime(2026, 11, 29, 14, 30) if final else None,
+        "baseline": TRIP_BASELINE,
+        "final": final,
+    }
+
+
+def test_no_trips_are_stored_yet(tmp_path):
+    assert open_manager(tmp_path).loadTrips() == {}
+
+
+def test_a_trip_and_a_job_round_trip(tmp_path):
+    manager = open_manager(tmp_path)
+    final = {**TRIP_BASELINE, "printTime": 2800}
+    manager.saveTrip("a", trip_entry())
+    manager.saveTrip("job", trip_entry(final))
+
+    assert open_manager(tmp_path).loadTrips() == {
+        "a": trip_entry(),
+        "job": trip_entry(final),
+    }
+
+
+def test_saving_a_trip_again_updates_its_row(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveTrip("job", trip_entry())
+    manager.saveTrip("job", trip_entry({**TRIP_BASELINE, "printTime": 1200}))
+
+    assert manager.loadTrips()["job"]["final"]["printTime"] == 1200
+    assert query(tmp_path, "SELECT COUNT(*) FROM mmpp_tripmodel") == [(1,)]
+
+
+def test_trips_of_each_instance_are_kept_apart(tmp_path):
+    open_manager(tmp_path, "K9").saveTrip("a", trip_entry())
+
+    assert open_manager(tmp_path, "U1").loadTrips() == {}
+    assert set(open_manager(tmp_path, "K9").loadTrips()) == {"a"}
+
+
+def test_the_time_of_the_last_counter_save_is_known(tmp_path):
+    manager = open_manager(tmp_path)
+    assert manager.loadCountersUpdated() is None
+
+    manager.saveCounters(VALUES)
+
+    assert isinstance(manager.loadCountersUpdated(), datetime)
+
+
+def test_a_scheme_5_database_gets_the_trip_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    taskId = manager.createTask(TASK)["id"]
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_tripmodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='5' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 6" in caplog.text
+    assert CURRENT_DATABASE_SCHEME_VERSION == 6
+    assert manager.loadCounters() == VALUES
+    assert [task["id"] for task in manager.loadTasks()] == [taskId]
+    assert manager.loadTrips() == {}
+    manager.saveTrip("b", trip_entry())
+    assert set(manager.loadTrips()) == {"b"}

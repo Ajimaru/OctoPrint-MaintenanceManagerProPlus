@@ -115,9 +115,22 @@ Counted from the plugin's first start, kept across restarts and never reset auto
   so this is not the filament used
 - **Tracking start** — when counting began
 
+Next to these lifetime counters the *Counters* sub-tab shows the same counters
+
+- for the **job**: the running print, or the last one until the next print starts
+  (a print cut off by a restart or power cut ends with the counters last saved)
+- for **Trip A** and **Trip B**, like the trip meters in a car: each counts from its last
+  reset, for example the work of a day or of a batch. Until the first reset a trip equals the
+  lifetime counters. The reset button next to the trip's name asks first; it needs the
+  permission *Manage maintenance*
+
+The lifetime counters themselves cannot be reset: the maintenance tasks and the schedule's
+projections count with them, so a reset would move every task. To track a part, add a
+maintenance task for it (see [Maintenance tasks](#maintenance-tasks)) or use a trip.
+
 The current values are shown
 
-- in a **navbar menu**: click the gauge icon for a quick look at all counters
+- in a **navbar menu**: click the gauge icon for a quick look at the lifetime counters
 - on the **Maintenance tab**, which has four sub-tabs: *Counters*, *Schedule*, *Task list*
   and *Task history*
 - optionally in a **popup** in the lower right corner, as in the original plugin; off by
@@ -126,7 +139,7 @@ The current values are shown
 <!-- markdownlint-disable MD033 -->
 <p>
   <img src="screenshots/navbar-menu.png" alt="Navbar menu: due tasks and all counters" width="420">
-  <img src="screenshots/counters.png" alt="Counters sub-tab of the Maintenance tab" width="540">
+  <img src="screenshots/counters.png" alt="Counters sub-tab: lifetime, last job, Trip A and Trip B with reset buttons" width="600">
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -194,9 +207,9 @@ one task and keeps its entries when the task is deleted.
 <img src="screenshots/task-history.png" alt="Task history sub-tab with Repeat on completed one-time tasks" width="760">
 <!-- markdownlint-enable MD033 -->
 
-Only users with the permission *Manage maintenance tasks* (by default the admins, see
-OctoPrint's *Access Control*) can add, change, delete or complete tasks; every logged-in
-user sees them. On printers that are not on the serial connection, such as Bambu or
+Only users with the permission *Manage maintenance* (by default the admins, see
+OctoPrint's *Access Control*) can add, change, delete or complete tasks and reset the
+trips; every logged-in user sees them. On printers that are not on the serial connection, such as Bambu or
 Klipper/Moonraker printers, axis and extruder travel stay at zero, so use print time,
 heater time or days there.
 
@@ -273,9 +286,22 @@ alerts nor a print start warning, but it still shows when it is due.
     "total_print_time": 3600,
     "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
     "heater_on_time": {"bed": 5400, "tool0": 4000},
+    "job": {
+      "started": "2026-11-29T14:02:00",
+      "ended": "2026-11-29T14:12:00",
+      "running": false,
+      "total_print_time": 600,
+      "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
+      "heater_on_time": {"bed": 700, "tool0": 650}
+    },
+    "trip_a": {"since": "2026-11-29T09:00:00", "total_print_time": 1200, "...": "..."},
+    "trip_b": {"since": "2026-11-28T16:21:55", "total_print_time": 3600, "...": "..."},
     "_timestamp": 1764347000.5
   }
   ```
+
+  `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
+  job, with `since` for the last reset. A reset is published at once.
 
   With *Maintenance alerts* on, a task that becomes due soon or due is also published to
   `<topic>/alert`. This message isn't retained, because it is an event, but it is queued
@@ -308,12 +334,20 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "axisZ": 12.4,
     "extrusion": [152.3],
     "heaterTime": {"bed": 5400, "tool0": 4000}
+  },
+  "trips": {
+    "job": {"startedAt": 1764421320.0, "endedAt": 1764421920.0, "running": false, "counters": {"printTime": 600, "...": "..."}},
+    "a": {"startedAt": 1764403200.0, "counters": {"printTime": 1200, "...": "..."}},
+    "b": {"startedAt": 1764347000.0, "counters": {"printTime": 3600, "...": "..."}}
   }
 }
 ```
 
-Changes reach the browser as plugin messages with the same `counters` object, at most once
-a second.
+`trips` holds the job (`null` before the first print) and the trips `a` and `b`, each with
+the counters as above but without `trackingStarted`. Changes reach the browser as plugin
+messages with the same `counters` and `trips` objects, at most once a second. With the
+*Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
+answers with the new `trips`; an unknown trip gives `404`.
 
 `GET /plugin/MaintenanceManagerProPlus/tasks` returns the maintenance tasks with their state,
 the counters a task can use and whether the user may manage tasks. A completed one-time task
@@ -350,7 +384,7 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
 }
 ```
 
-With the *Manage maintenance tasks* permission: `POST /tasks` adds a task (`name`, `counter`
+With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `counter`
 or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` and `alerts`
 (both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
 `POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and

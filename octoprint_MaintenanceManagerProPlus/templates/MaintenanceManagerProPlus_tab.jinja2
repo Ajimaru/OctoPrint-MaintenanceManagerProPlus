@@ -20,18 +20,40 @@
 
     <div class="tab-content">
         <div class="tab-pane active" id="mmpp_tab_counters">
-            <table class="table table-condensed mmpp-counter-table">
-                <tbody data-bind="foreach: rows">
-                    <tr>
-                        <th data-bind="text: label"></th>
-                        <td data-bind="text: text"></td>
-                    </tr>
-                </tbody>
-            </table>
+            <div class="mmpp-counter-scroll">
+                <table class="table table-condensed mmpp-counter-table">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            <!-- ko foreach: counterColumns -->
+                            <th class="mmpp-counter-head" data-bind="css: 'mmpp-counter-head-' + key">
+                                <span class="mmpp-counter-head-title">
+                                    <span data-bind="text: title"></span>
+                                    <button type="button" class="btn btn-mini mmpp-trip-reset"
+                                            data-bind="visible: resettable && $root.canManage(), click: $root.resetTrip, attr: {title: resetTitle, 'aria-label': resetTitle}">
+                                        <i class="fas fa-rotate-left"></i>
+                                    </button>
+                                </span>
+                                <span class="mmpp-counter-head-detail muted" data-bind="text: detail, attr: {title: detailTitle}"></span>
+                            </th>
+                            <!-- /ko -->
+                        </tr>
+                    </thead>
+                    <tbody data-bind="foreach: tableRows">
+                        <tr>
+                            <th data-bind="text: label"></th>
+                            <!-- ko foreach: cells -->
+                            <td data-bind="text: $data"></td>
+                            <!-- /ko -->
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
             <p class="muted">
-                {{ _('Tracking since') }} <span data-bind="text: trackingSince"></span>.
-                {{ _("Counted from the plugin's first start and never reset automatically; moves from the Control tab count as well.") }}
-                {{ _("A heater counts while its target temperature is above zero, printing or not.") }}
+                {{ _("Lifetime: counted from the plugin's first start and never reset; the maintenance tasks and the schedule count with these.") }}
+                {{ _("Job: the running print, or the last one until the next print starts.") }}
+                {{ _("Trip A and B: since their last reset.") }}
+                {{ _("Moves from the Control tab count as well; a heater counts while its target temperature is above zero, printing or not.") }}
             </p>
         </div>
 

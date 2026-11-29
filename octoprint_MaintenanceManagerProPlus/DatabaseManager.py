@@ -19,13 +19,14 @@ from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
 from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 5
+CURRENT_DATABASE_SCHEME_VERSION = 6
 
 MODELS = [
     PluginMetaDataModel,
@@ -34,6 +35,7 @@ MODELS = [
     MaintenanceTaskModel,
     MaintenanceLogModel,
     UsageDayModel,
+    TripModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -141,6 +143,14 @@ class DatabaseManager:
                     self._saveHeaterTime(heater, seconds, fields["updated"])
                 self._saveUsageDay(values, fields["updated"])
 
+    def loadCountersUpdated(self):
+        """When the counters of this instance were last saved, or None."""
+        with self._database.connection_context():
+            row = CountersModel.get_or_none(
+                CountersModel.instanceName == self.instanceName
+            )
+            return row.updated if row is not None else None
+
     def _saveHeaterTime(self, heater, seconds, updated):
         changed = (
             HeaterTimeModel.update(seconds=seconds, updated=updated)
@@ -202,6 +212,40 @@ class DatabaseManager:
             if row is None:
                 return None
             return {"updated": row.updated, "counters": json.loads(row.counters or "{}")}
+
+    # ~~ job and trip counters
+
+    def loadTrips(self):
+        """The stored job and trips of this instance, by key (utils/trips.py KEYS)."""
+        with self._database.connection_context():
+            rows = TripModel.select().where(TripModel.instanceName == self.instanceName)
+            return {
+                row.trip: {
+                    "startedAt": row.startedAt,
+                    "endedAt": row.endedAt,
+                    "baseline": json.loads(row.baseline or "{}"),
+                    "final": json.loads(row.final) if row.final is not None else None,
+                }
+                for row in rows
+            }
+
+    def saveTrip(self, key, entry):
+        """Stores the job or a trip: startedAt, endedAt, baseline and final counters."""
+        fields = {
+            "startedAt": entry["startedAt"],
+            "endedAt": entry["endedAt"],
+            "baseline": json.dumps(entry["baseline"], sort_keys=True),
+            "final": json.dumps(entry["final"], sort_keys=True)
+            if entry["final"] is not None
+            else None,
+            "updated": datetime.now(),
+        }
+        own = (TripModel.instanceName == self.instanceName) & (TripModel.trip == key)
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = TripModel.update(**fields).where(own).execute()
+                if changed == 0:
+                    TripModel.create(instanceName=self.instanceName, trip=key, **fields)
 
     # ~~ maintenance tasks
 
@@ -356,6 +400,7 @@ class DatabaseManager:
             2: self._upgradeFrom2To3,
             3: self._upgradeFrom3To4,
             4: self._upgradeFrom4To5,
+            5: self._upgradeFrom5To6,
         }
         version = fromVersion
         try:
@@ -403,6 +448,10 @@ class DatabaseManager:
         ]
         if operations:
             migrate(*operations)
+
+    def _upgradeFrom5To6(self):
+        # The job and trip table is new; create_tables has already made it.
+        pass
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

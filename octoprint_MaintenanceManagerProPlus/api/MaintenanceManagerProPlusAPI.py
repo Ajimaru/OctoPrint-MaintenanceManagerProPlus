@@ -1,6 +1,8 @@
 # coding=utf-8
 from __future__ import absolute_import
 
+import math
+
 import flask
 import octoprint.plugin
 from octoprint.access.permissions import Permissions
@@ -13,6 +15,8 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
 
 LOG_LIMIT_DEFAULT = 100
 LOG_LIMIT_MAX = 500
+# The schedule asks for one month view at a time: six weeks at most.
+SCHEDULE_MAX_SPAN = 62 * 86400
 
 
 def timestamp(value):
@@ -71,6 +75,15 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     def tasksPayload(self, states):
         return [self.taskPayload(task) for task in states]
+
+    @classmethod
+    def scheduleTaskPayload(cls, task):
+        """An open task with when it falls due and the average use of its counter."""
+        return {
+            **cls.taskPayload(task),
+            "forecast": task["forecast"],
+            "rate": task["rate"],
+        }
 
     def _canManage(self):
         return Permissions.PLUGIN_MAINTENANCEMANAGERPROPLUS_MANAGE.can()
@@ -168,6 +181,30 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         except TaskNotFound:
             return self._errors(["No such task"], 404)
         return self._tasksResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/schedule", methods=["GET"])
+    def getSchedule(self):
+        start = flask.request.args.get("start", type=float)
+        end = flask.request.args.get("end", type=float)
+        if (
+            start is None
+            or end is None
+            or not math.isfinite(start)
+            or not math.isfinite(end)
+            or start <= 0
+            or not 0 < end - start <= SCHEDULE_MAX_SPAN
+        ):
+            return self._errors(
+                ["start and end must be Unix timestamps, end after start and at most 62 days later"]
+            )
+        schedule = self.taskService.schedule(start, end)
+        return flask.jsonify(
+            {
+                "now": schedule["now"],
+                "done": [self.logPayload(entry) for entry in schedule["done"]],
+                "tasks": [self.scheduleTaskPayload(task) for task in schedule["tasks"]],
+            }
+        )
 
     @octoprint.plugin.BlueprintPlugin.route("/log", methods=["GET"])
     def getLog(self):

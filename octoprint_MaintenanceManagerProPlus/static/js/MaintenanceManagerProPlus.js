@@ -1,6 +1,6 @@
 /*
- * View model for MaintenanceManagerProPlus: navbar menu, tab with the maintenance tasks
- * and the optional popup.
+ * View model for MaintenanceManagerProPlus: navbar menu, tab with the counters, the
+ * schedule and the maintenance tasks, and the optional popup.
  *
  * Author: Ajimaru, based on work of OllisGit
  * License: AGPLv3
@@ -10,6 +10,7 @@ $(function () {
         var PLUGIN_ID = "MaintenanceManagerProPlus"; // from setup.py plugin_identifier
         var TAB_ID = "#tab_plugin_" + PLUGIN_ID;
         // Sub-tabs of the Maintenance tab.
+        var SCHEDULE_TAB = "#mmpp_tab_schedule";
         var TASKS_TAB = "#mmpp_tab_tasks";
         var HISTORY_TAB = "#mmpp_tab_history";
         var format = MaintenanceManagerProPlusFormat;
@@ -50,7 +51,10 @@ $(function () {
             axisZ: gettext("Z axis"),
             extruder: gettext("Extruder"),
             days: gettext("Days"),
-            noCounter: gettext("None (days only)")
+            noCounter: gettext("None (days only)"),
+            rateRecent: gettext("Ø %(amount)s per day, last %(days)s days"),
+            rateLifetime: gettext("Ø %(amount)s per day since tracking started"),
+            left: gettext("%(amount)s left")
         };
 
         self.rows = ko.pureComputed(function () {
@@ -369,6 +373,256 @@ $(function () {
                 });
         };
 
+        // ~~ schedule
+
+        self.SCHEDULE_DIALOG = "#mmpp_schedule_dialog";
+        // The date part of OctoPrint's date format, for days without a time.
+        self._dateFormat = format.dateOnlyFormat(gettext("YYYY-MM-DD HH:mm"));
+        var STATUS_TEXT = {
+            ok: gettext("Planned"),
+            soon: gettext("Due soon"),
+            due: gettext("Due"),
+            done: gettext("Done")
+        };
+        var CHIP_ICONS = {
+            done: "fas fa-check",
+            due: "fas fa-triangle-exclamation",
+            soon: "fas fa-clock",
+            ok: "fas fa-calendar-day"
+        };
+
+        var shownMonth = new Date();
+        self.schedule = {
+            year: ko.observable(shownMonth.getFullYear()),
+            month: ko.observable(shownMonth.getMonth()),
+            today: ko.observable(new Date()),
+            // As sent by the server for the shown weeks.
+            data: ko.observable(null)
+        };
+        self.schedule.firstDay = ko.pureComputed(function () {
+            var settings = self._pluginSettings();
+            var setting = settings && settings.weekStart ? settings.weekStart() : "locale";
+            return format.firstDayOfWeek(setting, moment.localeData().firstDayOfWeek());
+        });
+        self.schedule.weeks = ko.pureComputed(function () {
+            return format.scheduleWeeks(
+                self.schedule.year(),
+                self.schedule.month(),
+                self.schedule.firstDay(),
+                self.schedule.today()
+            );
+        });
+        self.schedule.weekdays = ko.pureComputed(function () {
+            return format.rotateWeekdays(moment.weekdaysShort(), self.schedule.firstDay());
+        });
+        self.schedule.title = ko.pureComputed(function () {
+            return moment([self.schedule.year(), self.schedule.month(), 1]).format("MMMM YYYY");
+        });
+        self.schedule.rows = ko.pureComputed(function () {
+            var entries = format.scheduleEntries(self.schedule.data(), self.schedule.today());
+            return self.schedule.weeks().map(function (week) {
+                return week.map(function (day) {
+                    return {
+                        day: day.day,
+                        inMonth: day.inMonth,
+                        isToday: day.isToday,
+                        entries: (entries[day.key] || []).map(self._scheduleChip)
+                    };
+                });
+            });
+        });
+
+        self._dateText = function (timestamp) {
+            return timestamp ? moment.unix(timestamp).format(self._dateFormat) : "-";
+        };
+
+        self._relativeDay = function (timestamp) {
+            var days = format.dayDifference(timestamp, new Date());
+            if (days === 0) {
+                return gettext("today");
+            }
+            if (days === 1) {
+                return gettext("tomorrow");
+            }
+            return days > 1 ? _.sprintf(gettext("in %(days)d days"), {days: days}) : "";
+        };
+
+        // When a task falls due, as one line: "≈ 2026-12-04, in 5 days", "Due since 2026-11-19".
+        self._dueText = function (task) {
+            var forecast = task.forecast || {};
+            if (task.state && task.state.status === "due") {
+                return forecast.dueSince
+                    ? _.sprintf(gettext("Due since %(date)s"), {date: self._dateText(forecast.dueSince)})
+                    : gettext("Due now");
+            }
+            if (typeof forecast.dueAt !== "number") {
+                return gettext("No date yet: its counter has not been used lately");
+            }
+            var relative = self._relativeDay(forecast.dueAt);
+            return (forecast.projected ? "≈ " : "") + self._dateText(forecast.dueAt) + (relative ? ", " + relative : "");
+        };
+
+        self._scheduleChip = function (entry) {
+            var title = entry.kind === "done"
+                ? _.sprintf(gettext("%(name)s, done %(date)s"), {name: entry.name, date: formatDate(entry.entry.doneAt)})
+                : entry.name + ": " + self._dueText(entry.task);
+            return {
+                entry: entry,
+                css: "mmpp-schedule-" + entry.kind + (entry.projected ? " mmpp-schedule-projected" : ""),
+                icon: CHIP_ICONS[entry.kind],
+                // No break after the ≈.
+                label: (entry.projected ? "≈\u00a0" : "") + entry.name,
+                title: title
+            };
+        };
+
+        self._scheduleShown = function () {
+            return $(TAB_ID).hasClass("active") && $(SCHEDULE_TAB).hasClass("active");
+        };
+
+        // Answers to an earlier request are dropped, so a fast month change shows the last one.
+        self._scheduleRequest = 0;
+        self.loadSchedule = function () {
+            if (!self.loginState.loggedIn()) {
+                return;
+            }
+            self.schedule.today(new Date());
+            var range = format.scheduleRange(self.schedule.weeks());
+            var request = ++self._scheduleRequest;
+            self.apiClient.callSchedule(range.start, range.end).done(function (data) {
+                if (request === self._scheduleRequest) {
+                    self.schedule.data(data);
+                }
+            });
+        };
+
+        self.schedule.move = function (months) {
+            var date = new Date(self.schedule.year(), self.schedule.month() + months, 1);
+            self.schedule.year(date.getFullYear());
+            self.schedule.month(date.getMonth());
+            self.loadSchedule();
+        };
+        self.schedule.previous = function () {
+            self.schedule.move(-1);
+        };
+        self.schedule.next = function () {
+            self.schedule.move(1);
+        };
+        self.schedule.goToday = function () {
+            var now = new Date();
+            self.schedule.year(now.getFullYear());
+            self.schedule.month(now.getMonth());
+            self.loadSchedule();
+        };
+
+        // Reloads when tasks are added, changed, done or change their state, not on
+        // every counter step while printing.
+        self._taskSignature = ko.pureComputed(function () {
+            return self.tasks().map(function (task) {
+                return [
+                    task.id, task.name, task.since, task.completed, task.counter,
+                    task.interval, task.intervalDays, task.state && task.state.status
+                ].join("|");
+            }).join(";");
+        });
+        self._reloadScheduleIfShown = function () {
+            if (self._scheduleShown()) {
+                self.loadSchedule();
+            }
+        };
+        self._taskSignature.subscribe(self._reloadScheduleIfShown);
+
+        // ~~ schedule details
+
+        self.scheduleDetail = ko.observable(null);
+
+        self._formatOptions = function () {
+            return {
+                labels: self.labels,
+                locale: self._locale(),
+                counters: self.availableCounters(),
+                tasks: self.tasks()
+            };
+        };
+
+        self._taskDetail = function (task) {
+            var options = self._formatOptions();
+            var forecast = task.forecast || {};
+            var status = (task.state && task.state.status) || "ok";
+            var row = format.taskRows([task], options)[0];
+            var help = "";
+            if (status !== "due" && forecast.projected) {
+                help = format.rateText(task.rate, task.counter, options) + ". " +
+                    gettext("The date moves with how much the printer is used.");
+            }
+            return {
+                kind: "task",
+                task: task,
+                name: task.name,
+                status: status,
+                statusText: STATUS_TEXT[status],
+                due: self._dueText(task),
+                dueHelp: help,
+                parts: row.parts.map(function (part) {
+                    var hint = "";
+                    if (part.kind === "counter") {
+                        hint = format.leftText(task, options);
+                    } else if (forecast.daysDueAt) {
+                        hint = _.sprintf(gettext("until %(date)s"), {date: self._dateText(forecast.daysDueAt)});
+                    }
+                    return _.extend({}, part, {hint: hint});
+                }),
+                since: formatDate(task.since),
+                duration: task.durationMinutes ? _.sprintf(gettext("%(minutes)d min"), {minutes: task.durationMinutes}) : "",
+                notes: task.notes || "",
+                repeats: task.recurring !== false
+                    ? gettext("Recurring: Done starts it again")
+                    : gettext("One-time: completed once it is done")
+            };
+        };
+
+        self._doneDetail = function (entry) {
+            var data = self.schedule.data();
+            var open = _.find((data && data.tasks) || [], function (task) {
+                return task.id === entry.taskId;
+            });
+            return {
+                kind: "done",
+                name: entry.taskName,
+                status: "done",
+                statusText: STATUS_TEXT.done,
+                date: formatDate(entry.doneAt),
+                used: format.usedText(entry, self._formatOptions()),
+                note: entry.note || "",
+                next: open ? self._dueText(open) : ""
+            };
+        };
+
+        self.showScheduleDetail = function (chip) {
+            var entry = chip.entry;
+            self.scheduleDetail(entry.kind === "done" ? self._doneDetail(entry.entry) : self._taskDetail(entry.task));
+            $(self.SCHEDULE_DIALOG).modal("show");
+        };
+
+        // Opens the next dialog once this one is gone, so the two never stack.
+        self._afterScheduleDialog = function (action) {
+            $(self.SCHEDULE_DIALOG).one("hidden", action).modal("hide");
+        };
+
+        self.scheduleDone = function () {
+            var task = self.scheduleDetail().task;
+            self._afterScheduleDialog(function () {
+                self.showDoneDialog({id: task.id, name: task.name, recurring: task.recurring});
+            });
+        };
+
+        self.scheduleEdit = function () {
+            var task = self.scheduleDetail().task;
+            self._afterScheduleDialog(function () {
+                self.showTaskDialog(task);
+            });
+        };
+
         self.loadCounters = function () {
             self.apiClient.callCounters(function (data) {
                 if (data && data.counters) {
@@ -457,6 +711,9 @@ $(function () {
             if (settings) {
                 settings.showPopup.subscribe(self.applyPopupSetting);
             }
+            // Subscribed only now: evaluated before the settings are loaded, the week
+            // start would never see a change of the setting.
+            self.schedule.firstDay.subscribe(self._reloadScheduleIfShown);
         };
 
         // Bootstrap modals inside the tab pane would sit in its stacking context;
@@ -464,6 +721,10 @@ $(function () {
         self.onAfterBinding = function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
+            $(self.SCHEDULE_DIALOG).appendTo("body");
+            $('#mmpp_tabs a[href="' + SCHEDULE_TAB + '"]').on("shown", function () {
+                self.loadSchedule();
+            });
             // Another browser may have completed a task meanwhile.
             $('#mmpp_tabs a[href="' + HISTORY_TAB + '"]').on("shown", function () {
                 if (self.loginState.loggedIn()) {
@@ -489,12 +750,16 @@ $(function () {
         self.onUserLoggedIn = function () {
             self._loadAll();
             self.applyPopupSetting();
+            if (self._scheduleShown()) {
+                self.loadSchedule();
+            }
         };
 
         self.onUserLoggedOut = function () {
             self.counters(null);
             self.tasks([]);
             self.history([]);
+            self.schedule.data(null);
             self.canManage(false);
             self.hidePopup();
         };
@@ -503,12 +768,18 @@ $(function () {
         self.onServerReconnect = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
+                if (self._scheduleShown()) {
+                    self.loadSchedule();
+                }
             }
         };
 
         self.onAfterTabChange = function () {
             if (self._historyShown() && self.loginState.loggedIn()) {
                 self.loadHistory();
+            }
+            if (self._scheduleShown()) {
+                self.loadSchedule();
             }
         };
 

@@ -5,14 +5,23 @@ import threading
 import time
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.utils.forecast import (
+    taskForecast,
+    usageRates,
+    windowStart,
+)
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     TaskValidationError,
     availableCounters,
     counterValue,
     taskState,
+    triggerValues,
     validateDone,
     validateTask,
 )
+
+# Log entries the schedule shows for one span of days at most.
+SCHEDULE_LOG_LIMIT = 500
 
 
 class TaskNotFound(KeyError):
@@ -72,6 +81,47 @@ class TaskService:
 
     def log(self, limit=100):
         return self.database.loadLog(limit)
+
+    def schedule(self, start, end):
+        """What the schedule shows between start and end (Unix timestamps).
+
+        done: the log entries of that span; tasks: every open task with its due
+        state, when it falls due (forecast) and the average use of its counter (rate).
+        """
+        counters = self.trackingService.getCounters()
+        now = self._clock()
+        rates = self.usageRates(counters, now)
+        tasks = []
+        for task in self.states(counters):
+            if task["completed"]:
+                continue
+            tasks.append(
+                {
+                    **task,
+                    "forecast": taskForecast(
+                        self._stateInput(task), task["state"], rates, now
+                    ),
+                    "rate": rates.get(task["counter"]) if task["counter"] else None,
+                }
+            )
+        done = self.database.loadLog(
+            SCHEDULE_LOG_LIMIT, datetime.fromtimestamp(start), datetime.fromtimestamp(end)
+        )
+        return {"now": now, "tasks": tasks, "done": done}
+
+    def usageRates(self, counters, now):
+        start = windowStart(now)
+        baseline = self.database.loadUsageBaseline(datetime.fromtimestamp(start))
+        if baseline is not None:
+            baseline = {**baseline, "updated": baseline["updated"].timestamp()}
+        trackingStarted = counters.get("trackingStarted")
+        return usageRates(
+            triggerValues(counters),
+            baseline,
+            trackingStarted.timestamp() if trackingStarted else None,
+            now,
+            start,
+        )
 
     # ~~ changes
 

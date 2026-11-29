@@ -139,3 +139,192 @@
 .mmpp-history-toolbar select {
     margin: 0;
 }
+
+/* Schedule: a month grid with one chip per entry. */
+.mmpp-schedule-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.mmpp-schedule-toolbar h4 {
+    margin: 0;
+}
+
+/* Seven equal columns, unlike the other tables of the tab. */
+.mmpp-tab .mmpp-schedule-table {
+    table-layout: fixed;
+}
+
+/* Grid colours are see-through or inherited, so light and dark themes (Themeify) both work. */
+.mmpp-schedule-table th {
+    font-size: 90%;
+    opacity: 0.75;
+}
+
+.mmpp-schedule-table td {
+    height: 72px;
+    padding: 4px;
+    vertical-align: top;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+}
+
+.mmpp-schedule-table td.mmpp-schedule-out {
+    background: rgba(128, 128, 128, 0.12);
+}
+
+.mmpp-schedule-table td.mmpp-schedule-out .mmpp-schedule-day {
+    opacity: 0.6;
+}
+
+.mmpp-schedule-table td.mmpp-schedule-today {
+    background: rgba(0, 136, 204, 0.12);
+}
+
+.mmpp-schedule-day {
+    display: inline-block;
+    min-width: 22px;
+    height: 22px;
+    line-height: 22px;
+    border-radius: 11px;
+    text-align: center;
+    font-size: 90%;
+    font-variant-numeric: tabular-nums;
+}
+
+.mmpp-schedule-today .mmpp-schedule-day {
+    background: #0088cc;
+    color: #fff;
+    font-weight: bold;
+}
+
+.mmpp-schedule-chip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 3px;
+    padding: 1px 5px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    font-size: 11.5px;
+    line-height: 18px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.mmpp-schedule-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mmpp-schedule-chip i {
+    flex: none;
+}
+
+/* Some themes recolour every icon in a table cell; a chip keeps its own colour. */
+.mmpp-tab .mmpp-schedule-table .mmpp-schedule-chip i,
+.mmpp-tab .mmpp-schedule-table .mmpp-schedule-chip i:hover {
+    color: inherit;
+}
+
+/* The tab is narrow: names in the grid run on under the icon to a second line before they are cut. */
+.mmpp-schedule-table .mmpp-schedule-chip {
+    display: block;
+}
+
+.mmpp-schedule-chip-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+.mmpp-schedule-done {
+    background: #dff0d8;
+    color: #2b5f2b;
+    border-color: #bfdcb2;
+}
+
+.mmpp-schedule-due {
+    background: #c9302c;
+    color: #fff;
+    border-color: #b52b27;
+}
+
+.mmpp-schedule-soon {
+    background: #fcefd9;
+    color: #7a4a00;
+    border-color: #e39a2d;
+}
+
+.mmpp-schedule-ok {
+    background: #e8f0fb;
+    color: #0a4fa8;
+    border-color: #a9c4ec;
+}
+
+/* A date projected from the average use. */
+.mmpp-schedule-projected {
+    border-style: dashed;
+}
+
+.mmpp-schedule-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 8px 0;
+}
+
+.mmpp-schedule-legend .mmpp-schedule-chip {
+    width: auto;
+    margin: 0;
+    cursor: default;
+}
+
+/* Status pill in the details dialog header. */
+.mmpp-schedule-status {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: bold;
+    vertical-align: middle;
+}
+
+.mmpp-schedule-detail dd {
+    margin-bottom: 10px;
+}
+
+.mmpp-schedule-detail .mmpp-task-part {
+    max-width: 320px;
+}
+
+.mmpp-schedule-notes {
+    white-space: pre-line;
+}
+
+/* Narrow screens: chips shrink to their icon. */
+@media (max-width: 767px) {
+    .mmpp-schedule-table td {
+        height: 56px;
+        padding: 2px;
+    }
+
+    .mmpp-schedule-table .mmpp-schedule-chip {
+        padding: 1px;
+        text-align: center;
+    }
+
+    .mmpp-schedule-chip-text > span {
+        display: none;
+    }
+}

@@ -4,14 +4,17 @@
             <a href="#mmpp_tab_counters" data-toggle="tab">{{ _('Counters') }}</a>
         </li>
         <li>
+            <a href="#mmpp_tab_schedule" data-toggle="tab">{{ _('Schedule') }}</a>
+        </li>
+        <li>
             <a href="#mmpp_tab_tasks" data-toggle="tab">
-                {{ _('Maintenance tasks') }}
+                {{ _('Task list') }}
                 <span class="badge badge-important" data-bind="visible: dueCount() > 0, text: dueCount, attr: {title: dueText}"></span>
                 <span class="badge badge-warning" data-bind="visible: soonCount() > 0, text: soonCount, attr: {title: soonText}"></span>
             </a>
         </li>
         <li>
-            <a href="#mmpp_tab_history" data-toggle="tab">{{ _('Maintenance history') }}</a>
+            <a href="#mmpp_tab_history" data-toggle="tab">{{ _('Task history') }}</a>
         </li>
     </ul>
 
@@ -29,6 +32,52 @@
                 {{ _('Tracking since') }} <span data-bind="text: trackingSince"></span>.
                 {{ _("Counted from the plugin's first start and never reset automatically; moves from the Control tab count as well.") }}
                 {{ _("A heater counts while its target temperature is above zero, printing or not.") }}
+            </p>
+        </div>
+
+        <div class="tab-pane" id="mmpp_tab_schedule" data-bind="with: schedule">
+            <div class="mmpp-schedule-toolbar">
+                <div class="btn-group">
+                    <button type="button" class="btn btn-small" data-bind="click: previous" title="{{ _('Previous month') }}" aria-label="{{ _('Previous month') }}">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <button type="button" class="btn btn-small" data-bind="click: goToday">{{ _('Today') }}</button>
+                    <button type="button" class="btn btn-small" data-bind="click: next" title="{{ _('Next month') }}" aria-label="{{ _('Next month') }}">
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+                <h4 data-bind="text: title"></h4>
+            </div>
+            <table class="table mmpp-schedule-table">
+                <thead>
+                    <tr data-bind="foreach: weekdays">
+                        <th data-bind="text: $data"></th>
+                    </tr>
+                </thead>
+                <tbody data-bind="foreach: rows">
+                    <tr data-bind="foreach: $data">
+                        <td data-bind="css: {'mmpp-schedule-out': !inMonth, 'mmpp-schedule-today': isToday}">
+                            <span class="mmpp-schedule-day" data-bind="text: day"></span>
+                            <!-- ko foreach: entries -->
+                            <button type="button" class="mmpp-schedule-chip" data-bind="css: css, attr: {title: title}, click: $root.showScheduleDetail">
+                                <span class="mmpp-schedule-chip-text"><i data-bind="css: icon"></i> <span data-bind="text: label"></span></span>
+                            </button>
+                            <!-- /ko -->
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="mmpp-schedule-legend">
+                <span class="mmpp-schedule-chip mmpp-schedule-done"><i class="fas fa-check"></i> <span>{{ _('Done') }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-due"><i class="fas fa-triangle-exclamation"></i> <span>{{ _('Due') }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-soon"><i class="fas fa-clock"></i> <span>{{ _('Due soon') }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-ok"><i class="fas fa-calendar-day"></i> <span>{{ _('Planned') }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-ok mmpp-schedule-projected"><span>≈ {{ _('Projected from use') }}</span></span>
+            </div>
+            <p class="muted">
+                {{ _('Done tasks show on the day they were done, open tasks on the day they are due.') }}
+                {{ _('A date marked ≈ is projected from the average use over the last 30 days and moves with it.') }}
+                {{ _('Overdue tasks stay on today until they are done. Click an entry for details.') }}
             </p>
         </div>
 
@@ -88,7 +137,7 @@
             </p>
             <p class="muted">
                 {{ _('A task is due when its counter has run the interval since it was last done, or after the given days, whichever comes first.') }}
-                {{ _('Done starts a recurring task again; a one-time task leaves this list and can be repeated from the history.') }}
+                {{ _('Done starts a recurring task again; a one-time task leaves this list and can be repeated from the task history.') }}
                 {{ _('Axis travel and extrusion are only counted for printers on the serial connection.') }}
             </p>
         </div>
@@ -216,6 +265,79 @@
         </div>
     </div>
 
+    <div id="mmpp_schedule_dialog" class="modal hide fade" tabindex="-1" role="dialog">
+        <!-- ko with: scheduleDetail -->
+        <div class="modal-header">
+            <a href="javascript:void(0)" class="close" data-dismiss="modal" aria-hidden="true">&times;</a>
+            <h3>
+                <span data-bind="text: name"></span>
+                <span class="mmpp-schedule-status" data-bind="text: statusText, css: 'mmpp-schedule-' + status"></span>
+            </h3>
+        </div>
+        <div class="modal-body">
+            <dl class="dl-horizontal mmpp-schedule-detail">
+                <!-- ko if: kind === 'task' -->
+                <dt>{{ _('Due') }}</dt>
+                <dd>
+                    <strong data-bind="text: due, css: 'mmpp-status-' + status"></strong>
+                    <span class="help-block" data-bind="visible: dueHelp, text: dueHelp"></span>
+                </dd>
+                <!-- ko foreach: parts -->
+                <dt data-bind="text: label"></dt>
+                <dd class="mmpp-task-part">
+                    <div class="mmpp-task-part-head">
+                        <span data-bind="text: hint"></span>
+                        <span class="mmpp-task-part-text" data-bind="text: text"></span>
+                    </div>
+                    <div class="progress"
+                         data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due'}">
+                        <div class="bar" data-bind="style: {width: percent + '%'}"></div>
+                    </div>
+                </dd>
+                <!-- /ko -->
+                <dt>{{ _('Since') }}</dt>
+                <dd data-bind="text: since"></dd>
+                <!-- ko if: duration -->
+                <dt>{{ _('Takes about') }}</dt>
+                <dd data-bind="text: duration"></dd>
+                <!-- /ko -->
+                <!-- ko if: notes -->
+                <dt>{{ _('Notes') }}</dt>
+                <dd class="mmpp-schedule-notes" data-bind="text: notes"></dd>
+                <!-- /ko -->
+                <dt>{{ _('Repeats') }}</dt>
+                <dd data-bind="text: repeats"></dd>
+                <!-- /ko -->
+                <!-- ko if: kind === 'done' -->
+                <dt>{{ _('Done on') }}</dt>
+                <dd data-bind="text: date"></dd>
+                <dt>{{ _('Used') }}</dt>
+                <dd data-bind="text: used"></dd>
+                <!-- ko if: note -->
+                <dt>{{ _('Note') }}</dt>
+                <dd class="mmpp-schedule-notes" data-bind="text: note"></dd>
+                <!-- /ko -->
+                <!-- ko if: next -->
+                <dt>{{ _('Next') }}</dt>
+                <dd data-bind="text: next"></dd>
+                <!-- /ko -->
+                <!-- /ko -->
+            </dl>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" data-dismiss="modal" aria-hidden="true">{{ _('Close') }}</button>
+            <!-- ko if: kind === 'task' && $root.canManage() -->
+            <button class="btn" data-bind="click: $root.scheduleEdit">
+                <i class="fas fa-pencil"></i> {{ _('Edit') }}
+            </button>
+            <button class="btn btn-primary" data-bind="click: $root.scheduleDone">
+                <i class="fas fa-check"></i> {{ _('Done') }}
+            </button>
+            <!-- /ko -->
+        </div>
+        <!-- /ko -->
+    </div>
+
     <div id="mmpp_done_dialog" class="modal hide fade" tabindex="-1" role="dialog" data-bind="with: done">
         <div class="modal-header">
             <a href="javascript:void(0)" class="close" data-dismiss="modal" aria-hidden="true">&times;</a>
@@ -228,7 +350,7 @@
                     <div class="controls">
                         <input type="date" id="mmpp_done_date" class="input-medium" data-bind="value: date, attr: {max: today}">
                         <span class="help-block" data-bind="visible: recurring">{{ _('The task starts again: its counter from the current value, its days from this date.') }}</span>
-                        <span class="help-block" data-bind="visible: !recurring()">{{ _('A one-time task: it leaves the list of open tasks; Repeat in the history brings it back.') }}</span>
+                        <span class="help-block" data-bind="visible: !recurring()">{{ _('A one-time task: it leaves the list of open tasks; Repeat in the task history brings it back.') }}</span>
                     </div>
                 </div>
                 <div class="control-group">

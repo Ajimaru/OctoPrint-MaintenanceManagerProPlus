@@ -208,6 +208,9 @@ class MaintenanceManagerProPlusPlugin(
             showPopup=False,
             # "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09
             timeFormat="dhms",
+            # First day of the week in the schedule: "locale" follows OctoPrint's
+            # language, else "monday" or "sunday".
+            weekStart="locale",
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
         )

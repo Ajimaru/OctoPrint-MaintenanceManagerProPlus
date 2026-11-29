@@ -372,6 +372,7 @@
             var parts = [];
             if (state.counter) {
                 parts.push({
+                    kind: "counter",
                     label: counterLabel(task.counter, labels, tools),
                     text: partText(counterKind(task.counter), state.counter, options.locale),
                     percent: progressPercent(state.counter.progress),
@@ -381,6 +382,7 @@
             }
             if (state.days) {
                 parts.push({
+                    kind: "days",
                     label: labels.days,
                     text: partText("days", state.days, options.locale),
                     percent: progressPercent(state.days.progress),
@@ -422,6 +424,162 @@
         return date.getTime() / 1000;
     }
 
+    // ~~ schedule
+
+    var KIND_ORDER = {due: 0, soon: 1, ok: 2, done: 3};
+    var DAY_MS = 86400000;
+
+    // Fills "%(name)s" placeholders like _.sprintf, which the tests do not have.
+    function fill(template, values) {
+        return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
+            return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
+        });
+    }
+
+    // 0 = Sunday ... 6 = Saturday; "locale" takes the first day of the language.
+    function firstDayOfWeek(setting, localeFirstDay) {
+        if (setting === "monday") {
+            return 1;
+        }
+        if (setting === "sunday") {
+            return 0;
+        }
+        return isNumber(localeFirstDay) && localeFirstDay >= 0 && localeFirstDay <= 6 ? localeFirstDay : 1;
+    }
+
+    // Weekday names given Sunday first (as moment has them), starting at firstDay.
+    function rotateWeekdays(names, firstDay) {
+        return names.slice(firstDay).concat(names.slice(0, firstDay));
+    }
+
+    // The whole weeks a month (0-11) touches; each day with its key and day number,
+    // and whether it lies in the month and is today.
+    function scheduleWeeks(year, month, firstDay, today) {
+        var offset = (new Date(year, month, 1).getDay() - firstDay + 7) % 7;
+        var length = new Date(year, month + 1, 0).getDate();
+        var todayKey = today ? dateInputValue(today) : null;
+        var weeks = [];
+        for (var w = 0; w < Math.ceil((offset + length) / 7); w++) {
+            var week = [];
+            for (var d = 0; d < 7; d++) {
+                // Built from the calendar date, so a daylight saving change never shifts a day.
+                var date = new Date(year, month, 1 - offset + w * 7 + d);
+                var key = dateInputValue(date);
+                week.push({
+                    key: key,
+                    day: date.getDate(),
+                    inMonth: date.getMonth() === month,
+                    isToday: key === todayKey,
+                    date: date
+                });
+            }
+            weeks.push(week);
+        }
+        return weeks;
+    }
+
+    // Unix timestamps from the first shown day to the end of the last one.
+    function scheduleRange(weeks) {
+        var first = weeks[0][0].date;
+        var last = weeks[weeks.length - 1][6].date;
+        var end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+        return {start: first.getTime() / 1000, end: end.getTime() / 1000};
+    }
+
+    // Entries by day key: log entries on the day they were done, open tasks on the
+    // day they fall due; a due task stays on today. Most urgent first.
+    function scheduleEntries(data, today) {
+        var days = {};
+        var todayKey = dateInputValue(today);
+        var add = function (key, entry) {
+            (days[key] = days[key] || []).push(entry);
+        };
+        ((data && data.done) || []).forEach(function (entry) {
+            if (isNumber(entry.doneAt)) {
+                add(dateInputValue(new Date(entry.doneAt * 1000)), {
+                    kind: "done",
+                    projected: false,
+                    name: entry.taskName,
+                    entry: entry
+                });
+            }
+        });
+        ((data && data.tasks) || []).forEach(function (task) {
+            var status = (task.state && task.state.status) || "ok";
+            var forecast = task.forecast || {};
+            var key = null;
+            if (status === "due") {
+                key = todayKey;
+            } else if (isNumber(forecast.dueAt)) {
+                key = dateInputValue(new Date(forecast.dueAt * 1000));
+            }
+            if (key) {
+                add(key, {
+                    kind: status,
+                    projected: status !== "due" && forecast.projected === true,
+                    name: task.name,
+                    task: task
+                });
+            }
+        });
+        Object.keys(days).forEach(function (key) {
+            days[key].sort(function (a, b) {
+                return KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name);
+            });
+        });
+        return days;
+    }
+
+    // An amount per day of a trigger counter: below an hour in minutes.
+    function perDayAmount(key, value, locale) {
+        if (counterKind(key) === "time") {
+            return value < 3600
+                ? formatAmount(value / 60, "min", locale, false)
+                : formatAmount(value / 3600, "h", locale, false);
+        }
+        return formatAmount(value / 1000, "m", locale, false);
+    }
+
+    // "Ø 1.6 h per day, last 30 days"; options.labels has the two templates.
+    function rateText(rate, key, options) {
+        if (!rate || !isNumber(rate.perDay) || !key) {
+            return "";
+        }
+        var template = rate.basis === "lifetime" ? options.labels.rateLifetime : options.labels.rateRecent;
+        return fill(template, {
+            amount: perDayAmount(key, rate.perDay, options.locale),
+            // Whole days covered; today has only just begun.
+            days: Math.max(1, Math.floor(rate.days))
+        });
+    }
+
+    // What the counter trigger of a task has left: "8 h left".
+    function leftText(task, options) {
+        var part = task && task.state && task.state.counter;
+        if (!task || !task.counter || !part || !isNumber(part.used) || !isNumber(task.interval)) {
+            return "";
+        }
+        var left = Math.max(0, task.interval - part.used);
+        var time = counterKind(task.counter) === "time";
+        return fill(options.labels.left, {
+            amount: formatAmount(time ? left / 3600 : left / 1000, time ? "h" : "m", options.locale, false)
+        });
+    }
+
+    // Calendar days from today to the local day of a Unix timestamp.
+    function dayDifference(timestamp, today) {
+        var date = new Date(timestamp * 1000);
+        var day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+        var base = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+        return Math.round((day - base) / DAY_MS);
+    }
+
+    // The date part of a moment date and time format: "YYYY-MM-DD HH:mm" -> "YYYY-MM-DD".
+    function dateOnlyFormat(format) {
+        var date = String(format || "").replace(/[\s,T]*[Hhk]{1,2}[:.]mm.*$/, "").trim();
+        return date || "YYYY-MM-DD";
+    }
+
     var api = {
         dateInputValue: dateInputValue,
         dateInputToTimestamp: dateInputToTimestamp,
@@ -443,7 +601,17 @@
         usedText: usedText,
         historyKey: historyKey,
         historyRows: historyRows,
-        historyFilterOptions: historyFilterOptions
+        historyFilterOptions: historyFilterOptions,
+        fill: fill,
+        firstDayOfWeek: firstDayOfWeek,
+        rotateWeekdays: rotateWeekdays,
+        scheduleWeeks: scheduleWeeks,
+        scheduleRange: scheduleRange,
+        scheduleEntries: scheduleEntries,
+        rateText: rateText,
+        leftText: leftText,
+        dayDifference: dayDifference,
+        dateOnlyFormat: dateOnlyFormat
     };
 
     if (typeof module !== "undefined" && module.exports) {

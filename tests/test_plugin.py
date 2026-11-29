@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+import time
 from datetime import datetime
 from unittest import mock
 
@@ -351,7 +352,7 @@ def test_every_settings_tab_has_its_pane():
     assert panes == links
 
 
-def test_the_maintenance_tab_has_three_sub_tabs():
+def test_the_maintenance_tab_has_four_sub_tabs():
     path = os.path.join(
         os.path.dirname(plugin_module.__file__),
         "templates",
@@ -362,7 +363,12 @@ def test_the_maintenance_tab_has_three_sub_tabs():
 
     links = re.findall(r'href="#(mmpp_tab_\w+)" data-toggle="tab"', template)
     panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_tab_\w+)"', template)
-    assert links == ["mmpp_tab_counters", "mmpp_tab_tasks", "mmpp_tab_history"]
+    assert links == [
+        "mmpp_tab_counters",
+        "mmpp_tab_schedule",
+        "mmpp_tab_tasks",
+        "mmpp_tab_history",
+    ]
     assert panes == links
     assert 'class="tab-pane active" id="mmpp_tab_counters"' in template
 
@@ -567,3 +573,45 @@ def test_no_task_push_before_initialisation():
     plugin.push_changed_tasks(VALUES)
 
     plugin._plugin_manager.send_plugin_message.assert_not_called()
+
+
+def test_the_week_starts_after_the_language_by_default():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+
+    assert plugin.get_settings_defaults()["weekStart"] == "locale"
+
+
+def test_the_schedule_has_done_entries_and_open_tasks_with_a_forecast(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "markTaskDone", "POST", {"note": "brass"}, taskId=1)
+    now = time.time()
+
+    body = call(
+        plugin, "getSchedule", query="?start=%f&end=%f" % (now - 86400, now + 86400)
+    ).get_json()
+
+    assert [entry["note"] for entry in body["done"]] == ["brass"]
+    task = body["tasks"][0]
+    assert {"id", "name", "since", "durationMinutes", "state", "forecast", "rate"} <= set(task)
+    assert set(task["forecast"]) == {
+        "dueAt", "trigger", "projected", "dueSince", "daysDueAt", "counterDueAt",
+    }
+    assert isinstance(body["now"], float)
+
+
+def test_the_schedule_needs_a_valid_span(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+
+    for query in (
+        "",
+        "?start=1",
+        "?start=abc&end=2",
+        "?start=10&end=5",
+        "?start=nan&end=5",
+        "?start=0&end=5",
+        "?start=1&end=%d" % (63 * 86400),
+    ):
+        response = call(plugin, "getSchedule", query=query)
+        assert response.status_code == 400, query

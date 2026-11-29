@@ -27,6 +27,17 @@
                     </select>
                 </div>
             </div>
+            <div class="control-group">
+                <label class="control-label">{{ _('Week starts on') }}</label>
+                <div class="controls">
+                    <select class="input-medium" data-bind="value: settings.plugins.MaintenanceManagerProPlus.weekStart">
+                        <option value="locale">{{ _('By language') }}</option>
+                        <option value="monday">{{ _('Monday') }}</option>
+                        <option value="sunday">{{ _('Sunday') }}</option>
+                    </select>
+                    <span class="help-block">{{ _("In the schedule. By language follows the language OctoPrint is shown in.") }}</span>
+                </div>
+            </div>
         </form>
     </div>
 

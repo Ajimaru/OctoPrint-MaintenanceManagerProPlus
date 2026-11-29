@@ -118,8 +118,8 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 The current values are shown
 
 - in a **navbar menu**: click the gauge icon for a quick look at all counters
-- on the **Maintenance tab**, which has three sub-tabs: *Counters*, *Maintenance tasks* and
-  *Maintenance history*
+- on the **Maintenance tab**, which has four sub-tabs: *Counters*, *Schedule*, *Task list*
+  and *Task history*
 - optionally in a **popup** in the lower right corner, as in the original plugin; off by
   default, switched on in the plugin settings
 
@@ -152,7 +152,7 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
 
 ### Maintenance tasks
 
-The *Maintenance tasks* sub-tab lists your maintenance tasks, most urgent first, each with a
+The *Task list* sub-tab lists your maintenance tasks, most urgent first, each with a
 progress bar per trigger:
 
 - **Counter** — print time, one of the heaters, an axis or the extruder, every so many hours
@@ -162,7 +162,7 @@ progress bar per trigger:
   hours or every 180 days"
 
 <!-- markdownlint-disable MD033 -->
-<img src="screenshots/maintenance-tasks.png" alt="Maintenance tasks sub-tab: one task due, one due soon, the others in time" width="760">
+<img src="screenshots/task-list.png" alt="Task list sub-tab: one task due, one due soon, the others in time" width="760">
 <!-- markdownlint-enable MD033 -->
 
 A task turns orange from 90 % and red when it is due; the gauge icon in the navbar takes the
@@ -176,7 +176,7 @@ is on by default:
 - a **recurring** task starts again, its counter from the current value and its days from
   the done date
 - a **one-time** task, such as replacing a PTFE tube once, is completed: it leaves the task
-  list, and its entry in the history gets a *Repeat* button that brings it back, counting
+  list, and its entry in the task history gets a *Repeat* button that brings it back, counting
   from then
 
 <!-- markdownlint-disable MD033 -->
@@ -186,12 +186,12 @@ is on by default:
 </p>
 <!-- markdownlint-enable MD033 -->
 
-Every *Done* goes to the *Maintenance history* sub-tab with what the task used since it was
+Every *Done* goes to the *Task history* sub-tab with what the task used since it was
 last done (or added), such as `312 h Hotend heater · 41 d`. The history can be narrowed to
 one task and keeps its entries when the task is deleted.
 
 <!-- markdownlint-disable MD033 -->
-<img src="screenshots/maintenance-history.png" alt="Maintenance history sub-tab with Repeat on completed one-time tasks" width="760">
+<img src="screenshots/task-history.png" alt="Task history sub-tab with Repeat on completed one-time tasks" width="760">
 <!-- markdownlint-enable MD033 -->
 
 Only users with the permission *Manage maintenance tasks* (by default the admins, see
@@ -199,6 +199,31 @@ OctoPrint's *Access Control*) can add, change, delete or complete tasks; every l
 user sees them. On printers that are not on the serial connection, such as Bambu or
 Klipper/Moonraker printers, axis and extruder travel stay at zero, so use print time,
 heater time or days there.
+
+### Schedule
+
+The *Schedule* sub-tab shows a month at a time: every *Done* on the day it was done, and
+every open task on the day it falls due. A task on days has an exact date. For a counter
+the date is projected from how much that counter was used per day over the last 30 days
+(marked `≈`), so it moves with how much the printer is used; until the plugin has kept a
+week of daily values, the average since the tracking start is taken. A due task stays on
+today until it is done. The week starts as OctoPrint's language has it, or on Monday or
+Sunday as set in the plugin settings.
+
+<!-- markdownlint-disable MD033 -->
+<img src="screenshots/schedule.png" alt="Schedule sub-tab: November with a done task, an overdue one on today and a projected one in December" width="760">
+<!-- markdownlint-enable MD033 -->
+
+Clicking an entry opens its details: when the task is due and why, both triggers, how long
+it takes and its notes, with *Done* and *Edit* for users who may manage tasks; for a done
+entry, what the task used and when it is due next.
+
+<!-- markdownlint-disable MD033 -->
+<p>
+  <img src="screenshots/schedule-task.png" alt="Details of a task in the schedule, due in about five days" width="400">
+  <img src="screenshots/schedule-done.png" alt="Details of a done entry in the schedule" width="400">
+</p>
+<!-- markdownlint-enable MD033 -->
 
 > [!NOTE]
 > Maintenance alerts (notifications when a task becomes due), reports and per-part tracking,
@@ -288,6 +313,29 @@ task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100`
 latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
 used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
 list.
+
+`GET /schedule?start=<ts>&end=<ts>` (Unix timestamps, at most 62 days apart) returns the
+history entries done in that span (`done`, as in `/log`) and every open task (`tasks`, as in
+`/tasks`) with when it falls due and the average use of its counter:
+
+```json
+{
+  "forecast": {
+    "dueAt": 1764806400.0,
+    "trigger": "counter",
+    "projected": true,
+    "dueSince": null,
+    "daysDueAt": 1768694400.0,
+    "counterDueAt": 1764806400.0
+  },
+  "rate": {"perDay": 5760.0, "days": 30.5, "basis": "recent"}
+}
+```
+
+`dueAt` is the earlier of `daysDueAt` (exact) and `counterDueAt` (projected from `rate`, in
+the counter's unit per day; `basis` is `recent` for the daily values, `lifetime` for the
+average since the tracking start). For a due task `dueSince` gives the day date if that has
+passed.
 
 ## Migrating from MaintenanceManager
 

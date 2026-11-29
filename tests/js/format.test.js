@@ -352,3 +352,109 @@ test("only the newest entry of a completed one-time task offers Repeat", () => {
     assert.deepEqual(format.historyRows(entries, options, "id:5").map((row) => row.canRepeat), [true, false]);
     assert.equal(format.historyRows(entries, {labels: TASK_LABELS, locale: "en", counters: []})[0].canRepeat, false);
 });
+
+// ~~ schedule
+
+const SCHEDULE_LABELS = {
+    rateRecent: "Ø %(amount)s per day, last %(days)s days",
+    rateLifetime: "Ø %(amount)s per day since tracking started",
+    left: "%(amount)s left"
+};
+
+function ts(year, month, day, hour = 12) {
+    return new Date(year, month, day, hour).getTime() / 1000;
+}
+
+test("the week start follows the setting or the language", () => {
+    assert.equal(format.firstDayOfWeek("monday", 0), 1);
+    assert.equal(format.firstDayOfWeek("sunday", 1), 0);
+    assert.equal(format.firstDayOfWeek("locale", 6), 6);
+    assert.equal(format.firstDayOfWeek("locale", undefined), 1);
+    assert.deepEqual(format.rotateWeekdays(["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], 1),
+        ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]);
+});
+
+test("a month is shown in whole weeks from the chosen first day", () => {
+    // November 2026 starts on a Sunday.
+    const monday = format.scheduleWeeks(2026, 10, 1, new Date(2026, 10, 29));
+    assert.equal(monday.length, 6);
+    assert.deepEqual(monday[0].map((d) => d.key), [
+        "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01"
+    ]);
+    assert.equal(monday[0][6].inMonth, true);
+    assert.equal(monday[0][0].inMonth, false);
+    assert.equal(monday[5][6].key, "2026-12-06");
+    assert.equal(monday[4][6].isToday, true);
+
+    const sunday = format.scheduleWeeks(2026, 10, 0, new Date(2026, 10, 29));
+    assert.equal(sunday.length, 5);
+    assert.equal(sunday[0][0].key, "2026-11-01");
+    assert.equal(sunday[4][6].key, "2026-12-05");
+});
+
+test("weeks cross the year and keep every day once", () => {
+    const weeks = format.scheduleWeeks(2027, 0, 1, null);
+    const keys = weeks.flat().map((d) => d.key);
+    assert.equal(keys[0], "2026-12-28");
+    assert.equal(new Set(keys).size, keys.length);
+    assert.equal(weeks.flat().filter((d) => d.inMonth).length, 31);
+});
+
+test("the range runs from the first shown day to the end of the last", () => {
+    const range = format.scheduleRange(format.scheduleWeeks(2026, 10, 1, null));
+    assert.equal(range.start, new Date(2026, 9, 26).getTime() / 1000);
+    assert.equal(range.end, new Date(2026, 11, 7).getTime() / 1000);
+});
+
+test("entries go on their day, due tasks on today, the most urgent first", () => {
+    const today = new Date(2026, 10, 29, 9);
+    const days = format.scheduleEntries({
+        done: [{taskName: "Clean bed", doneAt: ts(2026, 10, 21, 18)}],
+        tasks: [
+            {name: "Nozzle", state: {status: "due"}, forecast: {dueAt: ts(2026, 10, 19), dueSince: ts(2026, 10, 19)}},
+            {name: "Grease", state: {status: "soon"}, forecast: {dueAt: ts(2026, 11, 4), projected: true}},
+            {name: "Belts", state: {status: "ok"}, forecast: {dueAt: ts(2026, 10, 29, 20), projected: false}},
+            {name: "Rail", state: {status: "ok"}, forecast: {dueAt: null}}
+        ]
+    }, today);
+
+    assert.deepEqual(Object.keys(days).sort(), ["2026-11-21", "2026-11-29", "2026-12-04"]);
+    assert.deepEqual(days["2026-11-29"].map((e) => [e.name, e.kind]), [["Nozzle", "due"], ["Belts", "ok"]]);
+    assert.equal(days["2026-11-29"][0].projected, false);
+    assert.equal(days["2026-12-04"][0].projected, true);
+    assert.equal(days["2026-11-21"][0].kind, "done");
+});
+
+test("the rate says how much is used per day and over what time", () => {
+    const options = {labels: SCHEDULE_LABELS, locale: "en"};
+    assert.equal(format.rateText({perDay: 1.6 * 3600, days: 30, basis: "recent"}, "printTime", options),
+        "Ø 1.6 h per day, last 30 days");
+    assert.equal(format.rateText({perDay: 25 * 60, days: 12.4, basis: "recent"}, "heater:bed", options),
+        "Ø 25 min per day, last 12 days");
+    assert.equal(format.rateText({perDay: 12000, days: 4, basis: "lifetime"}, "extrusion", options),
+        "Ø 12 m per day since tracking started");
+    assert.equal(format.rateText(null, "printTime", options), "");
+});
+
+test("the counter trigger says what is left", () => {
+    const options = {labels: SCHEDULE_LABELS, locale: "en"};
+    const task = {counter: "printTime", interval: 100 * 3600, state: {counter: {used: 92 * 3600}}};
+    assert.equal(format.leftText(task, options), "8 h left");
+    assert.equal(format.leftText({...task, state: {counter: {used: 120 * 3600}}}, options), "0 h left");
+    assert.equal(format.leftText({counter: null}, options), "");
+});
+
+test("day differences count calendar days", () => {
+    const today = new Date(2026, 10, 29, 23, 30);
+    assert.equal(format.dayDifference(ts(2026, 10, 29, 1), today), 0);
+    assert.equal(format.dayDifference(ts(2026, 10, 30, 0), today), 1);
+    assert.equal(format.dayDifference(ts(2026, 11, 4), today), 5);
+});
+
+test("the date part of a date and time format is kept", () => {
+    assert.equal(format.dateOnlyFormat("YYYY-MM-DD HH:mm"), "YYYY-MM-DD");
+    assert.equal(format.dateOnlyFormat("DD.MM.YYYY HH:mm"), "DD.MM.YYYY");
+    assert.equal(format.dateOnlyFormat("MM/DD/YYYY h:mm A"), "MM/DD/YYYY");
+    assert.equal(format.dateOnlyFormat(""), "YYYY-MM-DD");
+    assert.equal(format.fill("%(a)s and %(b)d", {a: "x", b: 2}), "x and 2");
+});

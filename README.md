@@ -238,10 +238,21 @@ Two switches in the plugin settings (tab *Alerts*), both **off** by default:
   another interface or through the API) can't be held back; open browsers get a notice once
   it runs.
 
+<!-- markdownlint-disable MD033 -->
+<img src="screenshots/settings-alerts.png" alt="Alerts tab of the plugin settings with both switches on" width="760">
+<!-- markdownlint-enable MD033 -->
+
 Only what use and time bring about is alerted. Your own changes, such as adding a task that
 is already due or making an interval shorter, are not. *Done* starts the alerts of a
 recurring task again. A task with *Alerts* turned off in the task dialog raises neither
 alerts nor a print start warning, but it still shows when it is due.
+
+<!-- markdownlint-disable MD033 -->
+<p>
+  <img src="screenshots/alert-notice.png" alt="Alert notice: one task due, one due soon, with a link to the task list" width="380">
+  <img src="screenshots/print-start-warning.png" alt="Print start warning listing the due task, with Cancel and Print anyway" width="420">
+</p>
+<!-- markdownlint-enable MD033 -->
 
 > [!NOTE]
 > Reports and per-part tracking, planned in the original project, are not implemented yet.

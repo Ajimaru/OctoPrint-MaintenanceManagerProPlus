@@ -3,11 +3,23 @@
    data-toggle="dropdown"
    title="{{ _('Maintenance counters') }}"
    aria-label="{{ _('Maintenance counters') }}"
-   data-bind="visible: loginState.isUser">
-    <i class="fas fa-gauge-high"></i>
+   data-bind="visible: loginState.loggedIn">
+    <i class="fas fa-gauge-high"
+       data-bind="css: {'mmpp-status-soon': taskStatus() === 'soon', 'mmpp-status-due': taskStatus() === 'due'}"></i>
     <b class="caret"></b>
 </a>
 <ul class="dropdown-menu mmpp-navbar-menu">
+    <li class="mmpp-navbar-tasks" data-bind="visible: dueCount() > 0 || soonCount() > 0">
+        <a href="javascript:void(0)" data-bind="click: openTasks">
+            <span class="mmpp-status-due" data-bind="visible: dueCount() > 0">
+                <i class="fas fa-triangle-exclamation"></i> <span data-bind="text: dueText"></span>
+            </span>
+            <span class="mmpp-status-soon" data-bind="visible: soonCount() > 0">
+                <i class="fas fa-clock"></i> <span data-bind="text: soonText"></span>
+            </span>
+        </a>
+    </li>
+    <li class="divider" data-bind="visible: dueCount() > 0 || soonCount() > 0"></li>
     <li class="mmpp-navbar-counters">
         <table>
             <tbody data-bind="foreach: rows">

@@ -7,11 +7,13 @@ import time
 
 import octoprint.plugin
 from flask_babel import gettext
+from octoprint.access import ADMIN_GROUP
 from octoprint.events import Events
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
@@ -44,6 +46,10 @@ class MaintenanceManagerProPlusPlugin(
         self.databaseManager.initialize()
         self.trackingService = TrackingService(self)
         self.trackingService.initialize(self.databaseManager, self._logger)
+        self.taskService = TaskService(
+            self.databaseManager, self.trackingService, self._logger
+        )
+        self.taskService.initialize()
         self.temperatureListener = TemperatureListener(
             self.trackingService, self._profileHeaters
         )
@@ -135,6 +141,24 @@ class MaintenanceManagerProPlusPlugin(
             self._identifier, {"counters": self.countersPayload(values)}
         )
 
+    def push_tasks(self, states):
+        """Sends the task states to the browser clients."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"tasks": self.tasksPayload(states)}
+        )
+
+    def push_changed_tasks(self, values):
+        """Pushes the task states if they changed; runs on every timer tick.
+
+        The day intervals move on with the time, not only with the counters.
+        """
+        taskService = getattr(self, "taskService", None)
+        if taskService is None:
+            return
+        states = taskService.changedStates(values)
+        if states is not None:
+            self.push_tasks(states)
+
     def on_event(self, event, payload):
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
@@ -158,6 +182,20 @@ class MaintenanceManagerProPlusPlugin(
         self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs
     ):
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
+
+    ##~~ Permissions hook
+    def get_additional_permissions(self, *args, **kwargs):
+        return [
+            {
+                "key": "MANAGE",
+                "name": "Manage maintenance tasks",
+                "description": gettext(
+                    "Allows to add, change, delete and complete maintenance tasks"
+                ),
+                "default_groups": [ADMIN_GROUP],
+                "roles": ["manage"],
+            }
+        ]
 
     ##~~ SettingsPlugin mixin
     def get_settings_defaults(self):
@@ -269,4 +307,5 @@ def __plugin_load__():
     __plugin_hooks__ = {
         "octoprint.plugin.softwareupdate.check_config": __plugin_implementation__.get_update_information,
         "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.sentGCodeHook,
+        "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
     }

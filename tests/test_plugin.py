@@ -349,3 +349,221 @@ def test_every_settings_tab_has_its_pane():
     panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_settings_tab_\w+)"', template)
     assert links == ["mmpp_settings_tab_display", "mmpp_settings_tab_mqtt"]
     assert panes == links
+
+
+def test_the_maintenance_tab_has_three_sub_tabs():
+    path = os.path.join(
+        os.path.dirname(plugin_module.__file__),
+        "templates",
+        "MaintenanceManagerProPlus_tab.jinja2",
+    )
+    with open(path, encoding="utf-8") as f:
+        template = f.read()
+
+    links = re.findall(r'href="#(mmpp_tab_\w+)" data-toggle="tab"', template)
+    panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_tab_\w+)"', template)
+    assert links == ["mmpp_tab_counters", "mmpp_tab_tasks", "mmpp_tab_history"]
+    assert panes == links
+    assert 'class="tab-pane active" id="mmpp_tab_counters"' in template
+
+
+# ~~ maintenance tasks
+
+
+def test_the_manage_permission_defaults_to_admins():
+    from octoprint.access import ADMIN_GROUP
+
+    permissions = MaintenanceManagerProPlusPlugin().get_additional_permissions()
+
+    assert [p["key"] for p in permissions] == ["MANAGE"]
+    assert permissions[0]["default_groups"] == [ADMIN_GROUP]
+
+
+def test_the_permission_hook_is_registered():
+    plugin_module.__plugin_load__()
+    hooks = plugin_module.__plugin_hooks__
+    assert hooks["octoprint.access.permissions"].__name__ == "get_additional_permissions"
+
+
+class FakeTracking:
+    def getCounters(self):
+        return dict(VALUES)
+
+
+def make_task_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+    from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
+
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+    plugin._canManage = lambda: canManage
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    plugin.trackingService = FakeTracking()
+    plugin.taskService = TaskService(database, plugin.trackingService)
+    plugin.taskService.initialize()
+    return plugin
+
+
+def call(plugin, handler, method="GET", json=None, query="", **kwargs):
+    app = flask.Flask(__name__)
+    with app.test_request_context("/" + query, method=method, json=json):
+        try:
+            return getattr(plugin, handler)(**kwargs)
+        except Exception as error:
+            # flask.abort raises an HTTPException that carries the status.
+            if hasattr(error, "code"):
+                return flask.Response(status=error.code)
+            raise
+
+
+NOZZLE = {"name": "Nozzle", "counter": "heater:tool0", "interval": 3600, "intervalDays": 30}
+
+
+def test_a_task_is_added_listed_and_pushed(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "createTask", "POST", NOZZLE)
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == 1
+    assert body["tasks"][0]["name"] == "Nozzle"
+    assert body["tasks"][0]["state"]["status"] == "ok"
+    message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
+    assert message == {"tasks": body["tasks"]}
+
+    listing = call(plugin, "getTasks").get_json()
+    assert listing["tasks"] == body["tasks"]
+    assert listing["canManage"] is True
+    assert "heater:tool0" in listing["availableCounters"]
+
+
+def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", {**NOZZLE, "lastDone": 1_700_000_000})
+
+    task = call(plugin, "getTasks").get_json()["tasks"][0]
+
+    assert task["since"] == 1_700_000_000
+    assert "reference" not in task
+    assert set(task) == {
+        "id", "name", "counter", "interval", "intervalDays", "since",
+        "durationMinutes", "notes", "recurring", "completed", "state",
+    }
+
+
+def test_an_invalid_task_gets_400_with_the_messages(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "createTask", "POST", {"name": ""})
+
+    assert response.status_code == 400
+    assert "A name is required" in response.get_json()["errors"]
+    plugin._plugin_manager.send_plugin_message.assert_not_called()
+
+
+def test_a_task_is_changed_completed_and_deleted(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", NOZZLE)
+
+    changed = call(plugin, "updateTask", "PUT", {**NOZZLE, "name": "Nozzle 0.6"}, taskId=1)
+    assert changed.get_json()["tasks"][0]["name"] == "Nozzle 0.6"
+
+    done = call(plugin, "markTaskDone", "POST", {"note": "swapped"}, taskId=1)
+    assert done.status_code == 200
+    log = call(plugin, "getLog", query="?limit=5").get_json()["log"]
+    assert [(entry["taskName"], entry["note"]) for entry in log] == [("Nozzle 0.6", "swapped")]
+    assert isinstance(log[0]["doneAt"], float)
+
+    deleted = call(plugin, "deleteTask", "DELETE", taskId=1)
+    assert deleted.get_json()["tasks"] == []
+    assert len(call(plugin, "getLog").get_json()["log"]) == 1
+
+
+def test_a_one_time_task_is_completed_and_can_be_repeated(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", {**NOZZLE, "recurring": False})
+
+    done = call(plugin, "markTaskDone", "POST", {"note": "once"}, taskId=1).get_json()
+    task = done["tasks"][0]
+    assert task["recurring"] is False
+    assert isinstance(task["completed"], float)
+    assert task["state"] is None
+
+    again = call(plugin, "markTaskDone", "POST", {}, taskId=1)
+    assert again.status_code == 400
+    assert again.get_json()["errors"] == ["This one-time task is already completed"]
+
+    repeated = call(plugin, "repeatTask", "POST", taskId=1).get_json()["tasks"][0]
+    assert repeated["completed"] is None
+    assert repeated["state"]["status"] == "ok"
+    log = call(plugin, "getLog").get_json()["log"]
+    assert [(entry["note"], entry["recurring"]) for entry in log] == [("once", False)]
+
+
+def test_the_log_payload_says_what_was_used(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "markTaskDone", "POST", {}, taskId=1)
+
+    entry = call(plugin, "getLog").get_json()["log"][0]
+
+    assert set(entry) == {
+        "id", "taskId", "taskName", "doneAt", "note",
+        "counter", "counterUsed", "secondsUsed", "recurring",
+    }
+    assert entry["counter"] == "heater:tool0"
+    assert entry["counterUsed"] == 0.0
+
+
+def test_unknown_tasks_get_404(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+
+    assert call(plugin, "updateTask", "PUT", NOZZLE, taskId=7).status_code == 404
+    assert call(plugin, "deleteTask", "DELETE", taskId=7).status_code == 404
+    assert call(plugin, "markTaskDone", "POST", {}, taskId=7).status_code == 404
+    assert call(plugin, "repeatTask", "POST", taskId=7).status_code == 404
+
+
+def test_changes_need_the_manage_permission(tmp_path):
+    plugin = make_task_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "createTask", "POST", NOZZLE).status_code == 403
+    assert call(plugin, "updateTask", "PUT", NOZZLE, taskId=1).status_code == 403
+    assert call(plugin, "deleteTask", "DELETE", taskId=1).status_code == 403
+    assert call(plugin, "markTaskDone", "POST", {}, taskId=1).status_code == 403
+    assert call(plugin, "repeatTask", "POST", taskId=1).status_code == 403
+    listing = call(plugin, "getTasks").get_json()
+    assert listing["tasks"] == []
+    assert listing["canManage"] is False
+
+
+def test_the_log_limit_is_kept_in_range(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    plugin.taskService.log = mock.Mock(return_value=[])
+
+    call(plugin, "getLog", query="?limit=0")
+    call(plugin, "getLog", query="?limit=100000")
+    call(plugin, "getLog")
+
+    assert [c.args[0] for c in plugin.taskService.log.call_args_list] == [1, 500, 100]
+
+
+def test_task_states_are_pushed_on_a_tick_only_when_changed(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    plugin.push_changed_tasks(VALUES)
+    plugin.push_changed_tasks(VALUES)
+
+    assert plugin._plugin_manager.send_plugin_message.call_count == 1
+    assert plugin._plugin_manager.send_plugin_message.call_args.args[1] == {"tasks": []}
+
+
+def test_no_task_push_before_initialisation():
+    plugin = make_plugin()
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.push_changed_tasks(VALUES)
+
+    plugin._plugin_manager.send_plugin_message.assert_not_called()

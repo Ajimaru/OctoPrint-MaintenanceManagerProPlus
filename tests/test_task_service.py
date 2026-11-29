@@ -1,0 +1,301 @@
+"""Tests for TaskService: references, day intervals, the log and state pushes."""
+
+from datetime import datetime
+
+import pytest
+
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.services.TaskService import (
+    TaskCompleted,
+    TaskNotFound,
+    TaskService,
+    TaskValidationError,
+)
+
+DAY = 86400.0
+NOW = 1_800_000_000.0
+
+
+class FakeTracking:
+    """Stands in for TrackingService; tests set the counters directly."""
+
+    def __init__(self):
+        self.counters = {
+            "trackingStarted": datetime(2026, 11, 28, 19, 7),
+            "printTime": 3600,
+            "axisX": 0.0,
+            "axisY": 0.0,
+            "axisZ": 0.0,
+            "extrusion": [100.0],
+            "heaterTime": {"tool0": 4000},
+        }
+
+    def getCounters(self):
+        return dict(self.counters)
+
+
+class FakeClock:
+    def __init__(self):
+        self.value = NOW
+
+    def __call__(self):
+        return self.value
+
+
+def payload(counters):
+    return {"printTime": counters["printTime"]}
+
+
+@pytest.fixture
+def clock():
+    return FakeClock()
+
+
+@pytest.fixture
+def tracking():
+    return FakeTracking()
+
+
+@pytest.fixture
+def make_service(tmp_path, tracking, clock):
+    """A service on a real SQLite database; a second call acts as a restart."""
+
+    def make():
+        database = DatabaseManager(str(tmp_path), "test")
+        database.initialize()
+        service = TaskService(database, tracking, clock=clock)
+        service.initialize()
+        return service
+
+    return make
+
+
+def nozzle(**changes):
+    return {"name": "Nozzle", "counter": "heater:tool0", "interval": 3600, **changes}
+
+
+def only(service):
+    states = service.states()
+    assert len(states) == 1
+    return states[0]
+
+
+def test_a_new_task_counts_from_now(make_service, tracking):
+    service = make_service()
+    task = service.create(nozzle(intervalDays=30))
+
+    assert task["reference"] == 4000.0
+    assert task["since"] == datetime.fromtimestamp(NOW)
+    tracking.counters["heaterTime"] = {"tool0": 4900}
+    assert only(service)["state"]["counter"]["progress"] == 0.25
+
+
+def test_last_done_moves_only_the_day_interval_back(make_service, clock):
+    service = make_service()
+    task = service.create(nozzle(intervalDays=10, lastDone=NOW - 9 * DAY))
+
+    assert task["reference"] == 4000.0
+    state = only(service)["state"]
+    assert state["counter"]["progress"] == 0.0
+    assert state["days"]["progress"] == 0.9
+    assert state["status"] == "soon"
+
+
+def test_tasks_survive_a_restart(make_service):
+    make_service().create(nozzle())
+    assert [task["name"] for task in make_service().states()] == ["Nozzle"]
+
+
+def test_an_invalid_task_is_not_stored(make_service):
+    service = make_service()
+    with pytest.raises(TaskValidationError):
+        service.create({"name": "Nozzle", "counter": "heater:bed", "interval": 1})
+    assert service.states() == []
+    assert make_service().states() == []
+
+
+def test_editing_the_interval_keeps_the_reference(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    tracking.counters["heaterTime"] = {"tool0": 5000}
+
+    task = service.update(taskId, nozzle(interval=7200))
+
+    assert task["reference"] == 4000.0
+    assert task["interval"] == 7200.0
+
+
+def test_a_new_counter_starts_counting_from_now(make_service, tracking):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    tracking.counters["printTime"] = 7200
+
+    task = service.update(taskId, nozzle(counter="printTime"))
+
+    assert task["reference"] == 7200.0
+
+
+def test_dropping_the_counter_leaves_a_day_task(make_service):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+
+    task = service.update(taskId, {"name": "Nozzle", "counter": None, "intervalDays": 90})
+
+    assert task["counter"] is None
+    assert task["reference"] == 0.0
+    assert only(service)["state"]["counter"] is None
+
+
+def test_an_edit_ignores_a_last_done_date(make_service):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+
+    task = service.update(taskId, nozzle(lastDone=NOW - DAY))
+
+    assert task["since"] == datetime.fromtimestamp(NOW)
+
+
+def test_unknown_tasks_are_reported(make_service):
+    service = make_service()
+    with pytest.raises(TaskNotFound):
+        service.update(99, nozzle())
+    with pytest.raises(TaskNotFound):
+        service.delete(99)
+    with pytest.raises(TaskNotFound):
+        service.markDone(99, {}, payload)
+    with pytest.raises(TaskNotFound):
+        service.repeat(99)
+
+
+def test_done_restarts_both_intervals_and_logs(make_service, tracking, clock):
+    service = make_service()
+    taskId = service.create(nozzle(intervalDays=10))["id"]
+    tracking.counters["heaterTime"] = {"tool0": 8000}
+    tracking.counters["printTime"] = 9000
+    clock.value = NOW + 10 * DAY
+    assert only(service)["state"]["status"] == "due"
+
+    task = service.markDone(taskId, {"note": "swapped"}, payload)
+
+    assert task["reference"] == 8000.0
+    assert task["since"] == datetime.fromtimestamp(NOW + 10 * DAY)
+    assert only(service)["state"]["progress"] == 0.0
+    assert service.log() == [
+        {
+            "id": 1,
+            "taskId": taskId,
+            "taskName": "Nozzle",
+            "doneAt": datetime.fromtimestamp(NOW + 10 * DAY),
+            "note": "swapped",
+            "counter": "heater:tool0",
+            "counterUsed": 4000.0,
+            "secondsUsed": 10 * DAY,
+            "recurring": True,
+            "counters": {"printTime": 9000},
+        }
+    ]
+
+
+def test_the_next_done_logs_the_use_since_the_last_one(make_service, tracking, clock):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    tracking.counters["heaterTime"] = {"tool0": 5000}
+    clock.value = NOW + DAY
+    service.markDone(taskId, {}, payload)
+    tracking.counters["heaterTime"] = {"tool0": 5600}
+    clock.value = NOW + 3 * DAY
+    service.markDone(taskId, {}, payload)
+
+    used = [(entry["counterUsed"], entry["secondsUsed"]) for entry in service.log()]
+    assert used == [(600.0, 2 * DAY), (1000.0, DAY)]
+
+
+def test_a_day_task_logs_no_counter_use(make_service, clock):
+    service = make_service()
+    taskId = service.create({"name": "Belts", "intervalDays": 30})["id"]
+    clock.value = NOW + 31 * DAY
+    service.markDone(taskId, {}, payload)
+
+    entry = service.log()[0]
+    assert entry["counter"] is None
+    assert entry["counterUsed"] is None
+    assert entry["secondsUsed"] == 31 * DAY
+
+
+def test_a_one_time_task_is_completed_instead_of_restarted(make_service, tracking, clock):
+    service = make_service()
+    taskId = service.create(nozzle(recurring=False))["id"]
+    tracking.counters["heaterTime"] = {"tool0": 8000}
+    clock.value = NOW + DAY
+
+    task = service.markDone(taskId, {"note": "PTFE swapped"}, payload)
+
+    assert task["completed"] == datetime.fromtimestamp(NOW + DAY)
+    # The reference stays, so the task shows what it had used when completed.
+    assert task["reference"] == 4000.0
+    assert only(service)["state"] is None
+    assert service.log()[0]["recurring"] is False
+    with pytest.raises(TaskCompleted):
+        service.markDone(taskId, {}, payload)
+    assert make_service().states()[0]["completed"] == datetime.fromtimestamp(NOW + DAY)
+
+
+def test_a_repeated_task_counts_from_now(make_service, tracking, clock):
+    service = make_service()
+    taskId = service.create(nozzle(recurring=False))["id"]
+    service.markDone(taskId, {}, payload)
+    tracking.counters["heaterTime"] = {"tool0": 9000}
+    clock.value = NOW + 5 * DAY
+
+    task = service.repeat(taskId)
+
+    assert task["completed"] is None
+    assert task["reference"] == 9000.0
+    assert task["since"] == datetime.fromtimestamp(NOW + 5 * DAY)
+    assert task["recurring"] is False
+    assert only(service)["state"]["progress"] == 0.0
+
+
+def test_done_in_the_past_dates_back_the_day_interval(make_service, clock):
+    service = make_service()
+    taskId = service.create({"name": "Belts", "intervalDays": 10})["id"]
+    clock.value = NOW + 5 * DAY
+
+    service.markDone(taskId, {"doneAt": NOW + 2 * DAY}, payload)
+
+    assert only(service)["state"]["days"]["progress"] == 0.3
+    assert service.log()[0]["doneAt"] == datetime.fromtimestamp(NOW + 2 * DAY)
+
+
+def test_a_deleted_task_keeps_its_log(make_service):
+    service = make_service()
+    taskId = service.create(nozzle())["id"]
+    service.markDone(taskId, {}, payload)
+
+    service.delete(taskId)
+
+    assert service.states() == []
+    assert make_service().states() == []
+    assert [entry["taskName"] for entry in service.log()] == ["Nozzle"]
+
+
+def test_states_are_offered_only_when_they_change(make_service, tracking, clock):
+    service = make_service()
+    assert service.changedStates(tracking.getCounters()) == []
+    assert service.changedStates(tracking.getCounters()) is None
+
+    service.create({"name": "Belts", "intervalDays": 1})
+    assert len(service.changedStates(tracking.getCounters())) == 1
+    clock.value = NOW + 59
+    assert service.changedStates(tracking.getCounters()) is None
+    clock.value = NOW + 60
+    assert service.changedStates(tracking.getCounters()) is not None
+    assert service.changedStates(tracking.getCounters(), force=True) is not None
+
+
+def test_the_offered_counters_follow_the_reported_heaters(make_service, tracking):
+    service = make_service()
+    assert "heater:tool0" in service.availableCounters()
+    assert "heater:bed" not in service.availableCounters()
+    tracking.counters["heaterTime"] = {"tool0": 1, "bed": 0}
+    assert "heater:bed" in service.availableCounters()

@@ -138,3 +138,217 @@ test("names that are no heaters are left out", () => {
     const labels = rows({...COUNTERS, heaterTime: {W: 1, toolX: 2}}).map((row) => row.label);
     assert.deepEqual(labels, ["Print time", "X axis", "Y axis", "Z axis", "Extruder"]);
 });
+
+// ~~ maintenance tasks
+
+const TASK_LABELS = {
+    printTime: "Print time",
+    bedHeater: "Bed heater",
+    hotendHeater: "Hotend heater",
+    chamberHeater: "Chamber heater",
+    axisX: "X axis",
+    axisY: "Y axis",
+    axisZ: "Z axis",
+    extruder: "Extruder",
+    days: "Days"
+};
+
+test("trigger counters are times or distances", () => {
+    assert.equal(format.counterKind("printTime"), "time");
+    assert.equal(format.counterKind("heater:tool0"), "time");
+    assert.equal(format.counterKind("axisX"), "distance");
+    assert.equal(format.counterKind("extrusion"), "distance");
+});
+
+test("trigger counters are named like the counter rows", () => {
+    assert.equal(format.counterLabel("printTime", TASK_LABELS, 1), "Print time");
+    assert.equal(format.counterLabel("extrusion", TASK_LABELS, 1), "Extruder");
+    assert.equal(format.counterLabel("heater:bed", TASK_LABELS, 1), "Bed heater");
+    assert.equal(format.counterLabel("heater:chamber", TASK_LABELS, 1), "Chamber heater");
+    assert.equal(format.counterLabel("heater:tool0", TASK_LABELS, 1), "Hotend heater");
+    assert.equal(format.counterLabel("heater:tool0", TASK_LABELS, 4), "Hotend heater 1");
+    assert.equal(format.counterLabel("heater:tool3", TASK_LABELS, 4), "Hotend heater 4");
+    assert.equal(format.counterLabel("heater:tool1", TASK_LABELS, 1), "Hotend heater 2");
+    assert.equal(format.counterLabel("odd", TASK_LABELS, 1), "odd");
+});
+
+test("tool heaters are counted from the offered counters", () => {
+    assert.equal(format.toolHeaterCount(["printTime", "heater:bed", "heater:tool0", "heater:tool1"]), 2);
+    assert.equal(format.toolHeaterCount(undefined), 0);
+});
+
+test("intervals are entered in hours and metres", () => {
+    assert.equal(format.toDialogUnits("printTime", 1800000), 500);
+    assert.equal(format.toDialogUnits("axisX", 2500), 2.5);
+    assert.equal(format.toDialogUnits("axisX", null), null);
+    assert.equal(format.fromDialogUnits("heater:bed", "500"), 1800000);
+    assert.equal(format.fromDialogUnits("extrusion", "2,5"), 2500);
+    assert.equal(format.fromDialogUnits("extrusion", ""), null);
+    assert.equal(format.dialogUnit("heater:tool0"), "h");
+    assert.equal(format.dialogUnit("axisZ"), "m");
+});
+
+test("task amounts read used / interval in hours, metres or days", () => {
+    assert.equal(format.partText("time", {used: 1123200, interval: 1800000}, "en"), "312 h / 500 h");
+    assert.equal(format.partText("time", {used: 5400, interval: 36000}, "en"), "1.5 h / 10 h");
+    assert.equal(format.partText("distance", {used: 54729, interval: 100000}, "en"), "54 m / 100 m");
+    assert.equal(format.partText("days", {used: 216000, interval: 180}, "en"), "2.5 d / 180 d");
+    assert.equal(format.partText("time", {used: null, interval: 1800000}, "en"), "- / 500 h");
+    assert.equal(format.partText("days", {used: 216000, interval: 180}, "de"), "2,5 d / 180 d");
+});
+
+test("intervals show up to two decimals, without trailing zeros", () => {
+    const time = (seconds) => format.partText("time", {used: 0, interval: seconds}, "en");
+    assert.equal(time(1800), "0 h / 0.5 h");
+    assert.equal(time(900), "0 h / 0.25 h");
+    assert.equal(time(6300), "0 h / 1.75 h");
+    assert.equal(time(45000), "0 h / 12.5 h");
+    assert.equal(time(1800000), "0 h / 500 h");
+    // 1/3 h is stored exactly but shown rounded.
+    assert.equal(time(1200), "0 h / 0.33 h");
+    assert.equal(format.partText("distance", {used: 0, interval: 1234567}, "en"), "0 m / 1,234.57 m");
+    assert.equal(format.partText("distance", {used: 0, interval: 1234567}, "de"), "0 m / 1.234,57 m");
+    assert.equal(format.partText("time", {used: 0, interval: 900}, "de"), "0 h / 0,25 h");
+});
+
+test("used amounts round down and drop a zero decimal", () => {
+    // 96 % of a day must not read as the full day.
+    assert.equal(format.partText("days", {used: 82800, interval: 1}, "en"), "0.9 d / 1 d");
+    assert.equal(format.partText("time", {used: 106, interval: 3600}, "en"), "0 h / 1 h");
+    assert.equal(format.partText("time", {used: 35999, interval: 36000}, "en"), "9.9 h / 10 h");
+    assert.equal(format.partText("days", {used: 3542400, interval: 180}, "en"), "41 d / 180 d");
+    assert.equal(format.partText("time", {used: 7200, interval: 9000}, "en"), "2 h / 2.5 h");
+});
+
+test("progress bars stay between 0 and 100 percent", () => {
+    assert.equal(format.progressPercent(0.624), 62);
+    assert.equal(format.progressPercent(2.2), 100);
+    assert.equal(format.progressPercent(-1), 0);
+    assert.equal(format.progressPercent(null), 0);
+});
+
+function stateTask(id, status, extra) {
+    return Object.assign({id: id, name: "Task " + id, state: {status: status}}, extra || {});
+}
+
+test("the worst status wins", () => {
+    assert.equal(format.worstStatus([]), "ok");
+    assert.equal(format.worstStatus([stateTask(1, "ok"), stateTask(2, "soon")]), "soon");
+    assert.equal(format.worstStatus([stateTask(1, "due"), stateTask(2, "soon")]), "due");
+    assert.equal(format.countStatus([stateTask(1, "due"), stateTask(2, "due"), stateTask(3, "ok")], "due"), 2);
+});
+
+test("task rows put the further trigger first", () => {
+    const task = {
+        id: 1,
+        name: "Nozzle",
+        counter: "heater:tool0",
+        notes: "brass",
+        state: {
+            counter: {used: 360000, interval: 3600000, progress: 0.1, status: "ok"},
+            days: {used: 820800, interval: 10, progress: 0.95, status: "soon"},
+            progress: 0.95,
+            status: "soon"
+        }
+    };
+    const rows = format.taskRows([task], {labels: TASK_LABELS, locale: "en", counters: ["heater:tool0"]});
+
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, "soon");
+    assert.equal(rows[0].notes, "brass");
+    assert.deepEqual(
+        rows[0].parts.map((part) => [part.label, part.text, part.percent, part.status]),
+        [
+            ["Days", "9.5 d / 10 d", 95, "soon"],
+            ["Hotend heater", "100 h / 1,000 h", 10, "ok"]
+        ]
+    );
+});
+
+test("a task on days only has one bar", () => {
+    const rows = format.taskRows(
+        [{id: 2, name: "Belts", counter: null, state: {counter: null, days: {used: 0, interval: 30, progress: 0, status: "ok"}, progress: 0, status: "ok"}}],
+        {labels: TASK_LABELS, locale: "en", counters: []}
+    );
+    assert.deepEqual(rows[0].parts.map((part) => part.label), ["Days"]);
+    assert.equal(rows[0].notes, "");
+});
+
+test("date inputs give the local start of the day, today gives null", () => {
+    const now = new Date(2026, 10, 29, 15, 30);
+    assert.equal(format.dateInputValue(now), "2026-11-29");
+    assert.equal(format.dateInputToTimestamp("2026-11-29", now), null);
+    assert.equal(format.dateInputToTimestamp("", now), null);
+    assert.equal(format.dateInputToTimestamp("29.11.2026", now), null);
+    assert.equal(format.dateInputToTimestamp("2026-06-01", now), new Date(2026, 5, 1).getTime() / 1000);
+});
+
+// ~~ one-time tasks and history
+
+test("completed one-time tasks leave the task rows", () => {
+    const tasks = [
+        {id: 1, name: "Nozzle", recurring: true, completed: null, state: {counter: null, days: null, status: "ok"}},
+        {id: 2, name: "PTFE", recurring: false, completed: 1764000000, state: null},
+        {id: 3, name: "Hotend", recurring: false, completed: 1765000000, state: null},
+        {id: 4, name: "Fan", recurring: false, completed: null, state: {counter: null, days: null, status: "due"}}
+    ];
+    const rows = format.taskRows(tasks, {labels: TASK_LABELS, locale: "en", counters: []});
+    assert.deepEqual(rows.map((row) => [row.name, row.recurring]), [["Nozzle", true], ["Fan", false]]);
+    assert.equal(format.worstStatus(tasks), "due");
+    assert.equal(format.countStatus(tasks, "due"), 1);
+});
+
+test("the history says what was used since the last time", () => {
+    const options = {labels: TASK_LABELS, locale: "en", counters: ["heater:tool0"]};
+    assert.equal(
+        format.usedText({counter: "heater:tool0", counterUsed: 1123200, secondsUsed: 3542400}, options),
+        "312 h Hotend heater · 41 d"
+    );
+    assert.equal(format.usedText({counter: "axisX", counterUsed: 54729, secondsUsed: 216000}, options), "54 m X axis · 2.5 d");
+    assert.equal(format.usedText({counter: null, counterUsed: null, secondsUsed: 2592000}, options), "30 d");
+    assert.equal(format.usedText({counter: "heater:bed", counterUsed: null, secondsUsed: null}, options), "-");
+});
+
+test("the history can be filtered by task, deleted tasks included", () => {
+    const entries = [
+        {taskId: 1, taskName: "Nozzle 0.6", doneAt: 3, note: "", counter: null, secondsUsed: 86400, recurring: true},
+        {taskId: 2, taskName: "Belts", doneAt: 2, note: "tight", counter: null, secondsUsed: 86400, recurring: true},
+        {taskId: 1, taskName: "Nozzle 0.4", doneAt: 1, note: "", counter: null, secondsUsed: 86400, recurring: true},
+        {taskId: 9, taskName: "PTFE", doneAt: 0, note: "", counter: null, secondsUsed: null, recurring: false}
+    ];
+    const options = {labels: TASK_LABELS, locale: "en", counters: []};
+    assert.deepEqual(format.historyFilterOptions(entries), [
+        {value: "id:2", text: "Belts"},
+        {value: "id:1", text: "Nozzle 0.6"},
+        {value: "id:9", text: "PTFE"}
+    ]);
+    assert.equal(format.historyRows(entries, options).length, 4);
+    assert.deepEqual(format.historyRows(entries, options, "id:1").map((row) => row.taskName), ["Nozzle 0.6", "Nozzle 0.4"]);
+    const ptfe = format.historyRows(entries, options, "id:9")[0];
+    assert.equal(ptfe.recurring, false);
+    assert.equal(ptfe.used, "-");
+    assert.equal(format.historyKey({taskId: null, taskName: "Old"}), "name:Old");
+});
+
+test("only the newest entry of a completed one-time task offers Repeat", () => {
+    const entries = [
+        {taskId: 5, taskName: "PTFE", doneAt: 4, recurring: false},
+        {taskId: 1, taskName: "Belts", doneAt: 3, recurring: true},
+        {taskId: 5, taskName: "PTFE", doneAt: 2, recurring: false},
+        {taskId: 6, taskName: "Fan", doneAt: 1, recurring: false},
+        {taskId: 7, taskName: "Gone", doneAt: 0, recurring: false}
+    ];
+    const tasks = [
+        {id: 1, recurring: true, completed: null},
+        {id: 5, recurring: false, completed: 4},
+        // Repeated since, so open again.
+        {id: 6, recurring: false, completed: null}
+    ];
+    const options = {labels: TASK_LABELS, locale: "en", counters: [], tasks: tasks};
+    assert.deepEqual(
+        format.historyRows(entries, options).map((row) => [row.taskName, row.doneAt, row.canRepeat]),
+        [["PTFE", 4, true], ["Belts", 3, false], ["PTFE", 2, false], ["Fan", 1, false], ["Gone", 0, false]]
+    );
+    assert.deepEqual(format.historyRows(entries, options, "id:5").map((row) => row.canRepeat), [true, false]);
+    assert.equal(format.historyRows(entries, {labels: TASK_LABELS, locale: "en", counters: []})[0].canRepeat, false);
+});

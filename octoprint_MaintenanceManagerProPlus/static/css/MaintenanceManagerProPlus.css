@@ -40,3 +40,102 @@
     font-size: 90%;
     opacity: 0.8;
 }
+
+/* OctoPrint gives .table a fixed layout that clips cells; ours size their columns by content. */
+.mmpp-tab .table {
+    table-layout: auto;
+}
+
+/* Maintenance tasks: due state in the navbar and the task table. */
+.mmpp-status-soon {
+    color: #f89406;
+}
+
+.mmpp-status-due {
+    color: #da4f49;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-tasks a > span {
+    display: block;
+}
+
+.mmpp-tasks-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+#mmpp_tabs .badge {
+    margin-left: 4px;
+}
+
+.mmpp-task-table td {
+    vertical-align: middle;
+}
+
+.mmpp-task-table .mmpp-task-name > span:first-child {
+    font-weight: bold;
+}
+
+.mmpp-task-since {
+    display: block;
+    font-size: 90%;
+}
+
+/* One part per trigger: label and amount above a full-width bar. */
+/* Name and date | progress bars, taking the rest | buttons. */
+.mmpp-task-table .mmpp-task-name {
+    width: 35%;
+}
+
+.mmpp-task-table .mmpp-task-actions {
+    width: 1%;
+}
+
+.mmpp-task-part + .mmpp-task-part {
+    margin-top: 6px;
+}
+
+.mmpp-task-part-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    white-space: nowrap;
+}
+
+.mmpp-task-part .progress {
+    height: 8px;
+    margin: 2px 0 0;
+}
+
+.mmpp-task-part-text,
+.mmpp-history-date,
+.mmpp-history-used {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.mmpp-task-actions {
+    white-space: nowrap;
+    text-align: right;
+}
+
+.mmpp-task-name .label {
+    margin-left: 4px;
+    font-weight: normal;
+}
+
+.mmpp-history-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.mmpp-history-toolbar label {
+    margin: 0;
+}
+
+.mmpp-history-toolbar select {
+    margin: 0;
+}

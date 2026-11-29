@@ -208,12 +208,12 @@ def test_a_scheme_1_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 2" in caplog.text
+    assert "Upgraded the counter database to scheme version 3" in caplog.text
     assert manager.loadCounters() == {**VALUES, "heaterTime": {}}
     assert query(
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
-    ) == [("2",)]
+    ) == [("3",)]
     manager.saveCounters(VALUES)
     assert manager.loadCounters() == VALUES
 
@@ -233,3 +233,222 @@ def test_a_failed_upgrade_keeps_the_old_version(tmp_path, monkeypatch, caplog):
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
     ) == [("1",)]
+
+
+# ~~ maintenance tasks and scheme 3
+
+TASK = {
+    "name": "Nozzle",
+    "counter": "heater:tool0",
+    "interval": 1800000.0,
+    "reference": 4000.0,
+    "intervalDays": 180,
+    "since": datetime(2026, 11, 29, 10, 0, 0),
+    "durationMinutes": 15,
+    "notes": "0.4 mm brass",
+    "recurring": True,
+    "completed": None,
+}
+
+
+def entry(note="", doneAt=None, **used):
+    return {"note": note, "doneAt": doneAt or datetime.now(), **used}
+
+
+def make_scheme_2_database(folder):
+    """A database as scheme version 2 left it: counters and heaters, no task tables."""
+    open_manager(folder).saveCounters(VALUES)
+    connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_maintenancetaskmodel")
+        connection.execute("DROP TABLE mmpp_maintenancelogmodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='2' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+
+def test_a_scheme_2_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog):
+    make_scheme_2_database(tmp_path)
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 3" in caplog.text
+    assert manager.loadCounters() == VALUES
+    assert manager.loadTasks() == []
+    assert manager.createTask(TASK)["id"] == 1
+
+
+def test_a_task_round_trips(tmp_path):
+    manager = open_manager(tmp_path)
+    created = manager.createTask(TASK)
+
+    assert created == {**TASK, "id": created["id"]}
+    assert open_manager(tmp_path).loadTasks() == [created]
+
+
+def test_a_task_on_days_only_has_no_counter(tmp_path):
+    manager = open_manager(tmp_path)
+    task = manager.createTask({"name": "Belts", "intervalDays": 30, "since": TASK["since"]})
+
+    assert task["counter"] is None
+    assert task["interval"] is None
+    assert task["reference"] == 0.0
+    assert task["notes"] == ""
+
+
+def test_updating_a_task_keeps_the_other_fields(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+
+    updated = manager.updateTask(taskId, {"name": "Nozzle 0.6", "interval": 900000.0})
+
+    assert updated == {**TASK, "id": taskId, "name": "Nozzle 0.6", "interval": 900000.0}
+    assert manager.loadTasks() == [updated]
+
+
+def test_unknown_task_fields_are_refused(tmp_path):
+    manager = open_manager(tmp_path)
+
+    try:
+        manager.createTask({**TASK, "instanceName": "U1"})
+    except ValueError as error:
+        assert "instanceName" in str(error)
+    else:
+        raise AssertionError("instanceName must not be settable")
+
+
+def test_tasks_of_each_instance_are_kept_apart(tmp_path):
+    k9 = open_manager(tmp_path, "K9")
+    u1 = open_manager(tmp_path, "U1")
+    taskId = k9.createTask(TASK)["id"]
+
+    assert u1.loadTasks() == []
+    assert u1.updateTask(taskId, {"name": "stolen"}) is None
+    assert u1.deleteTask(taskId) is False
+    assert u1.markTaskDone(taskId, {}, entry(), {}) is None
+    assert k9.loadTasks()[0]["name"] == "Nozzle"
+
+
+def test_deleting_a_task_keeps_its_log(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("swapped", datetime(2026, 11, 29, 12, 0)), {})
+
+    assert manager.deleteTask(taskId) is True
+    assert manager.deleteTask(taskId) is False
+    assert manager.loadTasks() == []
+    assert [entry["taskName"] for entry in manager.loadLog()] == ["Nozzle"]
+
+
+def test_done_sets_the_reference_and_logs_in_one_go(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    doneAt = datetime(2026, 11, 29, 12, 0)
+
+    task = manager.markTaskDone(
+        taskId,
+        {"reference": 5000.0, "since": doneAt},
+        entry(
+            "swapped",
+            doneAt,
+            counter="heater:tool0",
+            counterUsed=1000.0,
+            secondsUsed=7200.0,
+        ),
+        {"heaterTime": {"tool0": 5000}},
+    )
+
+    assert task == {**TASK, "id": taskId, "reference": 5000.0, "since": doneAt}
+    assert manager.loadLog() == [
+        {
+            "id": 1,
+            "taskId": taskId,
+            "taskName": "Nozzle",
+            "doneAt": doneAt,
+            "note": "swapped",
+            "counter": "heater:tool0",
+            "counterUsed": 1000.0,
+            "secondsUsed": 7200.0,
+            "recurring": True,
+            "counters": {"heaterTime": {"tool0": 5000}},
+        }
+    ]
+
+
+def test_a_one_time_task_is_logged_as_such(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask({**TASK, "recurring": False})["id"]
+    doneAt = datetime(2026, 11, 29, 12, 0)
+
+    task = manager.markTaskDone(taskId, {"completed": doneAt}, entry(doneAt=doneAt), {})
+
+    assert task["completed"] == doneAt
+    assert manager.loadTasks()[0]["completed"] == doneAt
+    assert manager.loadLog()[0]["recurring"] is False
+
+
+def test_unknown_log_fields_are_refused(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+
+    try:
+        manager.markTaskDone(taskId, {}, {**entry(), "taskName": "other"}, {})
+    except ValueError as error:
+        assert "taskName" in str(error)
+    else:
+        raise AssertionError("taskName must not be settable")
+
+
+def test_a_failing_log_entry_keeps_the_old_reference(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    from octoprint_MaintenanceManagerProPlus.models import MaintenanceLogModel
+
+    monkeypatch.setattr(MaintenanceLogModel.MaintenanceLogModel, "create", broken)
+    try:
+        manager.markTaskDone(taskId, {"reference": 9.0}, entry(), {})
+    except RuntimeError:
+        pass
+
+    assert manager.loadTasks()[0]["reference"] == TASK["reference"]
+
+
+def test_the_log_is_newest_first_and_limited(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    for day in (27, 29, 28):
+        manager.markTaskDone(taskId, {}, entry(str(day), datetime(2026, 11, day)), {})
+
+    assert [entry["note"] for entry in manager.loadLog()] == ["29", "28", "27"]
+    assert [entry["note"] for entry in manager.loadLog(limit=2)] == ["29", "28"]
+
+
+def test_sql_in_text_fields_is_stored_as_text(tmp_path):
+    # Queries are built by peewee with bound parameters, never from strings.
+    payload = "x'); DROP TABLE mmpp_maintenancetaskmodel; DELETE FROM mmpp_countersmodel; --"
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    taskId = manager.createTask({**TASK, "name": payload, "notes": payload})["id"]
+    manager.updateTask(taskId, {"name": payload + "2"})
+    manager.markTaskDone(taskId, {}, entry(payload), {"note": payload})
+
+    task = manager.loadTasks()[0]
+    assert (task["name"], task["notes"]) == (payload + "2", payload)
+    assert manager.loadLog()[0]["note"] == payload
+    assert manager.loadCounters() == VALUES
+    assert query(tmp_path, "PRAGMA integrity_check") == [("ok",)]
+
+
+def test_another_instance_name_cannot_reach_other_rows(tmp_path):
+    open_manager(tmp_path, "K9").createTask(TASK)
+    sneaky = open_manager(tmp_path, "' OR '1'='1")
+
+    assert sneaky.loadTasks() == []
+    assert sneaky.deleteTask(1) is False
+    assert len(open_manager(tmp_path, "K9").loadTasks()) == 1

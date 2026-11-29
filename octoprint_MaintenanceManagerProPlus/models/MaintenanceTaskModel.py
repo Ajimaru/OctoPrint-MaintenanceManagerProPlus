@@ -1,0 +1,33 @@
+import datetime
+
+from peewee import (
+    BooleanField,
+    CharField,
+    DateTimeField,
+    FloatField,
+    IntegerField,
+    TextField,
+)
+
+from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
+
+
+class MaintenanceTaskModel(BaseModel):
+    """A maintenance task of one instance, due on a counter interval, a day interval or both."""
+
+    instanceName = CharField(index=True)
+    name = CharField()
+    # Trigger counter (utils/tasks.py), None for a task on days only.
+    counter = CharField(null=True)
+    interval = FloatField(null=True)  # seconds or mm, like the counter
+    # Counter value when the task was created or last done.
+    reference = FloatField(default=0.0)
+    intervalDays = IntegerField(null=True)
+    # When the task was created or last done; the day interval counts from here.
+    since = DateTimeField(default=datetime.datetime.now)
+    durationMinutes = IntegerField(null=True)
+    notes = TextField(default="")
+    # A one-time task (recurring False) is completed when done and leaves the task list.
+    recurring = BooleanField(default=True)
+    completed = DateTimeField(null=True)
+    updated = DateTimeField(default=datetime.datetime.now)

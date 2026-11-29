@@ -1,0 +1,211 @@
+"""Maintenance tasks: storage, references and due state."""
+
+import logging
+import threading
+import time
+from datetime import datetime
+
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    TaskValidationError,
+    availableCounters,
+    counterValue,
+    taskState,
+    validateDone,
+    validateTask,
+)
+
+
+class TaskNotFound(KeyError):
+    """This instance has no task with that id."""
+
+
+class TaskCompleted(ValueError):
+    """The one-time task is already completed."""
+
+
+class TaskService:
+    def __init__(self, database, trackingService, logger=None, clock=time.time):
+        self.database = database
+        self.trackingService = trackingService
+        self._logger = logger or logging.getLogger(__name__)
+        self._clock = clock
+        # Guards the task list and the last pushed states.
+        self._lock = threading.RLock()
+        # Kept in memory, so the state needs no database read per tick.
+        self._tasks = {}
+        self._lastStates = None
+
+    def initialize(self):
+        with self._lock:
+            self._tasks = {task["id"]: task for task in self.database.loadTasks()}
+
+    # ~~ reading
+
+    def availableCounters(self):
+        return availableCounters(self.trackingService.getCounters())
+
+    def states(self, counters=None):
+        """Every task with its due state, oldest first; completed tasks have none."""
+        if counters is None:
+            counters = self.trackingService.getCounters()
+        now = self._clock()
+        with self._lock:
+            tasks = [self._tasks[taskId] for taskId in sorted(self._tasks)]
+        return [
+            {
+                **task,
+                "state": None
+                if task["completed"]
+                else taskState(self._stateInput(task), counters, now),
+            }
+            for task in tasks
+        ]
+
+    def changedStates(self, counters=None, force=False):
+        """The states if they differ from the last call (or force is set), else None."""
+        states = self.states(counters)
+        with self._lock:
+            if states == self._lastStates and not force:
+                return None
+            self._lastStates = states
+        return states
+
+    def log(self, limit=100):
+        return self.database.loadLog(limit)
+
+    # ~~ changes
+
+    def create(self, data):
+        """Adds a task; it counts from now, a given lastDone moves the day interval back."""
+        counters = self.trackingService.getCounters()
+        now = self._clock()
+        fields = validateTask(data, availableCounters(counters), now=now)
+        lastDone = fields.pop("lastDone")
+        fields["reference"] = self._reference(fields["counter"], counters)
+        fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
+        with self._lock:
+            task = self.database.createTask(fields)
+            self._tasks[task["id"]] = task
+        self._logger.info("Maintenance task %r added", task["name"])
+        return task
+
+    def update(self, taskId, data):
+        """Changes a task; a new counter starts counting from now, the rest keeps its reference."""
+        counters = self.trackingService.getCounters()
+        with self._lock:
+            current = self._get(taskId)
+            fields = validateTask(
+                data, availableCounters(counters), now=self._clock(), current=current
+            )
+            # Only new tasks take a last done date; a done task has its own.
+            fields.pop("lastDone")
+            if fields["counter"] != current["counter"]:
+                fields["reference"] = self._reference(fields["counter"], counters)
+            task = self.database.updateTask(taskId, fields)
+            if task is None:
+                self._tasks.pop(taskId, None)
+                raise TaskNotFound(taskId)
+            self._tasks[taskId] = task
+        return task
+
+    def delete(self, taskId):
+        with self._lock:
+            name = self._get(taskId)["name"]
+            if not self.database.deleteTask(taskId):
+                self._tasks.pop(taskId, None)
+                raise TaskNotFound(taskId)
+            del self._tasks[taskId]
+        self._logger.info("Maintenance task %r deleted", name)
+
+    def markDone(self, taskId, data, countersPayload):
+        """Logs the task as done with what it used since it was last done.
+
+        A recurring task starts again: its counter from the current value, its
+        days from the done date. A one-time task is completed instead.
+        countersPayload is the JSON form of the counters kept in the log entry.
+        """
+        counters = self.trackingService.getCounters()
+        now = self._clock()
+        note, doneAt = validateDone(data, now=now)
+        doneAt = datetime.fromtimestamp(doneAt if doneAt else now)
+        with self._lock:
+            current = self._get(taskId)
+            if current["completed"]:
+                raise TaskCompleted(taskId)
+            entry = {
+                "doneAt": doneAt,
+                "note": note,
+                "counter": current["counter"],
+                "counterUsed": self._counterUsed(current, counters),
+                "secondsUsed": max(0.0, (doneAt - current["since"]).total_seconds()),
+            }
+            if current["recurring"]:
+                fields = {
+                    "reference": self._reference(current["counter"], counters),
+                    "since": doneAt,
+                }
+            else:
+                fields = {"completed": doneAt}
+            task = self.database.markTaskDone(
+                taskId, fields, entry, countersPayload(counters)
+            )
+            if task is None:
+                self._tasks.pop(taskId, None)
+                raise TaskNotFound(taskId)
+            self._tasks[taskId] = task
+        self._logger.info(
+            "Maintenance task %r %s",
+            task["name"],
+            "done" if task["recurring"] else "completed",
+        )
+        return task
+
+    def repeat(self, taskId):
+        """Brings a completed one-time task back; it counts from now."""
+        counters = self.trackingService.getCounters()
+        with self._lock:
+            current = self._get(taskId)
+            fields = {
+                "completed": None,
+                "reference": self._reference(current["counter"], counters),
+                "since": datetime.fromtimestamp(self._clock()),
+            }
+            task = self.database.updateTask(taskId, fields)
+            if task is None:
+                self._tasks.pop(taskId, None)
+                raise TaskNotFound(taskId)
+            self._tasks[taskId] = task
+        self._logger.info("Maintenance task %r repeated", task["name"])
+        return task
+
+    # ~~ helpers
+
+    def _get(self, taskId):
+        task = self._tasks.get(taskId)
+        if task is None:
+            raise TaskNotFound(taskId)
+        return task
+
+    @staticmethod
+    def _reference(counter, counters):
+        # Counting starts at the current value; a counter not reported yet starts at 0.
+        if counter is None:
+            return 0.0
+        value = counterValue(counters, counter)
+        return value if value is not None else 0.0
+
+    @staticmethod
+    def _counterUsed(task, counters):
+        if not task["counter"]:
+            return None
+        value = counterValue(counters, task["counter"])
+        if value is None:
+            return None
+        return max(0.0, value - (task["reference"] or 0.0))
+
+    @staticmethod
+    def _stateInput(task):
+        return {**task, "since": task["since"].timestamp()}
+
+
+__all__ = ["TaskCompleted", "TaskNotFound", "TaskService", "TaskValidationError"]

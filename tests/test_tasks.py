@@ -1,0 +1,269 @@
+"""Tests for the maintenance task logic: trigger counters, input checks, due state."""
+
+import pytest
+
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    STATUS_DUE,
+    STATUS_OK,
+    STATUS_SOON,
+    TaskValidationError,
+    availableCounters,
+    counterValue,
+    taskState,
+    validateDone,
+    validateTask,
+)
+
+DAY = 86400.0
+NOW = 1_800_000_000.0
+
+COUNTERS = {
+    "printTime": 3600,
+    "axisX": 1110.5,
+    "axisY": 670.0,
+    "axisZ": 12.4,
+    "extrusion": [152.3],
+    "heaterTime": {"tool0": 4000, "bed": 5400},
+}
+
+AVAILABLE = availableCounters(COUNTERS)
+
+
+# ~~ counters
+
+
+def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
+    assert AVAILABLE == [
+        "printTime",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "extrusion",
+        "heater:bed",
+        "heater:tool0",
+    ]
+    assert availableCounters({}) == ["printTime", "axisX", "axisY", "axisZ", "extrusion"]
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("printTime", 3600.0),
+        ("axisX", 1110.5),
+        ("extrusion", 152.3),
+        ("heater:tool0", 4000.0),
+        ("heater:chamber", None),
+        ("unknown", None),
+        (None, None),
+    ],
+)
+def test_counter_values(key, value):
+    assert counterValue(COUNTERS, key) == value
+
+
+def test_no_extrusion_value_without_an_extruder():
+    assert counterValue({**COUNTERS, "extrusion": []}, "extrusion") is None
+
+
+# ~~ validation
+
+
+def valid(**changes):
+    return {"name": "Nozzle", "counter": "heater:tool0", "interval": 1800000, **changes}
+
+
+def errors(data, **kwargs):
+    with pytest.raises(TaskValidationError) as raised:
+        validateTask(data, AVAILABLE, **kwargs)
+    return raised.value.messages
+
+
+def test_a_valid_task_is_cleaned_up():
+    assert validateTask(valid(name="  Nozzle  ", intervalDays=180), AVAILABLE) == {
+        "name": "Nozzle",
+        "counter": "heater:tool0",
+        "interval": 1800000.0,
+        "intervalDays": 180,
+        "durationMinutes": None,
+        "notes": "",
+        "recurring": True,
+        "lastDone": None,
+    }
+
+
+def test_a_task_is_recurring_unless_told_otherwise():
+    assert validateTask(valid(), AVAILABLE)["recurring"] is True
+    assert validateTask(valid(recurring=None), AVAILABLE)["recurring"] is True
+    assert validateTask(valid(recurring=False), AVAILABLE)["recurring"] is False
+
+
+def test_a_task_on_days_only_is_valid():
+    fields = validateTask({"name": "Belts", "intervalDays": 30}, AVAILABLE)
+    assert fields["counter"] is None
+    assert fields["interval"] is None
+
+
+def test_an_empty_counter_means_none():
+    fields = validateTask(valid(counter="", intervalDays=30), AVAILABLE)
+    assert fields["counter"] is None
+
+
+def test_a_task_needs_a_trigger():
+    assert errors({"name": "Nothing"}) == [
+        "A task needs a counter interval, an interval in days or both"
+    ]
+
+
+@pytest.mark.parametrize(
+    "data, message",
+    [
+        (valid(name=""), "A name is required"),
+        (valid(name=" "), "A name is required"),
+        (valid(name=42), "A name is required"),
+        (valid(name="x" * 101), "The name is longer than 100 characters"),
+        (valid(counter="heater:chamber"), "Unknown counter: heater:chamber"),
+        (valid(counter=["printTime"]), "Unknown counter: ['printTime']"),
+        (valid(interval=0), "The counter interval must be a number above zero"),
+        (valid(interval="10"), "The counter interval must be a number above zero"),
+        (valid(interval=True), "The counter interval must be a number above zero"),
+        (valid(interval=float("inf")), "The counter interval must be a number above zero"),
+        (valid(intervalDays=0), "The interval in days must be a whole number of at least 1"),
+        (valid(intervalDays=1.5), "The interval in days must be a whole number of at least 1"),
+        (valid(durationMinutes=0), "The duration must be a whole number of minutes, at least 1"),
+        (valid(notes=3), "The notes must be text"),
+        (valid(notes="x" * 2001), "The notes are longer than 2000 characters"),
+        (valid(lastDone="yesterday"), "The last done date must be a Unix timestamp"),
+        (valid(recurring="no"), "Recurring must be true or false"),
+        (valid(recurring=0), "Recurring must be true or false"),
+    ],
+)
+def test_invalid_fields_are_reported(data, message):
+    assert message in errors(data)
+
+
+def test_every_problem_is_reported_at_once():
+    assert len(errors({"name": "", "counter": "nope", "interval": -1})) == 3
+
+
+def test_a_task_must_be_an_object():
+    assert errors(["Nozzle"]) == ["The task must be a JSON object"]
+    assert errors(None) == ["The task must be a JSON object"]
+
+
+def test_last_done_must_not_lie_in_the_future():
+    assert validateTask(valid(lastDone=NOW - DAY), AVAILABLE, now=NOW)["lastDone"] == NOW - DAY
+    # Clocks of browser and server may differ by a few seconds.
+    assert validateTask(valid(lastDone=NOW + 30), AVAILABLE, now=NOW)["lastDone"] == NOW + 30
+    assert errors(valid(lastDone=NOW + DAY), now=NOW) == ["The last done date lies in the future"]
+
+
+def test_the_counter_of_an_edited_task_stays_allowed():
+    current = {"counter": "heater:chamber"}
+    fields = validateTask(valid(counter="heater:chamber"), AVAILABLE, current=current)
+    assert fields["counter"] == "heater:chamber"
+
+
+def test_done_takes_an_optional_note_and_date():
+    assert validateDone(None) == ("", None)
+    assert validateDone({"note": " swapped ", "doneAt": NOW - DAY}, now=NOW) == (
+        "swapped",
+        NOW - DAY,
+    )
+    with pytest.raises(TaskValidationError):
+        validateDone({"doneAt": NOW + DAY}, now=NOW)
+    with pytest.raises(TaskValidationError):
+        validateDone({"note": 5})
+    with pytest.raises(TaskValidationError):
+        validateDone("done")
+
+
+# ~~ due state
+
+
+def task(**fields):
+    return {
+        "counter": None,
+        "interval": None,
+        "reference": 0.0,
+        "intervalDays": None,
+        "since": NOW,
+        **fields,
+    }
+
+
+def test_a_counter_task_measures_from_its_reference():
+    state = taskState(task(counter="printTime", interval=7200, reference=1800), COUNTERS, NOW)
+
+    assert state == {
+        "counter": {"used": 1800.0, "interval": 7200, "progress": 0.25, "status": STATUS_OK},
+        "days": None,
+        "progress": 0.25,
+        "status": STATUS_OK,
+    }
+
+
+def test_a_day_task_measures_from_since_in_whole_minutes():
+    state = taskState(task(intervalDays=10, since=NOW - 2.5 * DAY - 59), COUNTERS, NOW)
+
+    assert state["days"] == {
+        "used": 2.5 * DAY,
+        "interval": 10,
+        "progress": 0.25,
+        "status": STATUS_OK,
+    }
+    assert state["counter"] is None
+
+
+@pytest.mark.parametrize(
+    "used, status",
+    [(0, STATUS_OK), (899, STATUS_OK), (900, STATUS_SOON), (999, STATUS_SOON), (1000, STATUS_DUE)],
+)
+def test_soon_from_90_percent_and_due_from_100(used, status):
+    counters = {**COUNTERS, "printTime": used}
+    assert taskState(task(counter="printTime", interval=1000), counters, NOW)["status"] == status
+
+
+def test_the_further_trigger_decides():
+    state = taskState(
+        task(counter="printTime", interval=36000, intervalDays=10, since=NOW - 9.5 * DAY),
+        COUNTERS,
+        NOW,
+    )
+
+    assert state["counter"]["progress"] == 0.1
+    assert state["counter"]["status"] == STATUS_OK
+    assert state["days"]["progress"] == 0.95
+    assert state["days"]["status"] == STATUS_SOON
+    assert state["progress"] == 0.95
+    assert state["status"] == STATUS_SOON
+
+
+def test_an_overdue_task_goes_past_one():
+    state = taskState(task(counter="axisX", interval=500), COUNTERS, NOW)
+    assert state["counter"]["used"] == 1110.0
+    assert state["progress"] == 2.22
+    assert state["status"] == STATUS_DUE
+
+
+def test_a_missing_counter_never_makes_a_task_due():
+    state = taskState(task(counter="heater:chamber", interval=10), COUNTERS, NOW)
+
+    assert state["counter"] == {
+        "used": None,
+        "interval": 10,
+        "progress": None,
+        "status": STATUS_OK,
+    }
+    assert state["progress"] is None
+    assert state["status"] == STATUS_OK
+
+
+def test_a_counter_below_its_reference_counts_as_unused():
+    state = taskState(task(counter="printTime", interval=100, reference=5000), COUNTERS, NOW)
+    assert state["counter"]["used"] == 0.0
+    assert state["status"] == STATUS_OK
+
+
+def test_a_since_in_the_future_counts_as_unused():
+    state = taskState(task(intervalDays=1, since=NOW + DAY), COUNTERS, NOW)
+    assert state["days"]["used"] == 0

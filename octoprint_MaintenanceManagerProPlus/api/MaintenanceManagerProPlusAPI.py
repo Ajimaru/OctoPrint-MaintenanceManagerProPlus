@@ -49,6 +49,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "axisZ": values["axisZ"],
             "extrusion": list(values["extrusion"]),
             "heaterTime": dict(values["heaterTime"]),
+            "fanTime": dict(values.get("fanTime") or {}),
         }
 
     @classmethod
@@ -176,7 +177,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             counters = self.countersPayload(values)
             trips = self.tripsPayload(states)
         return flask.jsonify(
-            {"counters": counters, "trips": trips, "active": self.activeCounters()}
+            {
+                "counters": counters,
+                "trips": trips,
+                "active": self.activeCounters(),
+                "fans": self.fanInfo(),
+            }
         )
 
     # ~~ printer setup

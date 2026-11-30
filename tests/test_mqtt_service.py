@@ -463,3 +463,27 @@ def test_a_switched_off_counter_loses_its_entity(mqtt, clock):
     service.tick()
 
     assert CONFIG + "axis_z/config" not in mqtt.retained
+
+
+def test_counted_fans_get_an_entity_named_like_the_tab(mqtt, clock):
+    from types import SimpleNamespace
+
+    from octoprint_MaintenanceManagerProPlus.utils import fantime
+
+    plugin, service = make(mqtt, clock)
+    fans = fantime.serialFans(2, [1])
+    counted = [fan for fan in fans if fan["defaultOn"]]
+    plugin.activeCounters = lambda: ["printTime"] + ["fan:" + fan["id"] for fan in counted]
+    plugin.setupService = SimpleNamespace(fans=lambda: fans, countedFans=lambda: counted)
+    settle(service, clock)
+
+    names = {
+        objectId: json.loads(mqtt.retained[CONFIG + objectId + "/config"])["name"]
+        for objectId in ("fan_fan0", "fan_hotend0", "fan_hotend1")
+    }
+    assert names == {
+        "fan_fan0": "Part cooling fan 1",
+        "fan_hotend0": "Hotend fan 1",
+        "fan_hotend1": "Hotend fan 2",
+    }
+    assert CONFIG + "fan_fan1/config" not in mqtt.retained

@@ -28,6 +28,7 @@ COUNTERS = {
 }
 
 AVAILABLE = availableCounters(COUNTERS)
+FAN_COUNTERS = {**COUNTERS, "fanTime": {"fan": 3000, "e1_fan": 20}}
 
 
 # ~~ counters
@@ -54,12 +55,19 @@ def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
         ("extrusion", 152.3),
         ("heater:tool0", 4000.0),
         ("heater:chamber", None),
+        ("fan:fan", None),
         ("unknown", None),
         (None, None),
     ],
 )
 def test_counter_values(key, value):
     assert counterValue(COUNTERS, key) == value
+
+
+def test_fans_are_trigger_counters():
+    assert counterValue(FAN_COUNTERS, "fan:fan") == 3000.0
+    assert counterValue(FAN_COUNTERS, "fan:e2_fan") is None
+    assert availableCounters(FAN_COUNTERS)[-2:] == ["fan:e1_fan", "fan:fan"]
 
 
 def test_no_extrusion_value_without_an_extruder():

@@ -6,14 +6,12 @@ import threading
 import time
 from datetime import datetime
 
-import requests
-
+from octoprint_MaintenanceManagerProPlus.utils import moonraker
 from octoprint_MaintenanceManagerProPlus.utils import printersetup as setup
-from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
 
 # Seconds between the reads after a connect; connectors fill in their data later.
 DETECT_DELAYS = (2, 3, 5, 10, 10)
-MOONRAKER_TIMEOUT = 5
 
 
 class PrinterSetupService:
@@ -31,6 +29,8 @@ class PrinterSetupService:
         self._capabilities = None
         # A newer connect stops the reads of an older one.
         self._generation = 0
+        # M106 fan indices above 0 seen on a serial printer; kept with the facts.
+        self._serialFanIndices = set()
 
     def initialize(self):
         try:
@@ -42,6 +42,11 @@ class PrinterSetupService:
             with self._lock:
                 self._facts = stored["facts"]
                 self._detectedAt = stored["detectedAt"]
+                self._serialFanIndices = {
+                    index
+                    for index in self._facts.get("fanIndices") or []
+                    if isinstance(index, int) and index > 0
+                }
         self.apply()
 
     # ~~ settings
@@ -55,6 +60,9 @@ class PrinterSetupService:
 
     def disabled(self):
         return setup.cleanDisabled(self._plugin._settings.get(["disabledCounters"]))
+
+    def enabled(self):
+        return setup.cleanEnabled(self._plugin._settings.get(["enabledCounters"]))
 
     def overrides(self):
         return setup.cleanOverrides(self._plugin._settings.get(["setupOverrides"]))
@@ -77,9 +85,20 @@ class PrinterSetupService:
             key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
         }
 
+    def fans(self):
+        """Every fan of the printer, in display order."""
+        return setup.fanList(self.facts(), self.profile())
+
+    def countedFans(self):
+        """The fans whose run time is counted."""
+        active = set(self.activeCounters() or [])
+        return [fan for fan in self.fans() if FAN_PREFIX + fan["id"] in active]
+
     def apply(self):
         """Works the counted counters out anew; hands them on when they changed."""
-        active = setup.activeCounters(self.profile(), self.facts(), self.disabled())
+        active = setup.activeCounters(
+            self.profile(), self.facts(), self.disabled(), self.enabled()
+        )
         with self._lock:
             changed = active != self._active
             self._active = active
@@ -97,6 +116,26 @@ class PrinterSetupService:
                 str(name): bool(enabled) for name, enabled in (capabilities or {}).items()
             }
         self.detectSoon()
+
+    def noteSerialFan(self, index):
+        """A serial printer used a further M106 fan; it is listed from now on."""
+        with self._lock:
+            if index in self._serialFanIndices or not isinstance(index, int) or index < 1:
+                return False
+            self._serialFanIndices.add(index)
+        thread = threading.Thread(
+            target=self._detectQuietly,
+            name="MaintenanceManagerProPlus printer setup",
+            daemon=True,
+        )
+        thread.start()
+        return True
+
+    def _detectQuietly(self):
+        try:
+            self.detect()
+        except Exception:
+            self._logger.exception("Detecting the printer setup failed")
 
     def detectSoon(self):
         """Reads the connector's data a few times after a connect, until complete."""
@@ -144,10 +183,20 @@ class PrinterSetupService:
             self._logger.info(
                 "Printer setup: %s, %s",
                 facts.get("connectorName") or facts.get("connector"),
-                {key: value for key, value in facts.items() if key not in ("connector", "connectorName")},
+                self._logFacts(facts),
             )
         self.apply()
         return facts
+
+    @staticmethod
+    def _logFacts(facts):
+        # Fans by id only; a Klipper printer can have a dozen.
+        shown = {
+            key: value for key, value in facts.items() if key not in ("connector", "connectorName")
+        }
+        if setup.fantime.isFanList(shown.get("fans")):
+            shown["fans"] = [fan["id"] for fan in shown["fans"]]
+        return shown
 
     def _gather(self):
         printer = self._plugin._printer
@@ -175,9 +224,12 @@ class PrinterSetupService:
             with self._lock:
                 capabilities = self._capabilities
             data = firmware.get("data") if isinstance(firmware, dict) else None
+            with self._lock:
+                fanIndices = set(self._serialFanIndices)
             parts.append(
                 {
                     **setup.fromSerial(data, capabilities),
+                    **setup.serialFanFacts(self.profile(), fanIndices),
                     "complete": bool(info.get("firmware")) and capabilities is not None,
                 }
             )
@@ -194,27 +246,14 @@ class PrinterSetupService:
         return self._queryMoonraker(connection)
 
     def _queryMoonraker(self, connection):
-        try:
-            parameters = connection.connection_parameters or {}
-        except Exception:
+        status = moonraker.queryObjects(
+            connection, {"configfile": ["settings"]}, logger=self._logger
+        )
+        settings = ((status or {}).get("configfile") or {}).get("settings")
+        if not isinstance(settings, dict):
+            self._logger.debug("Could not read Klipper's configuration")
             return None
-        host = parameters.get("host")
-        if not host:
-            return None
-        apikey = parameters.get("apikey")
-        url = "http://{}:{}/printer/objects/query".format(host, parameters.get("port") or 7125)
-        try:
-            response = requests.get(
-                url,
-                params={"configfile": "settings"},
-                headers={"X-Api-Key": apikey} if apikey else {},
-                timeout=MOONRAKER_TIMEOUT,
-            )
-            response.raise_for_status()
-            return response.json()["result"]["status"]["configfile"]["settings"]
-        except Exception as error:
-            self._logger.debug("Could not read Klipper's configuration: %s", error)
-            return None
+        return settings
 
     @staticmethod
     def _bambuFacts(connection, firmware):
@@ -279,7 +318,9 @@ class PrinterSetupService:
                 "heatedChamber": bool(profile.get("heatedChamber")),
             },
             "properties": setup.propertiesPayload(facts),
-            "fans": facts.get("fans"),
-            "parts": setup.buildParts(profile, facts, self.disabled(), taskUsage),
+            "fans": setup.fanList(facts, profile),
+            "parts": setup.buildParts(
+                profile, facts, self.disabled(), taskUsage, self.enabled()
+            ),
             "warnings": setup.profileWarnings(profile, facts),
         }

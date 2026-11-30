@@ -27,7 +27,7 @@
 [badge-love]: https://img.shields.io/badge/made_with-%E2%9D%A4%EF%B8%8F-ff69b4?style=flat-square
 
 An OctoPrint plugin that works like an odometer for your printer: it adds up the print time,
-how long the heaters were on and the travel of every axis and the extruder, and tells you
+how long the heaters and fans were on and the travel of every axis and the extruder, and tells you
 when maintenance such as tightening belts, greasing rails or replacing a nozzle is due.
 
 ## Disclaimer
@@ -109,6 +109,18 @@ Counted from the plugin's first start, kept across restarts and never reset auto
   currently passes on no temperatures at all
   ([MoonrakerConnector #2](https://github.com/OctoPrint/OctoPrint-MoonrakerConnector/issues/2)).
   A chamber heater OctoPrint does not know as a heater, such as a Panda Breath, is not counted
+- **Fan run time** — how long each fan ran (any speed above zero), printing or not. The fans
+  come from the connection (see [Printer setup](#printer-setup)):
+  - Klipper (Moonraker): every fan in Klipper's configuration, read every five seconds
+  - Bambu: the part cooling and heatbreak fan, and on enclosed models the auxiliary and
+    chamber fan
+  - serial: fans switched by `M106`/`M107` that OctoPrint sends (`P0` is the part cooling
+    fan). A hotend fan the firmware runs by itself never shows in the G-code; it is assumed
+    to run while its hotend is at 50 °C or more, as Marlin does by default
+
+  Part cooling and hotend fans are counted from the start; every other fan (chamber,
+  exhaust, mainboard, …) only once switched on in the printer setup. Fan times show in the
+  *Counters* sub-tab, MQTT and Home Assistant, not in the navbar menu or the popup
 - **Axis travel** — the distance moved on X, Y and Z, each axis counted on its own
   (a diagonal move adds to both X and Y)
 - **Extruder travel** — the distance the extruder motor moved, retractions included,
@@ -139,7 +151,7 @@ The current values are shown
 <!-- markdownlint-disable MD033 -->
 <p>
   <img src="screenshots/navbar-menu.png" alt="Navbar menu: due tasks and all counters" width="420">
-  <img src="screenshots/counters.png" alt="Counters sub-tab: lifetime, last job, Trip A and Trip B with reset buttons" width="600">
+  <img src="screenshots/counters.png" alt="Counters sub-tab: lifetime, last job, Trip A and Trip B with reset buttons, heater and fan times" width="600">
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -180,18 +192,21 @@ The plugin takes what it knows about the printer from
   - Bambu: the model, and with it the kinematics, the number of nozzles and whether there
     is a chamber heater; the AMS units and an air filter
   - Klipper (Moonraker): kinematics, extruders, heaters, filament changers, air filters and
-    fans from Klipper's configuration
+    fans from Klipper's configuration. `[fan]` is the part cooling fan of the first tool
+    head; a `[heater_fan]` for a single extruder is that tool head's hotend fan, and a
+    `[fan_generic]` on the same tool board its part cooling fan
 - **OctoPrint-PandaBreath**, once it is set up: an external chamber heater
 
 Kinematics, filament changer, external chamber heater and air filter can be set by hand
 where the detection is wrong or the printer cannot tell; *Auto* takes the detected value.
 A part that nothing reports, such as an air filter on a serial printer, counts as not
 present.
-Parts without a counter yet (filament changer, air filter, fans, a Panda Breath OctoPrint
-does not know as a heater) are listed already; their counters will follow.
+Parts without a counter yet (filament changer, air filter, a Panda Breath OctoPrint does
+not know as a heater) are listed already; their counters will follow.
 
-A counter that is switched off is not counted and leaves the navbar, the Maintenance tab,
-MQTT and Home Assistant. Its value is kept and goes on from there when it is switched on
+Fans other than the part cooling and hotend fans start switched off. A counter that is
+switched off is not counted and leaves the navbar, the Maintenance tab, MQTT and Home
+Assistant. Its value is kept and goes on from there when it is switched on
 again. Axis and extruder travel are off on Bambu and Moonraker connections, which pass on
 no G-code. A maintenance task on a switched-off counter shows *Counter off* and waits on
 its days only; the tab tells how many tasks use each counter. Changes apply when the
@@ -199,7 +214,7 @@ settings are saved.
 
 <!-- markdownlint-disable MD033 -->
 <p>
-  <img src="screenshots/settings-printer-setup.png" alt="Printer setup tab of the plugin settings: detected properties, and the parts of a Klipper printer with four tool heads and their counters" width="760">
+  <img src="screenshots/settings-printer-setup.png" alt="Printer setup tab of the plugin settings: detected properties, and the parts of a Klipper printer with four tool heads, its fans and their counters" width="760">
 </p>
 <!-- markdownlint-enable MD033 -->
 
@@ -208,7 +223,7 @@ settings are saved.
 The *Task list* sub-tab lists your maintenance tasks, most urgent first, each with a
 progress bar per trigger:
 
-- **Counter** — print time, one of the heaters, an axis or the extruder, every so many hours
+- **Counter** — print time, one of the heaters or fans, an axis or the extruder, every so many hours
   or metres since the task was last done
 - **Days** — every so many days
 - or **both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
@@ -347,8 +362,10 @@ without the instance name:
 | `<t>/alert` | never | a task became due soon or due (with *Maintenance alerts* on) |
 | `<t>/status` | always | `online` while OctoPrint runs, `offline` after it stopped |
 
-Counters in seconds and millimetres, heater times by OctoPrint's heater name, dates in ISO
-8601 with the local offset:
+Counters in seconds and millimetres, heater times by OctoPrint's heater name, fan times by
+the fan's id in the printer setup (the Klipper name, `part`/`aux`/`chamber`/`heatbreak` on
+Bambu printers, `fan<P>` and `hotend<n>` on serial ones), dates in ISO 8601 with the local
+offset:
 
 ```json
 {
@@ -356,13 +373,15 @@ Counters in seconds and millimetres, heater times by OctoPrint's heater name, da
   "total_print_time": 3600,
   "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
   "heater_on_time": {"bed": 5400, "tool0": 4000},
+  "fan_on_time": {"fan0": 3000, "hotend0": 4100},
   "job": {
     "started": "2026-11-29T14:02:00+01:00",
     "ended": "2026-11-29T14:12:00+01:00",
     "running": false,
     "total_print_time": 600,
     "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
-    "heater_on_time": {"bed": 700, "tool0": 650}
+    "heater_on_time": {"bed": 700, "tool0": 650},
+    "fan_on_time": {"fan0": 500, "hotend0": 640}
   },
   "trip_a": {"since": "2026-11-29T09:00:00+01:00", "total_print_time": 1200, "...": "..."},
   "trip_b": {"since": "2026-11-28T16:21:55+01:00", "total_print_time": 3600, "...": "..."},
@@ -425,9 +444,9 @@ with its own broker it never sees the messages.
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
-- sensors for the print time, the X, Y and Z axis, the extruder and the on-time of every
-  heater (seconds and millimetres; Home Assistant can show them in hours or metres), and
-  the tracking start
+- sensors for the print time, the X, Y and Z axis, the extruder, the on-time of every
+  heater and the run time of every counted fan (seconds and millimetres; Home Assistant can
+  show them in hours or metres), and the tracking start
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date
@@ -455,22 +474,29 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
-    "heaterTime": {"bed": 5400, "tool0": 4000}
+    "heaterTime": {"bed": 5400, "tool0": 4000},
+    "fanTime": {"fan0": 3000, "hotend0": 4100}
   },
   "trips": {
     "job": {"startedAt": 1764421320.0, "endedAt": 1764421920.0, "running": false, "counters": {"printTime": 600, "...": "..."}},
     "a": {"startedAt": 1764403200.0, "counters": {"printTime": 1200, "...": "..."}},
     "b": {"startedAt": 1764347000.0, "counters": {"printTime": 3600, "...": "..."}}
   },
-  "active": ["printTime", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed"]
+  "active": ["printTime", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed", "fan:fan0", "fan:hotend0"],
+  "fans": [
+    {"id": "fan0", "role": "part", "tool": 0, "assumed": false},
+    {"id": "hotend0", "role": "hotend", "tool": 0, "assumed": true}
+  ]
 }
 ```
 
 `trips` holds the job (`null` before the first print) and the trips `a` and `b`, each with
 the counters as above but without `trackingStarted`. `active` lists the counted keys of the
 [printer setup](#printer-setup) (`printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
-`heater:<name>`); the UI leaves the others out. Changes reach the browser as plugin
-messages with the same `counters`, `trips` and `active`, at most once a second. With the
+`heater:<name>`, `fan:<id>`); the UI leaves the others out. `fans` lists every fan of the
+printer setup with its role (`part`, `hotend`, `aux`, `chamber` or `other`) and tool head,
+which name the fans in the UI. Changes reach the browser as plugin messages with the same
+`counters`, `trips`, `active` and `fans`, at most once a second. With the
 *Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
 answers with the new `trips`; an unknown trip gives `404`.
 
@@ -553,7 +579,8 @@ the first message), `lastPublishAge` in seconds, `discovery`, `entities` and `to
 shows: the connection (`connected`, `connector`, `connectorName`, `firmware`), `model`,
 `profile`, `detectedAt`, the detected `properties` (value, source and detail of
 `kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `fans`, the
-`parts` with their counters (`key`, `available`, `reason`, `enabled`, `tasks`) and
+`parts` with their counters (`key`, `available`, `reason`, `defaultOn`, `enabled`, `tasks`;
+fans also `assumed`) and
 `warnings` where printer and printer profile differ. `POST /printersetup/detect` reads the
 connected printer again and returns the same.
 

@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 
-from octoprint_MaintenanceManagerProPlus.utils import hadiscovery, mqttpayloads
+from octoprint_MaintenanceManagerProPlus.utils import fantime, hadiscovery, mqttpayloads
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import (
     DEFAULT_PREFIX,
     Identity,
@@ -142,11 +142,14 @@ class MqttService:
         tracking = self._plugin.trackingService
         active = self._activeCounters()
         if active is None:
-            heaters = sorted((tracking.getCounters().get("heaterTime") or {}).keys())
+            counters = tracking.getCounters()
+            heaters = sorted((counters.get("heaterTime") or {}).keys())
+            fans = [(name, name) for name in sorted(counters.get("fanTime") or {})]
         else:
             heaters = sorted(
                 key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
             )
+            fans = self._countedFans()
         tasks = [(task["id"], task["name"]) for task in (states or [])]
         identity = self.core.identity
         desired = None
@@ -158,6 +161,7 @@ class MqttService:
                 self._boolean("alerts"),
                 self._plugin._plugin_version,
                 active,
+                fans,
             )
         reliable = states is not None and not tracking.readOnly
         republish = self.core.tick(desired, reliable)
@@ -167,6 +171,19 @@ class MqttService:
         self._publishTasks()
         self._retryAlerts()
         return republish
+
+    def _countedFans(self):
+        """(id, name) of every counted fan, as named in Home Assistant."""
+        setupService = getattr(self._plugin, "setupService", None)
+        if setupService is None:
+            return []
+        try:
+            fans = setupService.countedFans()
+            toolCount = fantime.fanToolCount(setupService.fans())
+        except Exception:
+            self._logger.exception("Could not read the counted fans")
+            return []
+        return [(fan["id"], fantime.fanLabel(fan, toolCount)) for fan in fans]
 
     def _publishTasks(self):
         with self._lock:

@@ -113,12 +113,23 @@
         });
     }
 
-    function counterRow(counter, disabled, options) {
+    // Whether a counter is switched on: one that is on by default unless switched off
+    // (disabled), one that is off by default only once switched on (enabled).
+    function isSwitchedOn(counter, disabled, enabled) {
+        if (counter.defaultOn === false) {
+            return enabled.indexOf(counter.key) !== -1;
+        }
+        return disabled.indexOf(counter.key) === -1;
+    }
+
+    function counterRow(counter, state, options) {
         var t = options.t;
-        var on = counter.available && disabled.indexOf(counter.key) === -1;
+        var on = counter.available && isSwitchedOn(counter, state.disabled, state.enabled);
         var note = "";
         if (!counter.available) {
             note = t("Not reported by this connection");
+        } else if (counter.assumed && !counter.tasks) {
+            note = t("Assumed: runs while the hotend is at 50 °C or more");
         } else if (counter.tasks && on) {
             note = counter.tasks === 1 ? t("Used by 1 task") : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
         } else if (counter.tasks) {
@@ -131,14 +142,15 @@
             key: counter.key,
             label: options.counterLabel ? options.counterLabel(counter.key) : counter.key,
             available: Boolean(counter.available),
+            defaultOn: counter.defaultOn !== false,
             on: on,
             note: note,
             warn: !on && counter.available && counter.tasks > 0
         };
     }
 
-    // One row per part: the counted ones from the server, then the parts the
-    // properties add and the fans.
+    // One row per part: the counted ones from the server (the fans last), then the
+    // parts the properties add.
     function partRows(data, state, options) {
         if (!data) {
             return [];
@@ -146,7 +158,7 @@
         var t = options.t || identity;
         options = {t: t, counterLabel: options.counterLabel};
         state = state || {};
-        var disabled = state.disabled || [];
+        var switches = {disabled: state.disabled || [], enabled: state.enabled || []};
         var overrides = state.overrides || {};
         var labels = valueLabels(t);
         var properties = data.properties || {};
@@ -195,6 +207,8 @@
                 var index = parseInt(match[1], 10);
                 title = tools > 1 || index > 0 ? fill(t("Tool head %(number)d"), {number: index + 1}) : t("Tool head");
                 detail = data.profile && data.profile.sharedNozzle ? t("Shared nozzle (printer profile)") : "";
+            } else if (part.key === "fans") {
+                title = t("Fans");
             } else if (part.key === "bed") {
                 title = t("Heated bed");
             } else if (part.key === "chamber") {
@@ -211,7 +225,7 @@
                 detail: detail,
                 source: sourceText(part.source, data, t),
                 counters: (part.counters || []).map(function (counter) {
-                    return counterRow(counter, disabled, options);
+                    return counterRow(counter, switches, options);
                 }),
                 note: ""
             };
@@ -247,16 +261,6 @@
                 title: t("Air filter"),
                 detail: detailOf("airFilter", filter),
                 source: sourceOf("airFilter", filter),
-                counters: [],
-                note: t("No counter yet")
-            });
-        }
-        if (data.fans && data.fans.length) {
-            rows.push({
-                key: "fans",
-                title: t("Fans"),
-                detail: data.fans.join(", "),
-                source: sourceText("printer", data, t),
                 counters: [],
                 note: t("No counter yet")
             });
@@ -338,6 +342,11 @@
             return Array.isArray(value) ? value.slice() : [];
         });
 
+        self.enabled = ko.pureComputed(function () {
+            var value = unwrap(setting("enabledCounters"));
+            return Array.isArray(value) ? value.slice() : [];
+        });
+
         self.overrides = ko.pureComputed(function () {
             var stored = unwrap(setting("setupOverrides")) || {};
             var result = {};
@@ -354,15 +363,19 @@
             }
         }
 
-        self.setCounter = function (key, on) {
-            var observable = setting("disabledCounters");
+        // A counter on by default is kept in disabledCounters while off, one off by
+        // default in enabledCounters while on.
+        self.setCounter = function (key, on, defaultOn) {
+            var name = defaultOn === false ? "enabledCounters" : "disabledCounters";
+            var observable = setting(name);
             if (typeof observable !== "function") {
                 return;
             }
-            var list = self.disabled().filter(function (entry) {
+            var current = defaultOn === false ? self.enabled() : self.disabled();
+            var list = current.filter(function (entry) {
                 return entry !== key;
             });
-            if (!on) {
+            if (defaultOn === false ? on : !on) {
                 list.push(key);
             }
             observable(list);
@@ -393,7 +406,7 @@
         self.parts = ko.pureComputed(function () {
             var rows = partRows(
                 self.data(),
-                {disabled: self.disabled(), overrides: self.overrides()},
+                {disabled: self.disabled(), enabled: self.enabled(), overrides: self.overrides()},
                 {t: t, counterLabel: options.counterLabel}
             );
             rows.forEach(function (row) {
@@ -404,7 +417,7 @@
                             return checked;
                         },
                         write: function (value) {
-                            self.setCounter(counter.key, Boolean(value));
+                            self.setCounter(counter.key, Boolean(value), counter.defaultOn);
                         }
                     });
                 });

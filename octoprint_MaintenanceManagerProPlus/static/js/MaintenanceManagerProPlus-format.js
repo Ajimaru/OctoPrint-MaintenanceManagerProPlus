@@ -99,12 +99,65 @@
         return Object.prototype.hasOwnProperty.call(heaters, name);
     }
 
+    var FAN_PREFIX = "fan:";
+
+    // The number of tools the fans belong to.
+    function fanToolCount(fans) {
+        var tools = {};
+        (fans || []).forEach(function (fan) {
+            if (typeof fan.tool === "number") {
+                tools[fan.tool] = true;
+            }
+        });
+        return Object.keys(tools).length;
+    }
+
+    // Names a fan of the printer setup; tool fans are numbered when there are several.
+    function fanLabel(fan, labels, tools) {
+        var number = "";
+        if (typeof fan.tool === "number" && (tools > 1 || fan.tool > 0)) {
+            number = " " + (fan.tool + 1);
+        }
+        if (fan.role === "part") {
+            return labels.partFan + number;
+        }
+        if (fan.role === "hotend") {
+            return labels.hotendFan + number;
+        }
+        if (fan.role === "aux") {
+            return labels.auxFan;
+        }
+        if (fan.role === "chamber") {
+            return labels.chamberFan;
+        }
+        var serial = /^fan(\d+)$/.exec(String(fan.id));
+        return serial ? labels.fan + " " + serial[1] : String(fan.id);
+    }
+
+    // The fans of the printer setup (labels.fans) in their order, then fans that only
+    // the counters know.
+    function fanList(counters, labels) {
+        var fans = Array.isArray(labels.fans) ? labels.fans.slice() : [];
+        var known = {};
+        fans.forEach(function (fan) {
+            known[fan.id] = true;
+        });
+        Object.keys((counters && counters.fanTime) || {})
+            .sort()
+            .forEach(function (id) {
+                if (!known[id]) {
+                    fans.push({id: id});
+                }
+            });
+        return fans;
+    }
+
     // The counters to show, times first, then distances; each with its key and how to
     // read its value. active lists the counted keys (printer setup): only those show,
     // heaters included before they are reported. Without it heaters appear once the
     // printer has reported them. Hotends are numbered from 1 unless the first one is
-    // the only one.
-    function counterSpecs(counters, labels, active) {
+    // the only one. Fans (labels.fans) are only listed with withFans.
+    function counterSpecs(counters, labels, active, withFans) {
         var heaters = {};
         Object.keys(counters.heaterTime || {}).forEach(function (name) {
             heaters[name] = true;
@@ -155,6 +208,20 @@
         if (hasHeater(heaters, "chamber")) {
             specs.push({key: "heater:chamber", label: labels.chamberHeater, kind: "time", value: heater("chamber")});
         }
+        if (withFans) {
+            var fans = fanList(counters, labels);
+            var fanTools = fanToolCount(fans);
+            fans.forEach(function (fan) {
+                specs.push({
+                    key: FAN_PREFIX + fan.id,
+                    label: fanLabel(fan, labels, fanTools),
+                    kind: "time",
+                    value: function (values) {
+                        return (values.fanTime || {})[fan.id];
+                    }
+                });
+            });
+        }
 
         specs.push({key: "axisX", label: labels.axisX, kind: "distance", value: field("axisX")});
         specs.push({key: "axisY", label: labels.axisY, kind: "distance", value: field("axisY")});
@@ -199,7 +266,7 @@
 
     // The rows of the counter table: lifetime, job, trip A and trip B per counter.
     // The rows follow the lifetime counters; a counter a job or trip lacks (a heater
-    // reported later) shows 0, and "-" stands for no job yet.
+    // reported later) shows 0, and "-" stands for no job yet. Only here fans show.
     function counterTable(counters, trips, options) {
         if (!counters) {
             return [];
@@ -210,7 +277,7 @@
                 return trips[key] ? trips[key].counters : null;
             })
         );
-        return counterSpecs(counters, options.labels, options.active).map(function (spec) {
+        return counterSpecs(counters, options.labels, options.active, true).map(function (spec) {
             return {
                 label: spec.label,
                 cells: sets.map(function (values) {
@@ -266,13 +333,18 @@
 
     // Trigger counters are times (seconds) or distances (millimetres).
     function counterKind(key) {
-        if (key === "printTime" || String(key).indexOf(HEATER_PREFIX) === 0) {
+        if (
+            key === "printTime" ||
+            String(key).indexOf(HEATER_PREFIX) === 0 ||
+            String(key).indexOf(FAN_PREFIX) === 0
+        ) {
             return "time";
         }
         return "distance";
     }
 
-    // Names a trigger counter like the counter rows; tools counts the tool heaters.
+    // Names a trigger counter like the counter rows; tools counts the tool heaters,
+    // labels.fans lists the fans of the printer setup.
     function counterLabel(key, labels, tools) {
         var fixed = {
             printTime: labels.printTime,
@@ -283,6 +355,14 @@
         };
         if (Object.prototype.hasOwnProperty.call(fixed, key)) {
             return fixed[key];
+        }
+        if (String(key).indexOf(FAN_PREFIX) === 0) {
+            var id = key.slice(FAN_PREFIX.length);
+            var fans = Array.isArray(labels.fans) ? labels.fans : [];
+            var fan = fans.filter(function (entry) {
+                return entry.id === id;
+            })[0];
+            return fanLabel(fan || {id: id}, labels, fanToolCount(fans));
         }
         var heater = String(key).indexOf(HEATER_PREFIX) === 0 ? key.slice(HEATER_PREFIX.length) : null;
         if (heater === "bed") {
@@ -795,6 +875,8 @@
         counterColumns: counterColumns,
         counterKind: counterKind,
         counterLabel: counterLabel,
+        fanLabel: fanLabel,
+        fanToolCount: fanToolCount,
         toolHeaterCount: toolHeaterCount,
         toDialogUnits: toDialogUnits,
         fromDialogUnits: fromDialogUnits,

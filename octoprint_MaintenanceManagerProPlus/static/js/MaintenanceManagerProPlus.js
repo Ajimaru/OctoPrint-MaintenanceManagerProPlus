@@ -25,6 +25,8 @@ $(function () {
         self.counters = ko.observable(null);
         // The counted keys of the printer setup; null shows every counter.
         self.activeCounters = ko.observable(null);
+        // The fans of the printer setup (id, role, tool, assumed), for their names.
+        self.fans = ko.observableArray([]);
 
         self._pluginSettings = function () {
             var settings = self.settingsViewModel.settings;
@@ -48,6 +50,11 @@ $(function () {
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),
+            partFan: gettext("Part cooling fan"),
+            hotendFan: gettext("Hotend fan"),
+            auxFan: gettext("Auxiliary fan"),
+            chamberFan: gettext("Chamber fan"),
+            fan: gettext("Fan"),
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
@@ -60,9 +67,14 @@ $(function () {
             left: gettext("%(amount)s left")
         };
 
+        // The labels with the fans of the printer setup, which name the fan counters.
+        self.formatLabels = ko.pureComputed(function () {
+            return _.extend({}, self.labels, {fans: self.fans()});
+        });
+
         self.rows = ko.pureComputed(function () {
             return format.counterRows(self.counters(), {
-                labels: self.labels,
+                labels: self.formatLabels(),
                 locale: self._locale(),
                 timeFormat: self.timeFormat(),
                 active: self.activeCounters()
@@ -84,7 +96,7 @@ $(function () {
 
         self.tableRows = ko.pureComputed(function () {
             return format.counterTable(self.counters(), self.trips(), {
-                labels: self.labels,
+                labels: self.formatLabels(),
                 locale: self._locale(),
                 timeFormat: self.timeFormat(),
                 active: self.activeCounters()
@@ -150,7 +162,7 @@ $(function () {
 
         self.taskRows = ko.pureComputed(function () {
             var rows = format.taskRows(self.tasks(), {
-                labels: self.labels,
+                labels: self.formatLabels(),
                 locale: self._locale(),
                 counters: self.availableCounters()
             });
@@ -188,7 +200,7 @@ $(function () {
         });
         self.historyRows = ko.pureComputed(function () {
             var options = {
-                labels: self.labels,
+                labels: self.formatLabels(),
                 locale: self._locale(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
@@ -279,7 +291,7 @@ $(function () {
             var tools = format.toolHeaterCount(keys);
             return [{value: "", text: self.labels.noCounter}].concat(
                 keys.map(function (key) {
-                    return {value: key, text: format.counterLabel(key, self.labels, tools)};
+                    return {value: key, text: format.counterLabel(key, self.formatLabels(), tools)};
                 })
             );
         });
@@ -609,7 +621,7 @@ $(function () {
 
         self._formatOptions = function () {
             return {
-                labels: self.labels,
+                labels: self.formatLabels(),
                 locale: self._locale(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
@@ -700,6 +712,7 @@ $(function () {
                     self.counters(data.counters);
                     self.trips(data.trips || null);
                     self.activeCounters(data.active || null);
+                    self.fans(data.fans || []);
                 }
             });
         };
@@ -1097,6 +1110,9 @@ $(function () {
                 if (data.active !== undefined) {
                     self.activeCounters(data.active);
                 }
+                if (data.fans !== undefined) {
+                    self.fans(data.fans || []);
+                }
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);
@@ -1167,6 +1183,11 @@ $(function () {
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),
+            partFan: gettext("Part cooling fan"),
+            hotendFan: gettext("Hotend fan"),
+            auxFan: gettext("Auxiliary fan"),
+            chamberFan: gettext("Chamber fan"),
+            fan: gettext("Fan"),
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
@@ -1190,7 +1211,8 @@ $(function () {
             counterLabel: function (key) {
                 var data = self.setup ? self.setup.data() : null;
                 var tools = data && data.profile ? data.profile.tools : 1;
-                return format.counterLabel(key, counterLabels, tools);
+                var labels = _.extend({}, counterLabels, {fans: (data && data.fans) || []});
+                return format.counterLabel(key, labels, tools);
             },
             formatDate: function (timestamp) {
                 return formatDate(timestamp);

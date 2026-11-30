@@ -21,6 +21,7 @@ VALUES = {
     "axisZ": 12.4,
     "extrusion": [152.3],
     "heaterTime": {"bed": 5400, "tool0": 4000},
+    "fanTime": {"fan0": 3000},
 }
 
 JOB_COUNTERS = {
@@ -30,6 +31,7 @@ JOB_COUNTERS = {
     "axisZ": 2.4,
     "extrusion": [52.3],
     "heaterTime": {"bed": 700, "tool0": 650},
+    "fanTime": {"fan0": 500},
 }
 TRIPS = {
     "job": {
@@ -354,6 +356,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "axisZ": 12.4,
         "extrusion": [152.3],
         "heaterTime": {"bed": 5400, "tool0": 4000},
+        "fanTime": {"fan0": 3000},
     }
 
 
@@ -376,6 +379,7 @@ def test_push_sends_the_payload_as_plugin_message():
             "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
             "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
             "active": None,
+            "fans": [],
         },
     )
 
@@ -392,6 +396,7 @@ def test_counters_api_returns_the_raw_payload():
         "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
         "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
         "active": None,
+        "fans": [],
     }
 
 
@@ -401,7 +406,12 @@ def test_counters_api_before_initialisation():
     with flask.Flask(__name__).app_context():
         response = plugin.getCounters()
 
-    assert response.get_json() == {"counters": None, "trips": None, "active": None}
+    assert response.get_json() == {
+        "counters": None,
+        "trips": None,
+        "active": None,
+        "fans": [],
+    }
 
 
 def test_the_trips_payload_has_unix_timestamps_and_raw_values():
@@ -1095,6 +1105,9 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.setupService = mock.Mock()
     plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
     plugin.setupService.countedHeaters.return_value = {"bed"}
+    plugin.setupService.fans.return_value = [
+        {"id": "fan0", "role": "part", "tool": 0, "source": "M106 P0", "assumed": False}
+    ]
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
     plugin.trackingService.setActiveCounters.assert_called_once_with(["printTime", "heater:bed"])
@@ -1103,6 +1116,7 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.push_counters(VALUES, TRIPS)
     message = plugin._plugin_manager.send_plugin_message.call_args[0][1]
     assert message["active"] == ["printTime", "heater:bed"]
+    assert message["fans"] == [{"id": "fan0", "role": "part", "tool": 0, "assumed": False}]
 
 
 def make_setup_plugin(tmp_path):
@@ -1151,9 +1165,22 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
     body = call(plugin, "detectPrinterSetup", "POST").get_json()
     assert body["connector"] == "serial"
     assert body["firmware"] == "Marlin"
-    assert [part["key"] for part in body["parts"]] == ["printer", "motion", "tool0", "bed"]
+    assert [part["key"] for part in body["parts"]] == [
+        "printer",
+        "motion",
+        "tool0",
+        "bed",
+        "fans",
+    ]
     axisZ = body["parts"][1]["counters"][2]
-    assert axisZ == {"key": "axisZ", "available": True, "reason": None, "enabled": True, "tasks": 1}
+    assert axisZ == {
+        "key": "axisZ",
+        "available": True,
+        "reason": None,
+        "defaultOn": True,
+        "enabled": True,
+        "tasks": 1,
+    }
 
 
 def test_the_printer_setup_api_before_initialisation(monkeypatch):

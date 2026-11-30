@@ -857,3 +857,47 @@ def test_a_change_of_the_counted_keys_is_pushed(make_service, timers):
     service.setActiveCounters(["printTime"])
     tick(timers)
     assert len(service.maintenance_manager.pushed) == pushed + 1
+
+
+# ~~ fan run time
+
+
+def run_fans(service, clock, seconds, **speeds):
+    """Fan reads every five seconds, as FanService polls."""
+    service.processFanSpeeds(speeds)
+    for _ in range(int(seconds // 5)):
+        clock.advance(5)
+        service.processFanSpeeds(speeds)
+
+
+def test_fan_time_counts_without_a_print_in_whole_seconds(make_service, clock):
+    service = make_service()
+    run_fans(service, clock, 600, fan=0.4, e0_nozzle_fan=1.0, cavity_fan=0.0)
+    clock.advance(1.7)
+    service.processFanSpeeds({"fan": 0.4})
+
+    assert service.currentTrackingState == TrackingService.TRACKING_STATE_STOPPED
+    assert service.getCounters()["fanTime"] == {"fan": 601, "e0_nozzle_fan": 601, "cavity_fan": 0}
+
+
+def test_fan_time_is_saved_and_survives_a_restart(make_service, clock, timers):
+    service = make_service()
+    run_fans(service, clock, TrackingService.SAVE_INTERVAL, fan=1.0)
+    tick(timers)
+
+    assert stored(service)["fanTime"] == {"fan": 60}
+    restarted = make_service()
+    restarted.processFanSpeeds({"fan": 1.0})
+    clock.advance(5)
+    restarted.processFanSpeeds({})
+    assert restarted.getCounters()["fanTime"] == {"fan": 65}
+
+
+def test_a_job_counts_its_fan_time(make_service, clock):
+    service = make_service()
+    run_fans(service, clock, 100, fan=1.0)
+    service.startTracking()
+    run_fans(service, clock, 50, fan=1.0)
+    service.stopTracking()
+
+    assert service.getTrips()["job"]["counters"]["fanTime"] == {"fan": 50}

@@ -3,7 +3,7 @@
 import time
 from datetime import datetime
 
-from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 
@@ -41,6 +41,12 @@ def mqttCounters(values, active=None):
         name: seconds
         for name, seconds in values["heaterTime"].items()
         if counted(HEATER_PREFIX + name)
+    }
+    # Seconds the fan ran, by fan id (printer setup).
+    payload["fan_on_time"] = {
+        name: seconds
+        for name, seconds in (values.get("fanTime") or {}).items()
+        if counted(FAN_PREFIX + name)
     }
     return payload
 

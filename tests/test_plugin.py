@@ -164,7 +164,7 @@ def test_the_plugin_takes_the_heaters_from_the_current_profile():
         "heatedChamber": False,
     }
 
-    assert plugin._profileHeaters() == {"tool0", "tool1", "bed"}
+    assert plugin._countedHeaters() == {"tool0", "tool1", "bed"}
 
 
 def test_instance_name_is_derived_once_and_then_kept():
@@ -375,6 +375,7 @@ def test_push_sends_the_payload_as_plugin_message():
         {
             "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
             "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
+            "active": None,
         },
     )
 
@@ -390,6 +391,7 @@ def test_counters_api_returns_the_raw_payload():
     assert response.get_json() == {
         "counters": MaintenanceManagerProPlusPlugin.countersPayload(VALUES),
         "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
+        "active": None,
     }
 
 
@@ -399,7 +401,7 @@ def test_counters_api_before_initialisation():
     with flask.Flask(__name__).app_context():
         response = plugin.getCounters()
 
-    assert response.get_json() == {"counters": None, "trips": None}
+    assert response.get_json() == {"counters": None, "trips": None, "active": None}
 
 
 def test_the_trips_payload_has_unix_timestamps_and_raw_values():
@@ -520,6 +522,7 @@ def test_every_settings_tab_has_its_pane():
     links = re.findall(r'href="#(mmpp_settings_tab_\w+)" data-toggle="tab"', template)
     panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_settings_tab_\w+)"', template)
     assert links == [
+        "mmpp_settings_tab_setup",
         "mmpp_settings_tab_display",
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
@@ -1009,3 +1012,153 @@ def test_no_print_start_warning_when_off_or_nothing_is_due(tmp_path):
     used(plugin, 0)
     plugin.on_event(plugin_module.Events.PRINT_STARTED, {})
     assert messages(plugin) == []
+
+
+# ~~ printer setup
+
+
+def test_printer_setup_settings_defaults():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "1.0.0"
+    defaults = plugin.get_settings_defaults()
+
+    assert defaults["disabledCounters"] == []
+    assert defaults["setupOverrides"] == {
+        "kinematics": "auto",
+        "filamentChanger": "auto",
+        "externalChamberHeater": "auto",
+        "airFilter": "auto",
+    }
+
+
+def test_a_connect_detects_the_printer_setup():
+    plugin = make_plugin()
+    plugin.setupService = mock.Mock()
+
+    plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "serial"})
+    plugin.setupService.detectSoon.assert_called_once_with()
+
+    plugin.on_event(plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"})
+    plugin.setupService.apply.assert_called_once_with()
+
+
+def test_startup_detects_a_printer_that_is_already_connected():
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin.setupService = mock.Mock()
+    plugin._printer = mock.Mock()
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.on_after_startup()
+    plugin.setupService.detectSoon.assert_called_once_with()
+
+    plugin.setupService.reset_mock()
+    plugin._printer.current_connection = None
+    plugin.on_after_startup()
+    plugin.setupService.detectSoon.assert_not_called()
+
+
+def test_the_capability_report_reaches_the_printer_setup():
+    plugin = make_plugin()
+    plugin.capabilityReportHook(mock.Mock(), {"EEPROM": True})
+
+    plugin.setupService = mock.Mock()
+    plugin.capabilityReportHook(mock.Mock(), {"EEPROM": True})
+    plugin.setupService.noteCapabilities.assert_called_once_with({"EEPROM": True})
+
+
+def test_the_capability_report_hook_is_registered():
+    plugin_module.__plugin_load__()
+    hooks = plugin_module.__plugin_hooks__
+    assert "octoprint.comm.protocol.firmware.capability_report" in hooks
+
+
+def test_saving_the_settings_applies_the_printer_setup(monkeypatch):
+    monkeypatch.setattr(
+        octoprint.plugin.SettingsPlugin, "on_settings_save", lambda self, data: None
+    )
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.setupService = mock.Mock()
+
+    plugin.on_settings_save({"disabledCounters": ["axisZ"]})
+
+    plugin.setupService.apply.assert_called_once_with()
+
+
+def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+    plugin.trackingService = mock.Mock()
+    plugin.setupService = mock.Mock()
+    plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
+    plugin.setupService.countedHeaters.return_value = {"bed"}
+
+    plugin.on_counters_changed(["printTime", "heater:bed"])
+    plugin.trackingService.setActiveCounters.assert_called_once_with(["printTime", "heater:bed"])
+    assert plugin._countedHeaters() == {"bed"}
+
+    plugin.push_counters(VALUES, TRIPS)
+    message = plugin._plugin_manager.send_plugin_message.call_args[0][1]
+    assert message["active"] == ["printTime", "heater:bed"]
+
+
+def make_setup_plugin(tmp_path):
+    from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
+        PrinterSetupService,
+    )
+
+    plugin = make_task_plugin(tmp_path)
+    plugin._printer = mock.Mock()
+    plugin._printer.current_connection = mock.Mock(
+        connector="serial", name="Serial Connection"
+    )
+    plugin._printer.current_connection.name = "Serial Connection"
+    plugin._printer.firmware_info = {"name": "Marlin", "data": {}}
+    plugin._printer_profile_manager = mock.Mock()
+    plugin._printer_profile_manager.get_current_or_default.return_value = {
+        "id": "_default",
+        "name": "K9",
+        "model": "Easythreed K9",
+        "extruder": {"count": 1, "sharedNozzle": False},
+        "heatedBed": True,
+        "heatedChamber": False,
+    }
+    plugin._plugin_manager.get_plugin_info.return_value = None
+    plugin.setupService = PrinterSetupService(plugin, plugin.taskService.database, plugin._logger)
+    plugin.on_counters_changed = mock.Mock()
+    plugin.setupService.initialize()
+    return plugin
+
+
+def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypatch):
+    from octoprint.access.permissions import Permissions
+
+    plugin = make_setup_plugin(tmp_path)
+    call(plugin, "createTask", "POST", {"name": "Z", "counter": "axisZ", "interval": 1000})
+
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: False)
+    assert call(plugin, "getPrinterSetup").status_code == 403
+    assert call(plugin, "detectPrinterSetup", "POST").status_code == 403
+
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: True)
+    body = call(plugin, "getPrinterSetup").get_json()
+    assert body["connector"] is None
+    assert body["detectedAt"] is None
+
+    body = call(plugin, "detectPrinterSetup", "POST").get_json()
+    assert body["connector"] == "serial"
+    assert body["firmware"] == "Marlin"
+    assert [part["key"] for part in body["parts"]] == ["printer", "motion", "tool0", "bed"]
+    axisZ = body["parts"][1]["counters"][2]
+    assert axisZ == {"key": "axisZ", "available": True, "reason": None, "enabled": True, "tasks": 1}
+
+
+def test_the_printer_setup_api_before_initialisation(monkeypatch):
+    from octoprint.access.permissions import Permissions
+
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: True)
+    plugin = make_plugin()
+    assert call(plugin, "getPrinterSetup").status_code == 503

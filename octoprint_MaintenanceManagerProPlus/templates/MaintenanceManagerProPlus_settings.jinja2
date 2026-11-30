@@ -1,5 +1,8 @@
 <ul class="nav nav-tabs" id="mmpp_settings_tabs">
     <li class="active">
+        <a href="#mmpp_settings_tab_setup" data-toggle="tab">{{ _('Printer setup') }}</a>
+    </li>
+    <li>
         <a href="#mmpp_settings_tab_display" data-toggle="tab">{{ _('Display') }}</a>
     </li>
     <li>
@@ -11,7 +14,75 @@
 </ul>
 
 <div class="tab-content">
-    <div class="tab-pane active" id="mmpp_settings_tab_display">
+    <div class="tab-pane active" id="mmpp_settings_tab_setup">
+        <div class="mmpp-setup" data-bind="with: setup">
+            <div class="mmpp-setup-status" role="status">
+                <span class="mmpp-setup-badge">
+                    <span class="mmpp-setup-dot" data-bind="css: status().state" aria-hidden="true"></span>
+                    <span>{{ _('Connection:') }} <strong data-bind="text: status().connection"></strong></span>
+                </span>
+                <span>{{ _('Model:') }} <strong data-bind="text: status().model"></strong></span>
+                <span>{{ _('Printer profile:') }} <strong data-bind="text: status().profile"></strong></span>
+                <span data-bind="attr: {title: status().firmware}">{{ _('Detected:') }} <strong data-bind="text: status().detected"></strong></span>
+                <button type="button"
+                        class="btn btn-small mmpp-setup-detect"
+                        data-bind="click: detect, enable: !refreshing() && status().connected">
+                    <i class="fas fa-sync" data-bind="css: {'fa-spin': refreshing}" aria-hidden="true"></i> {{ _('Detect again') }}
+                </button>
+            </div>
+            <div class="alert alert-error" role="alert" data-bind="visible: error, text: error"></div>
+            <!-- ko foreach: warnings -->
+            <div class="alert" role="alert" data-bind="text: $data"></div>
+            <!-- /ko -->
+
+            <h5 class="mmpp-setup-section">{{ _('Printer properties') }}</h5>
+            <form class="form-horizontal">
+                <!-- ko foreach: properties -->
+                <div class="control-group">
+                    <label class="control-label" data-bind="text: title"></label>
+                    <div class="controls">
+                        <select class="input-xlarge" data-bind="options: choices, optionsText: 'text', optionsValue: 'value', value: value"></select>
+                        <span class="help-inline mmpp-setup-note" data-bind="visible: source, text: source"></span>
+                    </div>
+                </div>
+                <!-- /ko -->
+            </form>
+            <span class="help-block">{{ _('Auto takes what the printer or a plugin reports. Tool heads, heated bed and chamber heater come from the printer profile (Printer Profiles in the settings).') }}</span>
+
+            <h5 class="mmpp-setup-section">{{ _('Parts and counters') }}</h5>
+            <table class="table table-condensed mmpp-setup-table">
+                <thead>
+                    <tr>
+                        <th>{{ _('Part') }}</th>
+                        <th>{{ _('Detected by') }}</th>
+                        <th>{{ _('Counters') }}</th>
+                    </tr>
+                </thead>
+                <tbody data-bind="foreach: parts">
+                    <tr>
+                        <td>
+                            <strong data-bind="text: title"></strong>
+                            <div class="mmpp-setup-note" data-bind="visible: detail, text: detail"></div>
+                        </td>
+                        <td class="mmpp-setup-note" data-bind="text: source"></td>
+                        <td>
+                            <!-- ko foreach: counters -->
+                            <label class="checkbox mmpp-setup-counter" data-bind="css: {'mmpp-setup-unavailable': !available}">
+                                <input type="checkbox" data-bind="checked: checked, enable: available">
+                                <span data-bind="text: label"></span>
+                                <span class="mmpp-setup-note" data-bind="visible: note, text: note, css: {'text-warning': warn}"></span>
+                            </label>
+                            <!-- /ko -->
+                            <span class="mmpp-setup-note" data-bind="visible: counters.length === 0, text: note"></span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <span class="help-block">{{ _('A counter that is off does not count and is left out of the navbar, the Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on again, it goes on from there. A task on a counter that is off waits on its days only. Changes apply when the settings are saved.') }}</span>
+        </div>
+    </div>
+
+    <div class="tab-pane" id="mmpp_settings_tab_display">
         <form class="form-horizontal">
             <div class="control-group">
                 <div class="controls">

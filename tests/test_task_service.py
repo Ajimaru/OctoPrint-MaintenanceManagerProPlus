@@ -507,3 +507,56 @@ def test_only_due_tasks_with_alerts_on_warn_at_print_start(make_service, trackin
     use(tracking, 3600)
 
     assert [task["name"] for task in service.dueTasks()] == ["Nozzle"]
+
+
+# ~~ printer setup
+
+
+def make_setup_service(tmp_path, tracking, clock, active):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    service = TaskService(database, tracking, clock=clock, activeCounters=lambda: active)
+    service.initialize()
+    return service
+
+
+def test_only_counted_counters_are_offered(tmp_path, tracking, clock):
+    active = ["printTime", "heater:tool0"]
+    service = make_setup_service(tmp_path, tracking, clock, active)
+
+    assert service.availableCounters() == active
+    with pytest.raises(TaskValidationError):
+        service.create(nozzle(counter="axisZ"))
+    taskId = service.create(nozzle())["id"]
+
+    # A task keeps its counter after it was switched off.
+    active.remove("heater:tool0")
+    service.update(taskId, nozzle(name="Nozzle 0.4"))
+    assert only(service)["counter"] == "heater:tool0"
+
+
+def test_a_switched_off_counter_waits_on_the_days(tmp_path, tracking, clock):
+    active = ["printTime", "heater:tool0"]
+    service = make_setup_service(tmp_path, tracking, clock, active)
+    service.create(nozzle(interval=1000, intervalDays=10))
+    tracking.counters["heaterTime"] = {"tool0": 4000 + 2000}
+    assert only(service)["state"]["status"] == "due"
+
+    active.remove("heater:tool0")
+    state = only(service)["state"]
+    assert state["counter"]["disabled"] is True
+    assert state["status"] == "ok"
+    assert service.checkAlerts() == []
+    forecast = service.forecasts(service.states())[only(service)["id"]]
+    assert forecast["trigger"] == "days"
+
+
+def test_counter_usage_counts_the_open_tasks(make_service):
+    service = make_service()
+    service.create(nozzle())
+    service.create(nozzle(name="Wipe"))
+    service.create({"name": "Belts", "intervalDays": 30})
+    oneTime = service.create(nozzle(name="Once", counter="printTime", recurring=False))
+    service.markDone(oneTime["id"], {}, payload)
+
+    assert service.counterUsage() == {"heater:tool0": 2}

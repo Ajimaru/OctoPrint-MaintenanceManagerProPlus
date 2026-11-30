@@ -103,7 +103,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 - **Heater time** — how long the heated bed, each hotend and the chamber heater had a target
   temperature above zero, printing or not, so preheating counts as well. Counted are the
   heaters of the printer profile (*Heated bed*, *Heated chamber*, the number of extruders,
-  one for a shared nozzle); each shows up once the printer has reported it. The Bambu
+  one for a shared nozzle), see [Printer setup](#printer-setup). The Bambu
   connector reports only the active nozzle and the Moonraker connector only the first
   extruder. With further heaters, such as a second extruder, the Moonraker connector
   currently passes on no temperatures at all
@@ -162,6 +162,46 @@ no difference. Moves from OctoPrint's *Control* tab are counted too. Not counted
 - homing, and moves started on the printer's own display
 - prints running from the printer's SD card (their print time is counted)
 - extruders other than the first
+
+### Printer setup
+
+The settings tab *Printer setup* shows the parts of the printer and the counter each part
+feeds. Every counter can be switched off there.
+
+The plugin takes what it knows about the printer from
+
+- the **printer profile**: the number of extruders (one for a shared nozzle), *Heated bed*
+  and *Heated chamber*. Tool heads, bed and chamber heater follow the profile, as OctoPrint
+  reports temperatures by it; where the printer reports other parts, the tab says so
+- the **connection**, read after every connect and with *Detect again*:
+  - serial: the firmware name, and from its `M115` answer the number of extruders and
+    whether it has a chamber heater. Marlin does not report its kinematics: a rectangular
+    bed in the printer profile is taken as Cartesian (shown as assumed), a round one as delta
+  - Bambu: the model, and with it the kinematics, the number of nozzles and whether there
+    is a chamber heater; the AMS units and an air filter
+  - Klipper (Moonraker): kinematics, extruders, heaters, filament changers, air filters and
+    fans from Klipper's configuration
+- **OctoPrint-PandaBreath**, once it is set up: an external chamber heater
+
+Kinematics, filament changer, external chamber heater and air filter can be set by hand
+where the detection is wrong or the printer cannot tell; *Auto* takes the detected value.
+A part that nothing reports, such as an air filter on a serial printer, counts as not
+present.
+Parts without a counter yet (filament changer, air filter, fans, a Panda Breath OctoPrint
+does not know as a heater) are listed already; their counters will follow.
+
+A counter that is switched off is not counted and leaves the navbar, the Maintenance tab,
+MQTT and Home Assistant. Its value is kept and goes on from there when it is switched on
+again. Axis and extruder travel are off on Bambu and Moonraker connections, which pass on
+no G-code. A maintenance task on a switched-off counter shows *Counter off* and waits on
+its days only; the tab tells how many tasks use each counter. Changes apply when the
+settings are saved.
+
+<!-- markdownlint-disable MD033 -->
+<p>
+  <img src="screenshots/settings-printer-setup.png" alt="Printer setup tab of the plugin settings: detected properties, and the parts of a Klipper printer with four tool heads and their counters" width="760">
+</p>
+<!-- markdownlint-enable MD033 -->
 
 ### Maintenance tasks
 
@@ -421,13 +461,16 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "job": {"startedAt": 1764421320.0, "endedAt": 1764421920.0, "running": false, "counters": {"printTime": 600, "...": "..."}},
     "a": {"startedAt": 1764403200.0, "counters": {"printTime": 1200, "...": "..."}},
     "b": {"startedAt": 1764347000.0, "counters": {"printTime": 3600, "...": "..."}}
-  }
+  },
+  "active": ["printTime", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed"]
 }
 ```
 
 `trips` holds the job (`null` before the first print) and the trips `a` and `b`, each with
-the counters as above but without `trackingStarted`. Changes reach the browser as plugin
-messages with the same `counters` and `trips` objects, at most once a second. With the
+the counters as above but without `trackingStarted`. `active` lists the counted keys of the
+[printer setup](#printer-setup) (`printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
+`heater:<name>`); the UI leaves the others out. Changes reach the browser as plugin
+messages with the same `counters`, `trips` and `active`, at most once a second. With the
 *Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
 answers with the new `trips`; an unknown trip gives `404`.
 
@@ -505,6 +548,14 @@ passed.
 settings tab shows: `status` with `pluginInstalled`, `enabled`, `connected` (`null` until
 the first message), `lastPublishAge` in seconds, `discovery`, `entities` and `topic`, and
 `instancePlaceholder`, the name used while the instance name is empty.
+
+`GET /printersetup` (settings permission) returns what the *Printer setup* settings tab
+shows: the connection (`connected`, `connector`, `connectorName`, `firmware`), `model`,
+`profile`, `detectedAt`, the detected `properties` (value, source and detail of
+`kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `fans`, the
+`parts` with their counters (`key`, `available`, `reason`, `enabled`, `tasks`) and
+`warnings` where printer and printer profile differ. `POST /printersetup/detect` reads the
+connected printer again and returns the same.
 
 ## Migrating from MaintenanceManager
 

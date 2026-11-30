@@ -36,9 +36,13 @@ class TaskCompleted(ValueError):
 
 
 class TaskService:
-    def __init__(self, database, trackingService, logger=None, clock=time.time):
+    def __init__(
+        self, database, trackingService, logger=None, clock=time.time, activeCounters=None
+    ):
         self.database = database
         self.trackingService = trackingService
+        # The counted keys of the printer setup; None offers every counter.
+        self._activeCounters = activeCounters or (lambda: None)
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock
         # Guards the task list and the last pushed states.
@@ -55,8 +59,19 @@ class TaskService:
 
     # ~~ reading
 
-    def availableCounters(self):
-        return availableCounters(self.trackingService.getCounters())
+    def availableCounters(self, counters=None):
+        if counters is None:
+            counters = self.trackingService.getCounters()
+        return availableCounters(counters, self._activeCounters())
+
+    def counterUsage(self):
+        """How many open tasks each counter triggers, by counter key."""
+        usage = {}
+        with self._lock:
+            for task in self._tasks.values():
+                if task["counter"] and not task["completed"]:
+                    usage[task["counter"]] = usage.get(task["counter"], 0) + 1
+        return usage
 
     def states(self, counters=None):
         """Every task with its due state, oldest first; completed tasks have none."""
@@ -206,7 +221,7 @@ class TaskService:
         """Adds a task; it counts from now, a given lastDone moves the day interval back."""
         counters = self.trackingService.getCounters()
         now = self._clock()
-        fields = validateTask(data, availableCounters(counters), now=now)
+        fields = validateTask(data, self.availableCounters(counters), now=now)
         lastDone = fields.pop("lastDone")
         fields["reference"] = self._reference(fields["counter"], counters)
         fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
@@ -224,7 +239,7 @@ class TaskService:
         with self._lock:
             current = self._get(taskId)
             fields = validateTask(
-                data, availableCounters(counters), now=now, current=current
+                data, self.availableCounters(counters), now=now, current=current
             )
             # Only new tasks take a last done date; a done task has its own.
             fields.pop("lastDone")
@@ -341,14 +356,14 @@ class TaskService:
             return None
         return max(0.0, value - (task["reference"] or 0.0))
 
-    @classmethod
-    def _currentStatus(cls, task, counters, now):
+    def _currentStatus(self, task, counters, now):
         # The state right after a change of the user's own; it is never alerted.
-        return taskState(cls._stateInput(task), counters, now)["status"]
+        return taskState(self._stateInput(task), counters, now)["status"]
 
-    @staticmethod
-    def _stateInput(task):
-        return {**task, "since": task["since"].timestamp()}
+    def _stateInput(self, task):
+        active = self._activeCounters()
+        disabled = bool(active is not None and task["counter"] and task["counter"] not in active)
+        return {**task, "since": task["since"].timestamp(), "counterDisabled": disabled}
 
 
 __all__ = ["TaskCompleted", "TaskNotFound", "TaskService", "TaskValidationError"]

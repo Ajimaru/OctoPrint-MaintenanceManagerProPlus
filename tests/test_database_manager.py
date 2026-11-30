@@ -749,10 +749,57 @@ def test_a_scheme_5_database_gets_the_trip_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 6" in caplog.text
-    assert CURRENT_DATABASE_SCHEME_VERSION == 6
+    assert (
+        "Upgraded the counter database to scheme version %d" % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert [task["id"] for task in manager.loadTasks()] == [taskId]
     assert manager.loadTrips() == {}
     manager.saveTrip("b", trip_entry())
     assert set(manager.loadTrips()) == {"b"}
+
+
+# ~~ printer setup
+
+
+def test_the_printer_setup_is_kept_per_instance(tmp_path):
+    manager = open_manager(tmp_path)
+    assert manager.loadPrinterSetup() is None
+
+    facts = {"connector": "moonraker", "tools": 4, "kinematics": {"value": "corexy"}}
+    detectedAt = datetime(2026, 11, 30, 14, 2, 0)
+    manager.savePrinterSetup(facts, detectedAt)
+    manager.savePrinterSetup({**facts, "tools": 2}, detectedAt)
+    assert manager.loadPrinterSetup() == {
+        "facts": {**facts, "tools": 2},
+        "detectedAt": detectedAt,
+    }
+    manager.close()
+
+    other = DatabaseManager(str(tmp_path), "other")
+    other.initialize()
+    assert other.loadPrinterSetup() is None
+    other.close()
+
+
+def test_a_scheme_6_database_gets_the_printer_setup_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_printersetupmodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='6' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 7" in caplog.text
+    assert manager.loadCounters() == VALUES
+    assert manager.loadPrinterSetup() is None
+    manager.savePrinterSetup({"connector": "serial"}, datetime(2026, 11, 30))
+    assert manager.loadPrinterSetup()["facts"] == {"connector": "serial"}

@@ -425,3 +425,41 @@ def test_status_and_shutdown(mqtt, clock):
     service.shutdown()
 
     assert mqtt.retained[BASE + "/status"] == "offline"
+
+
+# ~~ printer setup
+
+
+def test_only_counted_counters_are_published_and_discovered(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    plugin.activeCounters = lambda: ["printTime", "axisX", "heater:bed", "heater:tool1"]
+    settle(service, clock)
+
+    assert service.publishCounters(VALUES) is True
+    payload = mqtt.sent[-1][1]
+    assert payload["total_print_time"] == 3600
+    assert payload["axis_movement"] == {"x": VALUES["axisX"]}
+    assert set(payload["heater_on_time"]) <= {"bed", "tool1"}
+
+    assert CONFIG + "print_time/config" in mqtt.retained
+    assert CONFIG + "axis_x/config" in mqtt.retained
+    assert CONFIG + "axis_y/config" not in mqtt.retained
+    assert CONFIG + "extruder/config" not in mqtt.retained
+    # Heaters of the setup get their entity before they are reported.
+    assert CONFIG + "heater_tool1/config" in mqtt.retained
+    assert CONFIG + "heater_tool0/config" not in mqtt.retained
+
+
+def test_a_switched_off_counter_loses_its_entity(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    active = ["printTime", "axisX", "axisY", "axisZ", "extrusion"]
+    plugin.activeCounters = lambda: list(active)
+    settle(service, clock)
+    service.noteTasks([])
+    service.tick()
+    assert CONFIG + "axis_z/config" in mqtt.retained
+
+    active.remove("axisZ")
+    service.tick()
+
+    assert CONFIG + "axis_z/config" not in mqtt.retained

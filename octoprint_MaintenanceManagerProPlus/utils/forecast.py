@@ -83,7 +83,12 @@ def taskForecast(task, state, rates, now):
 
     counterDueAt = None
     counterPart = (state or {}).get("counter")
-    if counterPart and isNumber(counterPart.get("used")) and task.get("interval"):
+    if (
+        counterPart
+        and not counterPart.get("disabled")
+        and isNumber(counterPart.get("used"))
+        and task.get("interval")
+    ):
         left = task["interval"] - counterPart["used"]
         rate = rates.get(task.get("counter")) or {}
         if left <= 0:

@@ -1,0 +1,285 @@
+"""Printer setup: detects the parts of the connected printer and which counters count."""
+
+import dataclasses
+import logging
+import threading
+import time
+from datetime import datetime
+
+import requests
+
+from octoprint_MaintenanceManagerProPlus.utils import printersetup as setup
+from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+
+# Seconds between the reads after a connect; connectors fill in their data later.
+DETECT_DELAYS = (2, 3, 5, 10, 10)
+MOONRAKER_TIMEOUT = 5
+
+
+class PrinterSetupService:
+    def __init__(self, plugin, database, logger=None, sleep=time.sleep):
+        self._plugin = plugin
+        self._database = database
+        self._logger = logger or logging.getLogger(__name__)
+        self._sleep = sleep
+        # Guards the facts and the active counters.
+        self._lock = threading.RLock()
+        self._facts = {}
+        self._detectedAt = None
+        self._active = None
+        # The serial firmware's capability report, by capability; None until it came.
+        self._capabilities = None
+        # A newer connect stops the reads of an older one.
+        self._generation = 0
+
+    def initialize(self):
+        try:
+            stored = self._database.loadPrinterSetup()
+        except Exception:
+            self._logger.exception("Could not read the stored printer setup")
+            stored = None
+        if stored:
+            with self._lock:
+                self._facts = stored["facts"]
+                self._detectedAt = stored["detectedAt"]
+        self.apply()
+
+    # ~~ settings
+
+    def profile(self):
+        try:
+            return self._plugin._printer_profile_manager.get_current_or_default() or {}
+        except Exception:
+            self._logger.exception("Could not read the printer profile")
+            return {}
+
+    def disabled(self):
+        return setup.cleanDisabled(self._plugin._settings.get(["disabledCounters"]))
+
+    def overrides(self):
+        return setup.cleanOverrides(self._plugin._settings.get(["setupOverrides"]))
+
+    # ~~ counters
+
+    def facts(self):
+        with self._lock:
+            return dict(self._facts)
+
+    def activeCounters(self):
+        """The counted keys in display order; None before the first apply."""
+        with self._lock:
+            return list(self._active) if self._active is not None else None
+
+    def countedHeaters(self):
+        """The OctoPrint heater names whose on-time is counted."""
+        active = self.activeCounters() or []
+        return {
+            key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
+        }
+
+    def apply(self):
+        """Works the counted counters out anew; hands them on when they changed."""
+        active = setup.activeCounters(self.profile(), self.facts(), self.disabled())
+        with self._lock:
+            changed = active != self._active
+            self._active = active
+        if changed:
+            self._logger.info("Counted: %s", ", ".join(active) or "nothing")
+            self._plugin.on_counters_changed(active)
+        return changed
+
+    # ~~ detection
+
+    def noteCapabilities(self, capabilities):
+        """Takes the serial firmware's capability report and reads the setup again."""
+        with self._lock:
+            self._capabilities = {
+                str(name): bool(enabled) for name, enabled in (capabilities or {}).items()
+            }
+        self.detectSoon()
+
+    def detectSoon(self):
+        """Reads the connector's data a few times after a connect, until complete."""
+        with self._lock:
+            self._generation += 1
+            generation = self._generation
+        thread = threading.Thread(
+            target=self._detectLoop,
+            args=(generation,),
+            name="MaintenanceManagerProPlus printer setup",
+            daemon=True,
+        )
+        thread.start()
+        return thread
+
+    def _detectLoop(self, generation):
+        for delay in DETECT_DELAYS:
+            self._sleep(delay)
+            with self._lock:
+                if generation != self._generation:
+                    return
+            try:
+                facts = self.detect()
+            except Exception:
+                self._logger.exception("Detecting the printer setup failed")
+                return
+            if facts is None or facts.get("complete"):
+                return
+
+    def detect(self):
+        """Reads what the connected printer tells; None while none is connected."""
+        facts = self._gather()
+        if facts is None:
+            return None
+        detectedAt = datetime.now()
+        with self._lock:
+            changed = facts != self._facts
+            self._facts = facts
+            self._detectedAt = detectedAt
+        try:
+            self._database.savePrinterSetup(facts, detectedAt)
+        except Exception:
+            self._logger.exception("Saving the printer setup failed")
+        if changed:
+            self._logger.info(
+                "Printer setup: %s, %s",
+                facts.get("connectorName") or facts.get("connector"),
+                {key: value for key, value in facts.items() if key not in ("connector", "connectorName")},
+            )
+        self.apply()
+        return facts
+
+    def _gather(self):
+        printer = self._plugin._printer
+        connection = getattr(printer, "current_connection", None)
+        if connection is None:
+            return None
+        connector = getattr(connection, "connector", None)
+        info = {
+            "connector": connector,
+            "connectorName": getattr(connection, "name", None),
+        }
+        try:
+            firmware = printer.firmware_info
+        except Exception:
+            firmware = None
+        if isinstance(firmware, dict) and firmware.get("name"):
+            info["firmware"] = firmware["name"]
+
+        parts = [setup.fromProfile(self.profile())]
+        if connector == setup.CONNECTOR_MOONRAKER:
+            parts.append(setup.fromMoonraker(self._moonrakerSettings(connection)))
+        elif connector == setup.CONNECTOR_BAMBU:
+            parts.append(self._bambuFacts(connection, firmware))
+        elif connector == setup.CONNECTOR_SERIAL:
+            with self._lock:
+                capabilities = self._capabilities
+            data = firmware.get("data") if isinstance(firmware, dict) else None
+            parts.append(
+                {
+                    **setup.fromSerial(data, capabilities),
+                    "complete": bool(info.get("firmware")) and capabilities is not None,
+                }
+            )
+        parts.append(setup.fromPandaBreathPlugin(self._pandaBreathConfigured()))
+        return {**setup.mergeFacts(*parts), **info}
+
+    def _moonrakerSettings(self, connection):
+        # The connector keeps Klipper's configuration; asked directly only without it.
+        client = getattr(connection, "_client", None)
+        configfile = getattr(client, "_current_configfile", None)
+        settings = getattr(configfile, "settings", None)
+        if isinstance(settings, dict) and settings:
+            return settings
+        return self._queryMoonraker(connection)
+
+    def _queryMoonraker(self, connection):
+        try:
+            parameters = connection.connection_parameters or {}
+        except Exception:
+            return None
+        host = parameters.get("host")
+        if not host:
+            return None
+        apikey = parameters.get("apikey")
+        url = "http://{}:{}/printer/objects/query".format(host, parameters.get("port") or 7125)
+        try:
+            response = requests.get(
+                url,
+                params={"configfile": "settings"},
+                headers={"X-Api-Key": apikey} if apikey else {},
+                timeout=MOONRAKER_TIMEOUT,
+            )
+            response.raise_for_status()
+            return response.json()["result"]["status"]["configfile"]["settings"]
+        except Exception as error:
+            self._logger.debug("Could not read Klipper's configuration: %s", error)
+            return None
+
+    @staticmethod
+    def _bambuFacts(connection, firmware):
+        client = getattr(connection, "_client", None)
+        config = getattr(client, "config", None)
+        model = getattr(getattr(config, "printer_model", None), "value", None)
+        if model is None and isinstance(firmware, dict):
+            model = (firmware.get("data") or {}).get("model")
+        capabilities = getattr(config, "capabilities", None)
+        try:
+            capabilities = (
+                dataclasses.asdict(capabilities)
+                if dataclasses.is_dataclass(capabilities)
+                else {}
+            )
+        except Exception:
+            capabilities = {}
+        try:
+            units = getattr(getattr(client, "printer_state", None), "ams_units", None) or []
+        except Exception:
+            units = []
+        amsModels = [getattr(getattr(unit, "model", None), "name", None) for unit in units]
+        return setup.fromBambu(model, capabilities, [name for name in amsModels if name])
+
+    def _pandaBreathConfigured(self):
+        try:
+            info = self._plugin._plugin_manager.get_plugin_info("pandabreath")
+        except Exception:
+            info = None
+        if info is None or not getattr(info, "loaded", False):
+            return False
+        get = self._plugin._settings.global_get
+        transport = get(["plugins", "pandabreath", "transport"]) or "client"
+        host = str(get(["plugins", "pandabreath", "client_host"]) or "").strip()
+        return transport != "client" or bool(host)
+
+    # ~~ settings dialog
+
+    def payload(self, taskUsage=None):
+        """What the settings tab shows: connection, profile, properties and parts."""
+        facts = self.facts()
+        profile = self.profile()
+        with self._lock:
+            detectedAt = self._detectedAt
+        connection = getattr(self._plugin._printer, "current_connection", None)
+        extruder = profile.get("extruder") or {}
+        return {
+            "connected": connection is not None,
+            "connector": facts.get("connector"),
+            "connectorName": facts.get("connectorName"),
+            "firmware": facts.get("firmware"),
+            "model": facts.get("model") or profile.get("model") or None,
+            "detectedAt": detectedAt.timestamp() if detectedAt else None,
+            "profile": {
+                "id": profile.get("id"),
+                "name": profile.get("name"),
+                "model": profile.get("model"),
+                "tools": setup.profileTools(profile),
+                "extruders": extruder.get("count"),
+                "sharedNozzle": bool(extruder.get("sharedNozzle")),
+                "heatedBed": bool(profile.get("heatedBed")),
+                "heatedChamber": bool(profile.get("heatedChamber")),
+            },
+            "properties": setup.propertiesPayload(facts),
+            "fans": facts.get("fans"),
+            "parts": setup.buildParts(profile, facts, self.disabled(), taskUsage),
+            "warnings": setup.profileWarnings(profile, facts),
+        }

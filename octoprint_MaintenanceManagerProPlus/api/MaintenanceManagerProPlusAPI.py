@@ -175,7 +175,38 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             values, states = trackingService.getCountersAndTrips()
             counters = self.countersPayload(values)
             trips = self.tripsPayload(states)
-        return flask.jsonify({"counters": counters, "trips": trips})
+        return flask.jsonify(
+            {"counters": counters, "trips": trips, "active": self.activeCounters()}
+        )
+
+    # ~~ printer setup
+
+    def _printerSetupResponse(self):
+        taskService = getattr(self, "taskService", None)
+        usage = taskService.counterUsage() if taskService is not None else {}
+        return flask.jsonify(self.setupService.payload(usage))
+
+    @octoprint.plugin.BlueprintPlugin.route("/printersetup", methods=["GET"])
+    def getPrinterSetup(self):
+        # Shown in the settings dialog, which needs the settings permission.
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if getattr(self, "setupService", None) is None:
+            return self._errors(["The printer setup is not ready yet"], 503)
+        return self._printerSetupResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/printersetup/detect", methods=["POST"])
+    def detectPrinterSetup(self):
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if getattr(self, "setupService", None) is None:
+            return self._errors(["The printer setup is not ready yet"], 503)
+        try:
+            self.setupService.detect()
+        except Exception:
+            self._logger.exception("Detecting the printer setup failed")
+            return self._errors(["Detecting the printer setup failed"], 500)
+        return self._printerSetupResponse()
 
     @octoprint.plugin.BlueprintPlugin.route("/trips/<key>/reset", methods=["POST"])
     def resetTrip(self, key):

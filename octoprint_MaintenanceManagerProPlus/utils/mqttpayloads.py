@@ -3,6 +3,7 @@
 import time
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 
@@ -15,22 +16,36 @@ def isoDate(value):
     return value.astimezone().isoformat(timespec="seconds")
 
 
-def mqttCounters(values):
-    """The counter fields of an MQTT message: seconds and millimetres."""
-    return {
-        "total_print_time": values["printTime"],
-        "axis_movement": {
-            "x": values["axisX"],
-            "y": values["axisY"],
-            "z": values["axisZ"],
-            "e": sum(values["extrusion"]),
-        },
-        # Seconds with a target temperature set, by OctoPrint heater name.
-        "heater_on_time": dict(values["heaterTime"]),
+def mqttCounters(values, active=None):
+    """The counter fields of an MQTT message: seconds and millimetres.
+
+    active holds the counted keys (printer setup); the others are left out.
+    """
+
+    def counted(key):
+        return active is None or key in active
+
+    payload = {}
+    if counted("printTime"):
+        payload["total_print_time"] = values["printTime"]
+    axes = {}
+    for axis, key in (("x", "axisX"), ("y", "axisY"), ("z", "axisZ")):
+        if counted(key):
+            axes[axis] = values[key]
+    if counted("extrusion"):
+        axes["e"] = sum(values["extrusion"])
+    if axes:
+        payload["axis_movement"] = axes
+    # Seconds with a target temperature set, by OctoPrint heater name.
+    payload["heater_on_time"] = {
+        name: seconds
+        for name, seconds in values["heaterTime"].items()
+        if counted(HEATER_PREFIX + name)
     }
+    return payload
 
 
-def mqttTrips(trips):
+def mqttTrips(trips, active=None):
     """The job (None before the first print) and the trips for an MQTT message."""
     job = trips.get(JOB)
     payload = {
@@ -40,24 +55,24 @@ def mqttTrips(trips):
             "started": isoDate(job["startedAt"]),
             "ended": isoDate(job["endedAt"]),
             "running": job["running"],
-            **mqttCounters(job["counters"]),
+            **mqttCounters(job["counters"], active),
         }
     }
     for key in TRIPS:
         trip = trips[key]
         payload["trip_" + key] = {
             "since": isoDate(trip["startedAt"]),
-            **mqttCounters(trip["counters"]),
+            **mqttCounters(trip["counters"], active),
         }
     return payload
 
 
-def countersMessage(values, trips=None):
+def countersMessage(values, trips=None, active=None):
     """The message on the state topic."""
     return {
         "tracking_started_datetime": isoDate(values["trackingStarted"]),
-        **mqttCounters(values),
-        **(mqttTrips(trips) if trips is not None else {}),
+        **mqttCounters(values, active),
+        **(mqttTrips(trips, active) if trips is not None else {}),
         "_timestamp": time.time(),
     }
 

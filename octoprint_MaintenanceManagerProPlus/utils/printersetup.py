@@ -1,0 +1,447 @@
+"""Printer setup: the parts a printer has and the counter each part feeds.
+
+The counted parts follow the printer profile, as OctoPrint reports temperatures
+by it; the connector adds what the profile cannot say (kinematics, filament
+changer, air filter, fans) and decides which counters it can feed at all.
+"""
+
+import re
+
+from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
+from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+
+AUTO = "auto"
+
+# Properties the user can set when detection gets them wrong or cannot tell.
+PROPERTY_VALUES = {
+    "kinematics": ("cartesian", "corexy", "delta", "other"),
+    "filamentChanger": ("none", "ams", "mmu", "other"),
+    "externalChamberHeater": ("none", "pandaBreath", "other"),
+    "airFilter": ("none", "present"),
+}
+PROPERTIES = tuple(PROPERTY_VALUES)
+DEFAULT_OVERRIDES = {name: AUTO for name in PROPERTIES}
+
+CONNECTOR_SERIAL = "serial"
+CONNECTOR_BAMBU = "bambu"
+CONNECTOR_MOONRAKER = "moonraker"
+
+# Fed by OctoPrint's G-code sent hook, which only the serial connector calls.
+GCODE_COUNTERS = ("axisX", "axisY", "axisZ", "extrusion")
+REASON_CONNECTOR = "connector"
+
+SOURCE_PROFILE = "profile"
+SOURCE_PRINTER = "printer"
+SOURCE_PLUGIN = "plugin"
+
+# Klipper kinematics by the value shown here.
+KLIPPER_KINEMATICS = {
+    "cartesian": "cartesian",
+    "limited_cartesian": "cartesian",
+    "corexy": "corexy",
+    "limited_corexy": "corexy",
+    "hybrid_corexy": "corexy",
+    "corexz": "corexy",
+    "limited_corexz": "corexy",
+    "hybrid_corexz": "corexy",
+    "delta": "delta",
+    "rotary_delta": "delta",
+    "deltesian": "delta",
+}
+# Section prefixes of Klipper filament changers.
+KLIPPER_CHANGER_PREFIXES = ("mmu", "afc", "ercf", "tradrack")
+KLIPPER_FAN_PREFIXES = (
+    "fan_generic ",
+    "heater_fan ",
+    "controller_fan ",
+    "temperature_fan ",
+)
+KLIPPER_FILTER_WORDS = ("purifier", "filter", "nevermore", "bento", "scrubber")
+EXTRUDER_SECTION = re.compile(r"^extruder\d*$")
+
+# Bambu models by PrinterModel value: name, kinematics, chamber heater, nozzles.
+BAMBU_MODELS = {
+    "a1_mini": ("A1 mini", "cartesian", False, 1),
+    "a1": ("A1", "cartesian", False, 1),
+    "p1p": ("P1P", "corexy", False, 1),
+    "p1s": ("P1S", "corexy", False, 1),
+    "p2s": ("P2S", "corexy", False, 1),
+    "x1": ("X1", "corexy", False, 1),
+    "x1c": ("X1 Carbon", "corexy", False, 1),
+    "x1e": ("X1E", "corexy", True, 1),
+    "h2s": ("H2S", "corexy", True, 1),
+    "h2d": ("H2D", "corexy", True, 2),
+}
+BAMBU_AMS_MODELS = {
+    "ams_1": "AMS",
+    "ams_lite": "AMS lite",
+    "ams_2_pro": "AMS 2 Pro",
+    "ams_ht": "AMS HT",
+}
+
+
+# Marlin's default MACHINE_TYPE, which names no model.
+GENERIC_MACHINE_TYPES = ("3d printer", "unknown")
+
+
+def fact(value, source, detail=None):
+    return {"value": value, "source": source, "detail": detail}
+
+
+# ~~ detection
+
+
+def fromProfile(profile):
+    """What the printer profile says beyond the heaters.
+
+    A round bed means a delta; a rectangular one is taken as Cartesian, marked
+    as assumed, since serial firmware does not report its kinematics. Several
+    extruders on a shared nozzle mean a filament changer.
+    """
+    if not profile:
+        return {}
+    facts = {}
+    volume = profile.get("volume") or {}
+    if volume.get("formFactor") == "circular":
+        facts["kinematics"] = fact("delta", SOURCE_PROFILE)
+    else:
+        facts["kinematics"] = {**fact("cartesian", SOURCE_PROFILE), "assumed": True}
+    extruder = profile.get("extruder") or {}
+    try:
+        count = int(extruder.get("count", 1))
+    except (TypeError, ValueError):
+        count = 1
+    shared = extruder.get("sharedNozzle") and count > 1
+    facts["filamentChanger"] = fact("other" if shared else "none", SOURCE_PROFILE)
+    return facts
+
+
+def fromSerial(firmwareData=None, capabilities=None):
+    """Facts from the firmware's M115 answer and its capability report."""
+    data = firmwareData if isinstance(firmwareData, dict) else {}
+    capabilities = capabilities if isinstance(capabilities, dict) else {}
+    facts = {}
+    try:
+        tools = int(data.get("EXTRUDER_COUNT"))
+    except (TypeError, ValueError):
+        tools = None
+    if tools and tools > 0:
+        facts["tools"] = tools
+    machine = str(data.get("MACHINE_TYPE") or "").strip()
+    if machine and machine.lower() not in GENERIC_MACHINE_TYPES:
+        facts["model"] = machine
+    if "CHAMBER_TEMPERATURE" in capabilities:
+        facts["chamberHeater"] = "chamber" if capabilities["CHAMBER_TEMPERATURE"] else None
+    return facts
+
+
+def fromMoonraker(settings):
+    """Facts from Klipper's configuration (configfile.settings, lower-case sections)."""
+    if not isinstance(settings, dict) or not settings:
+        return {}
+    facts = {"complete": True}
+
+    kinematics = str((settings.get("printer") or {}).get("kinematics") or "").lower()
+    if kinematics:
+        facts["kinematics"] = fact(
+            KLIPPER_KINEMATICS.get(kinematics, "other"), SOURCE_PRINTER, kinematics
+        )
+
+    facts["tools"] = sum(1 for name in settings if EXTRUDER_SECTION.match(name)) or None
+    facts["heatedBed"] = "heater_bed" in settings
+
+    heaters = [
+        name[len("heater_generic "):]
+        for name in settings
+        if name.startswith("heater_generic ")
+    ]
+    chamber = next((name for name in heaters if "chamber" in name), None)
+    if chamber is None and "panda_breath" in heaters:
+        chamber = "panda_breath"
+    facts["chamberHeater"] = chamber
+
+    changers = [
+        name for name in settings if name.split(" ")[0].startswith(KLIPPER_CHANGER_PREFIXES)
+    ]
+    facts["filamentChanger"] = (
+        fact("mmu", SOURCE_PRINTER, changers[0].split(" ")[0])
+        if changers
+        else fact("none", SOURCE_PRINTER)
+    )
+
+    if "panda_breath" in settings or "panda_breath" in heaters:
+        facts["externalChamberHeater"] = fact(
+            "pandaBreath", SOURCE_PRINTER, "panda_breath"
+        )
+
+    fans = []
+    if "fan" in settings:
+        fans.append("fan")
+    fans.extend(
+        name.split(" ", 1)[1]
+        for name in settings
+        if name.startswith(KLIPPER_FAN_PREFIXES)
+    )
+    facts["fans"] = fans
+
+    filters = [
+        name.split(" ", 1)[-1]
+        for name in settings
+        if any(word in name for word in KLIPPER_FILTER_WORDS)
+        and (name == "purifier" or name.startswith(KLIPPER_FAN_PREFIXES))
+    ]
+    facts["airFilter"] = (
+        fact("present", SOURCE_PRINTER, ", ".join(filters))
+        if filters
+        else fact("none", SOURCE_PRINTER)
+    )
+    return facts
+
+
+def bambuModel(value):
+    """The bpm model key ("a1_mini") of a PrinterModel value or name."""
+    if value is None:
+        return None
+    key = str(value).strip().lower()
+    return key if key in BAMBU_MODELS else None
+
+
+def fromBambu(model, capabilities=None, amsModels=None):
+    """Facts from the Bambu connector: model, capabilities and AMS units."""
+    capabilities = capabilities or {}
+    key = bambuModel(model)
+    if key is None and not capabilities:
+        return {}
+    facts = {"complete": key is not None}
+    if key is not None:
+        name, kinematics, chamber, nozzles = BAMBU_MODELS[key]
+        facts["model"] = "Bambu Lab " + name
+        facts["kinematics"] = fact(kinematics, SOURCE_PRINTER)
+        facts["tools"] = nozzles
+        facts["chamberHeater"] = "chamber" if chamber else None
+    if capabilities.get("has_dual_extruder"):
+        facts["tools"] = 2
+
+    names = []
+    for value in amsModels or []:
+        label = BAMBU_AMS_MODELS.get(str(value).lower())
+        if label and label not in names:
+            names.append(label)
+    if names:
+        facts["filamentChanger"] = fact("ams", SOURCE_PRINTER, ", ".join(names))
+    elif capabilities.get("has_ams"):
+        facts["filamentChanger"] = fact("ams", SOURCE_PRINTER)
+    elif key is not None:
+        facts["filamentChanger"] = fact("none", SOURCE_PRINTER)
+
+    if capabilities.get("has_air_filtration"):
+        facts["airFilter"] = fact("present", SOURCE_PRINTER)
+    elif key is not None and capabilities:
+        facts["airFilter"] = fact("none", SOURCE_PRINTER)
+    return facts
+
+
+def fromPandaBreathPlugin(configured):
+    """A Panda Breath set up in the OctoPrint-PandaBreath plugin."""
+    if not configured:
+        return {}
+    return {"externalChamberHeater": fact("pandaBreath", SOURCE_PLUGIN)}
+
+
+def mergeFacts(*parts):
+    """Later facts win, except that a printer source beats a plugin source."""
+    facts = {}
+    for part in parts:
+        for key, value in (part or {}).items():
+            old = facts.get(key)
+            if (
+                isinstance(old, dict)
+                and isinstance(value, dict)
+                and old.get("source") == SOURCE_PRINTER
+                and value.get("source") == SOURCE_PLUGIN
+            ):
+                facts[key] = {**old, "plugin": True}
+                continue
+            if (
+                isinstance(old, dict)
+                and isinstance(value, dict)
+                and old.get("source") == SOURCE_PLUGIN
+                and value.get("source") == SOURCE_PRINTER
+            ):
+                facts[key] = {**value, "plugin": True}
+                continue
+            facts[key] = value
+    return facts
+
+
+# ~~ parts and counters
+
+
+def cleanOverrides(overrides):
+    """The stored overrides with unknown values replaced by auto."""
+    overrides = overrides if isinstance(overrides, dict) else {}
+    clean = {}
+    for name, values in PROPERTY_VALUES.items():
+        value = overrides.get(name)
+        clean[name] = value if value in values else AUTO
+    return clean
+
+
+def cleanDisabled(disabled):
+    if not isinstance(disabled, (list, tuple, set)):
+        return set()
+    return {key for key in disabled if isinstance(key, str)}
+
+
+def counterAvailable(key, connector):
+    """Whether this connection can feed the counter; an unknown one feeds all."""
+    if key in GCODE_COUNTERS and connector and connector != CONNECTOR_SERIAL:
+        return False
+    return True
+
+
+def profileTools(profile):
+    extruder = (profile or {}).get("extruder") or {}
+    try:
+        count = max(1, int(extruder.get("count", 1)))
+    except (TypeError, ValueError):
+        count = 1
+    return 1 if extruder.get("sharedNozzle") else count
+
+
+def buildParts(profile, facts, disabled=(), taskUsage=None):
+    """The counted parts with their counters, in display order.
+
+    Each counter: key, available (the connection feeds it), reason when not,
+    enabled (available and not switched off) and the number of open tasks on it.
+    """
+    facts = facts or {}
+    disabled = cleanDisabled(disabled)
+    taskUsage = taskUsage or {}
+    connector = facts.get("connector")
+    heaters = profileHeaters(profile) or {"tool0"}
+
+    def counter(key):
+        available = counterAvailable(key, connector)
+        return {
+            "key": key,
+            "available": available,
+            "reason": None if available else REASON_CONNECTOR,
+            "enabled": available and key not in disabled,
+            "tasks": int(taskUsage.get(key, 0)),
+        }
+
+    parts = [
+        {
+            "key": "printer",
+            "source": SOURCE_PROFILE,
+            "detail": facts.get("model") or (profile or {}).get("model") or None,
+            "counters": [counter("printTime")],
+        },
+        {
+            "key": "motion",
+            "source": SOURCE_PROFILE,
+            "detail": None,
+            "counters": [counter("axisX"), counter("axisY"), counter("axisZ")],
+        },
+    ]
+    for index in range(profileTools(profile)):
+        counters = []
+        name = "tool%d" % index
+        if name in heaters:
+            counters.append(counter(HEATER_PREFIX + name))
+        if index == 0:
+            counters.append(counter("extrusion"))
+        parts.append(
+            {
+                "key": name,
+                "index": index,
+                "source": SOURCE_PROFILE,
+                "detail": None,
+                "counters": counters,
+            }
+        )
+    if "bed" in heaters:
+        parts.append(
+            {
+                "key": "bed",
+                "source": SOURCE_PROFILE,
+                "detail": None,
+                "counters": [counter(HEATER_PREFIX + "bed")],
+            }
+        )
+    if "chamber" in heaters:
+        parts.append(
+            {
+                "key": "chamber",
+                "source": SOURCE_PROFILE,
+                "detail": facts.get("chamberHeater")
+                if facts.get("chamberHeater") not in (None, "chamber")
+                else None,
+                "counters": [counter(HEATER_PREFIX + "chamber")],
+            }
+        )
+    return parts
+
+
+def activeCounters(profile, facts, disabled=()):
+    """The keys of every counter that is counted, shown and published."""
+    return [
+        entry["key"]
+        for part in buildParts(profile, facts, disabled)
+        for entry in part["counters"]
+        if entry["enabled"]
+    ]
+
+
+def profileWarnings(profile, facts):
+    """Where the printer reports other parts than the printer profile declares."""
+    facts = facts or {}
+    profile = profile or {}
+    warnings = []
+    tools = facts.get("tools")
+    extruder = profile.get("extruder") or {}
+    if isinstance(tools, int) and tools != profileTools(profile) and not (
+        extruder.get("sharedNozzle") and tools == 1
+    ):
+        warnings.append({"kind": "tools", "detected": tools, "profile": profileTools(profile)})
+    if facts.get("heatedBed") is True and not profile.get("heatedBed"):
+        warnings.append({"kind": "heatedBed", "detected": True, "profile": False})
+    if facts.get("heatedBed") is False and profile.get("heatedBed"):
+        warnings.append({"kind": "heatedBed", "detected": False, "profile": True})
+    if facts.get("chamberHeater") and not profile.get("heatedChamber"):
+        warnings.append({"kind": "heatedChamber", "detected": True, "profile": False})
+    return warnings
+
+
+def propertiesPayload(facts):
+    """Every property as detected: value, source, detail and whether it is assumed.
+
+    Kinematics nobody reported is unknown (value None); a part nobody reported
+    is taken as not present (value "none" without a source).
+    """
+    facts = facts or {}
+    result = {}
+    for name in PROPERTIES:
+        entry = facts.get(name)
+        if isinstance(entry, dict) and entry.get("value") in PROPERTY_VALUES[name]:
+            result[name] = {
+                "value": entry["value"],
+                "source": entry.get("source"),
+                "detail": entry.get("detail"),
+                "plugin": bool(entry.get("plugin")),
+                "assumed": bool(entry.get("assumed")),
+            }
+        else:
+            result[name] = {
+                "value": None if name == "kinematics" else "none",
+                "source": None,
+                "detail": None,
+                "plugin": False,
+                "assumed": False,
+            }
+    # An external heater the printer reports as its chamber heater is counted as that.
+    heater = result["externalChamberHeater"]
+    if heater["value"] == "pandaBreath" and heater["source"] == SOURCE_PRINTER:
+        heater["counter"] = HEATER_PREFIX + "chamber"
+    return result

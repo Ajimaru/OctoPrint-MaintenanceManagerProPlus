@@ -47,8 +47,11 @@ def counterValue(counters, key):
     return float(value) if isNumber(value) else None
 
 
-def availableCounters(counters):
-    """The counters a task can use: the fixed ones and every heater counted so far."""
+def availableCounters(counters, active=None):
+    """The counters a task can use: the counted ones (active, printer setup), or
+    without a setup the fixed ones and every heater counted so far."""
+    if active is not None:
+        return list(active)
     heaters = sorted((counters or {}).get("heaterTime") or {})
     return list(FIXED_COUNTERS) + [HEATER_PREFIX + name for name in heaters]
 
@@ -206,18 +209,21 @@ def taskState(task, counters, now):
 
     task holds counter, interval, reference, intervalDays and since (Unix
     timestamp); now is a Unix timestamp. A part whose counter is missing
-    has no progress and never makes the task due.
+    has no progress and never makes the task due; neither does one whose
+    counter is switched off (counterDisabled), which is marked disabled.
     """
     parts = {"counter": None, "days": None}
 
     if task.get("counter") and task.get("interval"):
+        disabled = bool(task.get("counterDisabled"))
         value = counterValue(counters, task["counter"])
         used = None
         progress = None
         if value is not None:
             # Whole seconds and millimetres; finer steps would only cause pushes.
             used = float(math.floor(max(0.0, value - (task.get("reference") or 0.0))))
-            progress = used / task["interval"]
+            if not disabled:
+                progress = used / task["interval"]
         progress = _roundProgress(progress)
         parts["counter"] = {
             "used": used,
@@ -225,6 +231,8 @@ def taskState(task, counters, now):
             "progress": progress,
             "status": _status(progress),
         }
+        if disabled:
+            parts["counter"]["disabled"] = True
 
     if task.get("intervalDays"):
         elapsed = max(0.0, now - task["since"])

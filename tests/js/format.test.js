@@ -650,3 +650,55 @@ test("only the trips can be reset", () => {
 test("without counters and trips the heads have no dates", () => {
     assert.deepEqual(columns(null, null).map((column) => column.detail), ["", "No print yet", "", ""]);
 });
+
+test("the printer setup decides which counters show", () => {
+    const counters = {
+        printTime: 3600,
+        axisX: 1000,
+        axisY: 2000,
+        axisZ: 300,
+        extrusion: [5000],
+        heaterTime: {bed: 60, tool0: 120}
+    };
+    const options = {labels: LABELS, locale: "en", timeFormat: "hms"};
+
+    const all = format.counterRows(counters, options).map((row) => row.label);
+    assert.ok(all.includes("X axis"));
+
+    const active = ["printTime", "heater:tool0", "heater:tool1", "heater:chamber"];
+    const rows = format.counterRows(counters, Object.assign({active: active}, options));
+    assert.deepEqual(
+        rows.map((row) => row.label),
+        ["Print time", "Hotend heater 1", "Hotend heater 2", "Chamber heater"]
+    );
+    // A heater of the setup shows before it is reported.
+    assert.equal(rows[2].text, "00:00:00");
+
+    const table = format.counterTable(counters, null, Object.assign({active: ["axisZ"]}, options));
+    assert.deepEqual(table.map((row) => row.label), ["Z axis"]);
+});
+
+test("a task on a switched off counter shows it off", () => {
+    const tasks = [
+        {
+            id: 1,
+            name: "Nozzle",
+            counter: "printTime",
+            state: {
+                status: "ok",
+                progress: 0.2,
+                counter: {used: 7200, interval: 36000, progress: null, status: "ok", disabled: true},
+                days: {used: 86400, interval: 5, progress: 0.2, status: "ok"}
+            }
+        }
+    ];
+    const rows = format.taskRows(tasks, {labels: LABELS, locale: "en", counters: []});
+    const counterPart = rows[0].parts.find((part) => part.kind === "counter");
+    const daysPart = rows[0].parts.find((part) => part.kind === "days");
+
+    assert.equal(counterPart.off, true);
+    assert.equal(counterPart.status, "off");
+    assert.equal(counterPart.percent, 100);
+    assert.equal(daysPart.off, false);
+    assert.equal(rows[0].parts[0].kind, "days");
+});

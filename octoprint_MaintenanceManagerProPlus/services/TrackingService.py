@@ -8,6 +8,7 @@ from time import perf_counter as now
 
 from octoprint.util import RepeatedTimer
 
+from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import GCODE_COUNTERS
@@ -41,6 +42,7 @@ class TrackingService:
         self.axisTraveling = None
         self.extrusionTraveling = None
         self.heaterTime = HeaterTime()
+        self.fanTime = FanTime()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
         self.trips = {}
         # Counted keys (printer setup); None counts everything.
@@ -215,6 +217,12 @@ class TrackingService:
         with self._lock:
             self.heaterTime.update(data, timestamp)
 
+    def processFanSpeeds(self, speeds):
+        """Takes the speeds of the counted fans (id -> 0..1); fans count printing or not."""
+        timestamp = now()
+        with self._lock:
+            self.fanTime.update(speeds, timestamp)
+
     def getTrackingSince(self):
         return self.trackingStartedDateTime
 
@@ -294,6 +302,9 @@ class TrackingService:
             # Whole seconds, so a push or save follows a visible change only.
             "heaterTime": {
                 name: int(seconds) for name, seconds in self.heaterTime.totals().items()
+            },
+            "fanTime": {
+                name: int(seconds) for name, seconds in self.fanTime.totals().items()
             },
         }
 
@@ -415,6 +426,7 @@ class TrackingService:
         self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
         self.extrusionTraveling = list(values["extrusion"])
         self.heaterTime = HeaterTime(values["heaterTime"])
+        self.fanTime = FanTime(values.get("fanTime"))
 
     def _loadTrips(self):
         if self._readOnly:

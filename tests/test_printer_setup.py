@@ -13,10 +13,16 @@ U1_SETTINGS = {
     "heater_generic panda_breath": {},
     "panda_breath": {},
     "purifier": {"inner_fan_name": "circulation_fan"},
-    "fan": {},
-    "fan_generic cavity_fan": {},
-    "fan_generic exhaust_fan": {},
-    "heater_fan e0_nozzle_fan": {},
+    "fan": {"pin": "e0:PB3"},
+    "fan_generic cavity_fan": {"pin": "!PC8"},
+    "fan_generic exhaust_fan": {"pin": "!PA8"},
+    "heater_fan power_fan": {
+        "pin": "!PC9",
+        "heater": ["extruder", "extruder1", "extruder2", "extruder3"],
+    },
+    "heater_fan e0_nozzle_fan": {"pin": "!e0:PB0", "heater": ["extruder"]},
+    "fan_generic e1_fan": {"pin": "e1:PB3"},
+    "heater_fan e1_nozzle_fan": {"pin": "!e1:PB0", "heater": ["extruder1"]},
     "filament_feed left": {},
     "tmc2209 extruder": {},
 }
@@ -64,7 +70,16 @@ def test_moonraker_facts_of_a_snapmaker_u1():
         "detail": "panda_breath",
     }
     assert facts["airFilter"] == {"value": "present", "source": "printer", "detail": "purifier"}
-    assert facts["fans"] == ["fan", "cavity_fan", "exhaust_fan", "e0_nozzle_fan"]
+    assert [(fan["id"], fan["role"], fan["tool"], fan["defaultOn"]) for fan in facts["fans"]] == [
+        ("fan", "part", 0, True),
+        ("cavity_fan", "other", None, False),
+        ("exhaust_fan", "other", None, False),
+        ("power_fan", "other", None, False),
+        ("e0_nozzle_fan", "hotend", 0, True),
+        ("e1_fan", "part", 1, True),
+        ("e1_nozzle_fan", "hotend", 1, True),
+    ]
+    assert facts["fans"][1]["source"] == "fan_generic cavity_fan"
 
 
 def test_moonraker_names_other_kinematics_and_a_filament_changer():
@@ -184,7 +199,7 @@ def test_the_printer_beats_a_plugin_and_both_are_noted():
 def test_a_serial_printer_counts_everything():
     parts = setup.buildParts(K9_PROFILE, {"connector": "serial"})
 
-    assert [part["key"] for part in parts] == ["printer", "motion", "tool0", "bed"]
+    assert [part["key"] for part in parts] == ["printer", "motion", "tool0", "bed", "fans"]
     assert parts[0]["detail"] == "Easythreed K9"
     assert all(entry["available"] and entry["enabled"] for entry in counters(parts).values())
     assert setup.activeCounters(K9_PROFILE, {"connector": "serial"}) == [
@@ -195,7 +210,10 @@ def test_a_serial_printer_counts_everything():
         "heater:tool0",
         "extrusion",
         "heater:bed",
+        "fan:fan0",
+        "fan:hotend0",
     ]
+    assert counters(parts)["fan:hotend0"]["assumed"] is True
 
 
 def test_bambu_and_moonraker_cannot_feed_the_gcode_counters():
@@ -218,9 +236,18 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
     parts = setup.buildParts(U1_PROFILE, facts)
 
     assert [part["key"] for part in parts] == [
-        "printer", "motion", "tool0", "tool1", "tool2", "tool3", "bed", "chamber",
+        "printer", "motion", "tool0", "tool1", "tool2", "tool3", "bed", "chamber", "fans",
     ]
-    assert parts[-1]["detail"] == "panda_breath"
+    assert parts[-2]["detail"] == "panda_breath"
+    assert [entry["key"] for entry in parts[-1]["counters"]] == [
+        "fan:fan",
+        "fan:e0_nozzle_fan",
+        "fan:e1_fan",
+        "fan:e1_nozzle_fan",
+        "fan:cavity_fan",
+        "fan:exhaust_fan",
+        "fan:power_fan",
+    ]
     assert setup.activeCounters(U1_PROFILE, facts) == [
         "printTime",
         "heater:tool0",
@@ -229,6 +256,10 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
         "heater:tool3",
         "heater:bed",
         "heater:chamber",
+        "fan:fan",
+        "fan:e0_nozzle_fan",
+        "fan:e1_fan",
+        "fan:e1_nozzle_fan",
     ]
 
 
@@ -299,3 +330,48 @@ def test_overrides_and_switches_are_cleaned():
     assert setup.cleanOverrides(None) == setup.DEFAULT_OVERRIDES
     assert setup.cleanDisabled(["axisZ", 3, None]) == {"axisZ"}
     assert setup.cleanDisabled("axisZ") == set()
+
+
+# ~~ fans
+
+
+def test_fans_off_by_default_count_only_once_switched_on():
+    facts = {"connector": "moonraker", **setup.fromMoonraker(U1_SETTINGS)}
+
+    entries = counters(setup.buildParts(U1_PROFILE, facts, enabled=["fan:cavity_fan"]))
+    assert entries["fan:cavity_fan"]["defaultOn"] is False
+    assert entries["fan:cavity_fan"]["enabled"] is True
+    assert entries["fan:exhaust_fan"]["enabled"] is False
+    # A fan on by default is switched off with the other counters.
+    active = setup.activeCounters(U1_PROFILE, facts, ["fan:fan"], ["fan:power_fan"])
+    assert "fan:fan" not in active
+    assert "fan:power_fan" in active
+
+
+def test_fan_names_stored_by_an_older_version_count_as_no_fans():
+    facts = {"connector": "moonraker", "fans": ["fan", "cavity_fan"]}
+
+    assert setup.fanList(facts) == []
+    assert "fans" not in [part["key"] for part in setup.buildParts(U1_PROFILE, facts)]
+
+
+def test_serial_fans_follow_the_printer_profile():
+    facts = {"connector": "serial", "fans": [], "fanIndices": [2]}
+    two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+
+    assert [fan["id"] for fan in setup.fanList(facts, two)] == [
+        "fan0",
+        "hotend0",
+        "hotend1",
+        "fan2",
+    ]
+    assert setup.serialFanFacts(K9_PROFILE, [2, 0, "x"]) == {
+        "fans": setup.fantime.serialFans(1, [2]),
+        "fanIndices": [2],
+    }
+
+
+def test_bambu_facts_list_the_fans_of_the_model():
+    facts = setup.fromBambu("a1_mini", {"has_ams": False})
+
+    assert [fan["id"] for fan in facts["fans"]] == ["part", "heatbreak"]

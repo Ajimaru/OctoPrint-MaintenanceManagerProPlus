@@ -12,9 +12,11 @@ STATUS_DUE = "due"
 # Order of the states; an alert is due when a task climbs in it.
 STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
-# Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>".
+# Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>",
+# fans as "fan:<id>".
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
 HEATER_PREFIX = "heater:"
+FAN_PREFIX = "fan:"
 
 NAME_MAX_LENGTH = 100
 NOTES_MAX_LENGTH = 2000
@@ -37,6 +39,8 @@ def counterValue(counters, key):
         return None
     if key.startswith(HEATER_PREFIX):
         value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX):])
+    elif key.startswith(FAN_PREFIX):
+        value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX):])
     elif key == "extrusion":
         extrusion = counters.get("extrusion") or []
         value = extrusion[0] if extrusion else None
@@ -49,11 +53,16 @@ def counterValue(counters, key):
 
 def availableCounters(counters, active=None):
     """The counters a task can use: the counted ones (active, printer setup), or
-    without a setup the fixed ones and every heater counted so far."""
+    without a setup the fixed ones and every heater and fan counted so far."""
     if active is not None:
         return list(active)
     heaters = sorted((counters or {}).get("heaterTime") or {})
-    return list(FIXED_COUNTERS) + [HEATER_PREFIX + name for name in heaters]
+    fans = sorted((counters or {}).get("fanTime") or {})
+    return (
+        list(FIXED_COUNTERS)
+        + [HEATER_PREFIX + name for name in heaters]
+        + [FAN_PREFIX + name for name in fans]
+    )
 
 
 def triggerValues(counters):

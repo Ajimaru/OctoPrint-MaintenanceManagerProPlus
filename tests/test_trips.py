@@ -20,6 +20,7 @@ BASE = {
     "axisZ": 10.0,
     "extrusion": [100.0],
     "heaterTime": {"bed": 2000, "tool0": 1500},
+    "fanTime": {"fan": 300},
 }
 NOW = {
     "trackingStarted": STARTED,
@@ -29,6 +30,7 @@ NOW = {
     "axisZ": 12.5,
     "extrusion": [130.0],
     "heaterTime": {"bed": 2700, "tool0": 2100},
+    "fanTime": {"fan": 500, "e1_fan": 40},
 }
 
 
@@ -51,6 +53,7 @@ def test_difference_is_what_was_counted_since():
         "axisZ": 2.5,
         "extrusion": [30.0],
         "heaterTime": {"bed": 700, "tool0": 600},
+        "fanTime": {"fan": 200, "e1_fan": 40},
     }
 
 
@@ -65,6 +68,15 @@ def test_a_heater_or_extruder_reported_later_counts_from_zero():
 
     assert result["extrusion"] == [30.0, 20.0]
     assert result["heaterTime"]["chamber"] == 300
+
+
+def test_counters_stored_before_fans_were_counted():
+    # A job or trip saved by an earlier version has no fan times.
+    old = {key: value for key, value in BASE.items() if key != "fanTime"}
+
+    assert difference(NOW, old)["fanTime"] == {"fan": 500, "e1_fan": 40}
+    assert difference(old, None)["fanTime"] == {}
+    assert core(old)["fanTime"] == {}
 
 
 def test_nothing_goes_below_zero():

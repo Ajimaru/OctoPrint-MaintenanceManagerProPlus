@@ -9,6 +9,7 @@ from peewee import DatabaseError, OperationalError, SqliteDatabase
 from playhouse.migrate import SchemaMigrator, migrate
 
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
+from octoprint_MaintenanceManagerProPlus.models.FanTimeModel import FanTimeModel
 from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
 from octoprint_MaintenanceManagerProPlus.models.MaintenanceLogModel import (
     MaintenanceLogModel,
@@ -29,7 +30,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 7
+CURRENT_DATABASE_SCHEME_VERSION = 8
 
 MODELS = [
     PluginMetaDataModel,
@@ -40,6 +41,7 @@ MODELS = [
     UsageDayModel,
     TripModel,
     PrinterSetupModel,
+    FanTimeModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -112,6 +114,10 @@ class DatabaseManager:
                 HeaterTimeModel.instanceName == self.instanceName
             )
             heaterTime = {heater.heater: heater.seconds for heater in heaters}
+            fans = FanTimeModel.select().where(
+                FanTimeModel.instanceName == self.instanceName
+            )
+            fanTime = {fan.fan: fan.seconds for fan in fans}
         return {
             "trackingStarted": row.trackingStarted,
             "printTime": row.printTime,
@@ -120,6 +126,7 @@ class DatabaseManager:
             "axisZ": row.axisZ,
             "extrusion": [row.extrusionT0],
             "heaterTime": heaterTime,
+            "fanTime": fanTime,
         }
 
     def saveCounters(self, values):
@@ -145,6 +152,8 @@ class DatabaseManager:
                     CountersModel.create(instanceName=self.instanceName, **fields)
                 for heater, seconds in values.get("heaterTime", {}).items():
                     self._saveHeaterTime(heater, seconds, fields["updated"])
+                for fan, seconds in values.get("fanTime", {}).items():
+                    self._saveFanTime(fan, seconds, fields["updated"])
                 self._saveUsageDay(values, fields["updated"])
 
     def loadCountersUpdated(self):
@@ -168,6 +177,23 @@ class DatabaseManager:
             HeaterTimeModel.create(
                 instanceName=self.instanceName,
                 heater=heater,
+                seconds=seconds,
+                updated=updated,
+            )
+
+    def _saveFanTime(self, fan, seconds, updated):
+        changed = (
+            FanTimeModel.update(seconds=seconds, updated=updated)
+            .where(
+                (FanTimeModel.instanceName == self.instanceName)
+                & (FanTimeModel.fan == fan)
+            )
+            .execute()
+        )
+        if changed == 0:
+            FanTimeModel.create(
+                instanceName=self.instanceName,
+                fan=fan,
                 seconds=seconds,
                 updated=updated,
             )
@@ -427,6 +453,7 @@ class DatabaseManager:
             4: self._upgradeFrom4To5,
             5: self._upgradeFrom5To6,
             6: self._upgradeFrom6To7,
+            7: self._upgradeFrom7To8,
         }
         version = fromVersion
         try:
@@ -481,6 +508,10 @@ class DatabaseManager:
 
     def _upgradeFrom6To7(self):
         # The printer setup table is new; create_tables has already made it.
+        pass
+
+    def _upgradeFrom7To8(self):
+        # The fan time table is new; create_tables has already made it.
         pass
 
     def _isReadable(self):

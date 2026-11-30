@@ -7,10 +7,10 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
 
-from octoprint_MaintenanceManagerProPlus.services import PrinterSetupService as service_module
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
 )
+from octoprint_MaintenanceManagerProPlus.utils import moonraker as moonraker_module
 
 from test_printer_setup import A1MINI_PROFILE, K9_PROFILE, U1_PROFILE, U1_SETTINGS
 
@@ -149,6 +149,16 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
         "heater:tool3",
         "heater:bed",
         "heater:chamber",
+        "fan:fan",
+        "fan:e0_nozzle_fan",
+        "fan:e1_fan",
+        "fan:e1_nozzle_fan",
+    ]
+    assert [fan["id"] for fan in service.countedFans()] == [
+        "fan",
+        "e0_nozzle_fan",
+        "e1_fan",
+        "e1_nozzle_fan",
     ]
 
 
@@ -156,21 +166,22 @@ def test_detect_asks_moonraker_when_the_connector_has_no_configuration(monkeypat
     connection = moonraker(settings={})
     response = mock.Mock()
     response.json.return_value = {"result": {"status": {"configfile": {"settings": U1_SETTINGS}}}}
-    get = mock.Mock(return_value=response)
-    monkeypatch.setattr(service_module.requests, "get", get)
+    request = mock.Mock(return_value=response)
+    monkeypatch.setattr(moonraker_module.requests, "request", request)
     service, _, _ = make(U1_PROFILE, connection)
 
     facts = service.detect()
 
     assert facts["tools"] == 4
-    url = get.call_args.args[0]
-    assert url == "http://192.0.2.10:7125/printer/objects/query"
-    assert get.call_args.kwargs["headers"] == {"X-Api-Key": "key"}
-    assert get.call_args.kwargs["params"] == {"configfile": "settings"}
+    assert request.call_args.args == ("post", "http://192.0.2.10:7125/printer/objects/query")
+    assert request.call_args.kwargs["headers"] == {"X-Api-Key": "key"}
+    assert request.call_args.kwargs["json"] == {"objects": {"configfile": ["settings"]}}
 
 
 def test_a_failing_moonraker_query_leaves_the_facts_incomplete(monkeypatch):
-    monkeypatch.setattr(service_module.requests, "get", mock.Mock(side_effect=OSError("down")))
+    monkeypatch.setattr(
+        moonraker_module.requests, "request", mock.Mock(side_effect=OSError("down"))
+    )
     service, _, _ = make(U1_PROFILE, moonraker(settings={}))
 
     facts = service.detect()
@@ -189,7 +200,13 @@ def test_detect_reads_the_bambu_connector():
     assert facts["model"] == "Bambu Lab A1 mini"
     assert facts["kinematics"]["value"] == "cartesian"
     assert facts["filamentChanger"] == {"value": "ams", "source": "printer", "detail": "AMS lite"}
-    assert plugin.changes[-1] == ["printTime", "heater:tool0", "heater:bed"]
+    assert plugin.changes[-1] == [
+        "printTime",
+        "heater:tool0",
+        "heater:bed",
+        "fan:part",
+        "fan:heatbreak",
+    ]
 
 
 def test_bambu_falls_back_to_the_firmware_model():
@@ -308,13 +325,55 @@ def test_payload_for_the_settings_tab():
     assert isinstance(payload["detectedAt"], float)
     assert payload["properties"]["externalChamberHeater"]["counter"] == "heater:chamber"
     assert payload["properties"]["externalChamberHeater"]["plugin"] is True
-    assert payload["fans"][0] == "fan"
+    assert payload["fans"][0]["id"] == "fan"
+    assert payload["fans"][0]["role"] == "part"
     tool3 = [part for part in payload["parts"] if part["key"] == "tool3"][0]
     assert tool3["counters"][0] == {
         "key": "heater:tool3",
         "available": True,
         "reason": None,
+        "defaultOn": True,
         "enabled": False,
         "tasks": 1,
     }
     assert payload["warnings"] == []
+
+
+def test_a_further_serial_fan_is_detected_and_kept(monkeypatch):
+    import threading
+
+    connection = SimpleNamespace(connector="serial", name="Serial Connection")
+    database = FakeDatabase()
+    service, plugin, _ = make(
+        K9_PROFILE, connection, firmware={"name": "Marlin", "data": {}}, database=database
+    )
+    started = []
+    monkeypatch.setattr(
+        threading.Thread, "start", lambda thread: started.append(thread) or thread.run()
+    )
+
+    assert service.noteSerialFan(2) is True
+    assert service.noteSerialFan(2) is False
+    assert service.noteSerialFan(0) is False
+
+    assert len(started) == 1
+    facts = database.saved[-1][0]
+    assert facts["fanIndices"] == [2]
+    assert [fan["id"] for fan in service.fans()] == ["fan0", "hotend0", "fan2"]
+    # Off by default: listed, not counted.
+    assert [fan["id"] for fan in service.countedFans()] == ["fan0", "hotend0"]
+
+    stored = FakeDatabase({"facts": facts, "detectedAt": None})
+    restarted, _, _ = make(K9_PROFILE, connection, database=stored)
+    restarted.initialize()
+    assert [fan["id"] for fan in restarted.fans()] == ["fan0", "hotend0", "fan2"]
+
+
+def test_switched_on_fans_come_from_the_settings():
+    connection = SimpleNamespace(connector="serial", name="Serial Connection")
+    settings = FakeSettings({"enabledCounters": ["fan:fan2"], "disabledCounters": ["fan:hotend0"]})
+    stored = {"facts": {"connector": "serial", "fanIndices": [2]}, "detectedAt": None}
+    service, _, _ = make(K9_PROFILE, connection, settings=settings, database=FakeDatabase(stored))
+    service.initialize()
+
+    assert [fan["id"] for fan in service.countedFans()] == ["fan0", "fan2"]

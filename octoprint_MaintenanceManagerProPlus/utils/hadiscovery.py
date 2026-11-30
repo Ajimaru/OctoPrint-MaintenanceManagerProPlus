@@ -57,10 +57,16 @@ def _counter(name, template, deviceClass, unit, icon, precision=0):
     }
 
 
-def entities(heaters, tasks, alerts, active=None):
+def objectIdPart(value):
+    """A fan id as part of an object id: lower case letters, digits and underscores."""
+    return re.sub(r"[^a-z0-9_]", "_", str(value).lower())
+
+
+def entities(heaters, tasks, alerts, active=None, fans=None):
     """(component, objectId, topic kind, config) of every entity.
 
-    heaters are OctoPrint heater names, tasks (id, name) pairs; the alert event
+    heaters are OctoPrint heater names, fans (id, name) pairs and tasks (id, name)
+    pairs; the alert event
     exists only while alerts are on. active holds the counted keys of the
     printer setup; None has every counter. Topic kind state, tasks or alert
     names the topic the entity reads.
@@ -133,6 +139,21 @@ def entities(heaters, tasks, alerts, active=None):
                 ),
             )
         )
+    for fanId, name in fans or []:
+        result.append(
+            (
+                "sensor",
+                "fan_" + objectIdPart(fanId),
+                "state",
+                _counter(
+                    name,
+                    "{{ value_json.fan_on_time.get('%s') }}" % str(fanId).replace("'", ""),
+                    "duration",
+                    "s",
+                    "mdi:fan",
+                ),
+            )
+        )
     result.append(
         (
             "sensor",
@@ -202,7 +223,7 @@ def entities(heaters, tasks, alerts, active=None):
     return result
 
 
-def buildConfigs(identity, heaters, tasks, alerts, version, active=None):
+def buildConfigs(identity, heaters, tasks, alerts, version, active=None, fans=None):
     """Config topic to JSON payload for every entity; empty while discovery is off."""
     if not identity.discovery:
         return {}
@@ -214,7 +235,7 @@ def buildConfigs(identity, heaters, tasks, alerts, version, active=None):
     device = identity.device(PRODUCT, MODEL, version)
     origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
     configs = {}
-    for component, objectId, kind, fields in entities(heaters, tasks, alerts, active):
+    for component, objectId, kind, fields in entities(heaters, tasks, alerts, active, fans):
         config = {
             **fields,
             "unique_id": "%s_%s" % (identity.deviceId, objectId),

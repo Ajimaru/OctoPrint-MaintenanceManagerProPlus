@@ -15,17 +15,20 @@ def core(snapshot):
         "axisZ": snapshot["axisZ"],
         "extrusion": list(snapshot["extrusion"]),
         "heaterTime": dict(snapshot["heaterTime"]),
+        "fanTime": dict(snapshot.get("fanTime") or {}),
     }
 
 
 def difference(current, baseline):
     """What current counted since baseline, in the same form; nothing goes below zero.
 
-    A counter that baseline lacks (a heater or extruder reported later) counts from zero.
+    A counter that baseline lacks (a heater, fan or extruder reported later) counts
+    from zero; one that current lacks (stored before it was counted) is left out.
     """
     baseline = baseline or {}
     baseExtrusion = baseline.get("extrusion") or []
     baseHeaters = baseline.get("heaterTime") or {}
+    baseFans = baseline.get("fanTime") or {}
     return {
         "printTime": _minus(current["printTime"], baseline.get("printTime")),
         "axisX": _minus(current["axisX"], baseline.get("axisX")),
@@ -38,6 +41,10 @@ def difference(current, baseline):
         "heaterTime": {
             name: _minus(seconds, baseHeaters.get(name))
             for name, seconds in current["heaterTime"].items()
+        },
+        "fanTime": {
+            name: _minus(seconds, baseFans.get(name))
+            for name, seconds in (current.get("fanTime") or {}).items()
         },
     }
 

@@ -192,6 +192,46 @@ test("a heater a job lacks shows zero", () => {
     assert.deepEqual(chamber.cells, ["1m 30s", "0s", "0s", "0s"]);
 });
 
+// The fans of a printer with two tool heads, as the printer setup lists them.
+const FAN_LABELS = {
+    ...LABELS,
+    partFan: "Part cooling fan",
+    hotendFan: "Hotend fan",
+    auxFan: "Auxiliary fan",
+    chamberFan: "Chamber fan",
+    fan: "Fan",
+    fans: [
+        {id: "fan", role: "part", tool: 0},
+        {id: "e0_nozzle_fan", role: "hotend", tool: 0},
+        {id: "e1_fan", role: "part", tool: 1},
+        {id: "cavity_fan", role: "other", tool: null}
+    ]
+};
+
+test("fans show in the table only, after the heaters", () => {
+    const counters = {...COUNTERS, fanTime: {fan: 3600, e0_nozzle_fan: 60, e1_fan: 0, fan2: 5}};
+    const trips = {...TRIPS, a: {startedAt: 1, counters: {...JOB_COUNTERS, fanTime: {fan: 600}}}};
+    const options = {labels: FAN_LABELS, locale: "en", timeFormat: "dhms"};
+    const tableRows = format.counterTable(counters, trips, options);
+
+    assert.deepEqual(
+        tableRows.map((row) => row.label).slice(3, 9),
+        ["Part cooling fan 1", "Hotend fan 1", "Part cooling fan 2", "cavity_fan", "Fan 2", "X axis"]
+    );
+    assert.deepEqual(tableRows[3].cells, ["1h 00m 00s", "0s", "10m 00s", "0s"]);
+    assert.ok(format.counterRows(counters, options).every((row) => row.label.indexOf("fan") === -1));
+});
+
+test("only the counted fans show", () => {
+    const rowsShown = format.counterTable({...COUNTERS, fanTime: {fan: 1}}, null, {
+        labels: FAN_LABELS,
+        locale: "en",
+        timeFormat: "dhms",
+        active: ["printTime", "fan:e0_nozzle_fan"]
+    });
+    assert.deepEqual(rowsShown.map((row) => row.label), ["Print time", "Hotend fan 1"]);
+});
+
 test("several extruders get a row each in every column", () => {
     const counters = {...COUNTERS, extrusion: [152.3, 20]};
     const trips = {...TRIPS, a: {startedAt: 1, counters: {...JOB_COUNTERS, extrusion: [1, 2]}}};
@@ -217,6 +257,7 @@ const TASK_LABELS = {
 test("trigger counters are times or distances", () => {
     assert.equal(format.counterKind("printTime"), "time");
     assert.equal(format.counterKind("heater:tool0"), "time");
+    assert.equal(format.counterKind("fan:e1_fan"), "time");
     assert.equal(format.counterKind("axisX"), "distance");
     assert.equal(format.counterKind("extrusion"), "distance");
 });
@@ -230,6 +271,12 @@ test("trigger counters are named like the counter rows", () => {
     assert.equal(format.counterLabel("heater:tool0", TASK_LABELS, 4), "Hotend heater 1");
     assert.equal(format.counterLabel("heater:tool3", TASK_LABELS, 4), "Hotend heater 4");
     assert.equal(format.counterLabel("heater:tool1", TASK_LABELS, 1), "Hotend heater 2");
+    assert.equal(format.counterLabel("fan:e1_fan", FAN_LABELS, 1), "Part cooling fan 2");
+    assert.equal(format.counterLabel("fan:cavity_fan", FAN_LABELS, 1), "cavity_fan");
+    assert.equal(format.counterLabel("fan:fan3", FAN_LABELS, 1), "Fan 3");
+    const single = {...FAN_LABELS, fans: [{id: "part", role: "part", tool: 0}, {id: "chamber", role: "chamber"}]};
+    assert.equal(format.counterLabel("fan:part", single, 1), "Part cooling fan");
+    assert.equal(format.counterLabel("fan:chamber", single, 1), "Chamber fan");
     assert.equal(format.counterLabel("odd", TASK_LABELS, 1), "odd");
 });
 

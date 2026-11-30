@@ -7,8 +7,9 @@ changer, air filter, fans) and decides which counters it can feed at all.
 
 import re
 
+from octoprint_MaintenanceManagerProPlus.utils import fantime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
-from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
 
 AUTO = "auto"
 
@@ -135,6 +136,17 @@ def fromSerial(firmwareData=None, capabilities=None):
     return facts
 
 
+def serialFanFacts(profile, indices=()):
+    """The fans of a serial printer: per printer profile tool, plus M106 fans seen."""
+    indices = sorted(
+        {int(index) for index in (indices or ()) if isinstance(index, int) and index > 0}
+    )
+    return {
+        "fans": fantime.serialFans(profileTools(profile), indices),
+        "fanIndices": indices,
+    }
+
+
 def fromMoonraker(settings):
     """Facts from Klipper's configuration (configfile.settings, lower-case sections)."""
     if not isinstance(settings, dict) or not settings:
@@ -174,15 +186,7 @@ def fromMoonraker(settings):
             "pandaBreath", SOURCE_PRINTER, "panda_breath"
         )
 
-    fans = []
-    if "fan" in settings:
-        fans.append("fan")
-    fans.extend(
-        name.split(" ", 1)[1]
-        for name in settings
-        if name.startswith(KLIPPER_FAN_PREFIXES)
-    )
-    facts["fans"] = fans
+    facts["fans"] = fantime.klipperFans(settings)
 
     filters = [
         name.split(" ", 1)[-1]
@@ -219,6 +223,7 @@ def fromBambu(model, capabilities=None, amsModels=None):
         facts["kinematics"] = fact(kinematics, SOURCE_PRINTER)
         facts["tools"] = nozzles
         facts["chamberHeater"] = "chamber" if chamber else None
+        facts["fans"] = fantime.bambuFans(key)
     if capabilities.get("has_dual_extruder"):
         facts["tools"] = 2
 
@@ -293,6 +298,47 @@ def cleanDisabled(disabled):
     return {key for key in disabled if isinstance(key, str)}
 
 
+# Same shape: the counters switched on that are off by default.
+cleanEnabled = cleanDisabled
+
+FAN_ROLE_ORDER = (
+    fantime.ROLE_PART,
+    fantime.ROLE_HOTEND,
+    fantime.ROLE_AUX,
+    fantime.ROLE_CHAMBER,
+    fantime.ROLE_OTHER,
+)
+
+
+def fanList(facts, profile=None):
+    """The fans of the facts, tool fans by tool first, then the others as found.
+
+    A serial printer's hotend fans follow the printer profile, so with a profile
+    they are worked out from it. Facts stored by versions before fans were counted
+    hold names only; they count as no fans until the printer is detected again.
+    """
+    facts = facts or {}
+    if facts.get("connector") == CONNECTOR_SERIAL and profile:
+        fans = serialFanFacts(profile, facts.get("fanIndices"))["fans"]
+    else:
+        fans = facts.get("fans")
+    if not fantime.isFanList(fans):
+        return []
+
+    def order(item):
+        index, fan = item
+        tool = fan.get("tool")
+        role = fan.get("role")
+        return (
+            tool is None,
+            tool if isinstance(tool, int) else 0,
+            FAN_ROLE_ORDER.index(role) if role in FAN_ROLE_ORDER else len(FAN_ROLE_ORDER),
+            index,
+        )
+
+    return [fan for _, fan in sorted(enumerate(fans), key=order)]
+
+
 def counterAvailable(key, connector):
     """Whether this connection can feed the counter; an unknown one feeds all."""
     if key in GCODE_COUNTERS and connector and connector != CONNECTOR_SERIAL:
@@ -309,26 +355,32 @@ def profileTools(profile):
     return 1 if extruder.get("sharedNozzle") else count
 
 
-def buildParts(profile, facts, disabled=(), taskUsage=None):
+def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
     """The counted parts with their counters, in display order.
 
     Each counter: key, available (the connection feeds it), reason when not,
-    enabled (available and not switched off) and the number of open tasks on it.
+    defaultOn, enabled (available and switched on) and the number of open tasks
+    on it. A counter that is on by default is switched on unless in disabled, one
+    that is off by default only when in enabled.
     """
     facts = facts or {}
     disabled = cleanDisabled(disabled)
+    enabled = cleanEnabled(enabled)
     taskUsage = taskUsage or {}
     connector = facts.get("connector")
     heaters = profileHeaters(profile) or {"tool0"}
 
-    def counter(key):
+    def counter(key, defaultOn=True, **extra):
         available = counterAvailable(key, connector)
+        switchedOn = key not in disabled if defaultOn else key in enabled
         return {
             "key": key,
             "available": available,
             "reason": None if available else REASON_CONNECTOR,
-            "enabled": available and key not in disabled,
+            "defaultOn": defaultOn,
+            "enabled": available and switchedOn,
             "tasks": int(taskUsage.get(key, 0)),
+            **extra,
         }
 
     parts = [
@@ -381,14 +433,31 @@ def buildParts(profile, facts, disabled=(), taskUsage=None):
                 "counters": [counter(HEATER_PREFIX + "chamber")],
             }
         )
+    fans = fanList(facts, profile)
+    if fans:
+        parts.append(
+            {
+                "key": "fans",
+                "source": SOURCE_PRINTER,
+                "detail": None,
+                "counters": [
+                    counter(
+                        FAN_PREFIX + fan["id"],
+                        defaultOn=bool(fan.get("defaultOn")),
+                        assumed=bool(fan.get("assumed")),
+                    )
+                    for fan in fans
+                ],
+            }
+        )
     return parts
 
 
-def activeCounters(profile, facts, disabled=()):
+def activeCounters(profile, facts, disabled=(), enabled=()):
     """The keys of every counter that is counted, shown and published."""
     return [
         entry["key"]
-        for part in buildParts(profile, facts, disabled)
+        for part in buildParts(profile, facts, disabled, enabled=enabled)
         for entry in part["counters"]
         if entry["enabled"]
     ]

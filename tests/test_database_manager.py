@@ -24,6 +24,7 @@ VALUES = {
     "axisZ": 12.4,
     "extrusion": [152.3],
     "heaterTime": {"bed": 5400, "tool0": 4000},
+    "fanTime": {"fan": 1200, "e0_nozzle_fan": 3000},
 }
 
 
@@ -626,6 +627,8 @@ def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):
         "extrusion": 152.3,
         "heater:bed": 5400.0,
         "heater:tool0": 4000.0,
+        "fan:fan": 1200.0,
+        "fan:e0_nozzle_fan": 3000.0,
     }
 
 
@@ -798,8 +801,53 @@ def test_a_scheme_6_database_gets_the_printer_setup_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 7" in caplog.text
+    assert "Upgraded the counter database to scheme version 8" in caplog.text
     assert manager.loadCounters() == VALUES
     assert manager.loadPrinterSetup() is None
     manager.savePrinterSetup({"connector": "serial"}, datetime(2026, 11, 30))
     assert manager.loadPrinterSetup()["facts"] == {"connector": "serial"}
+
+
+# ~~ fan run time and scheme 8
+
+
+def test_fan_time_is_one_row_per_fan(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters({**VALUES, "fanTime": {"fan": 10, "e1_fan": 20}})
+    manager.saveCounters({**VALUES, "fanTime": {"fan": 11, "e1_fan": 20, "fan1": 5}})
+
+    assert manager.loadCounters()["fanTime"] == {"fan": 11, "e1_fan": 20, "fan1": 5}
+    assert query(
+        tmp_path,
+        "SELECT fan, seconds FROM mmpp_fantimemodel ORDER BY fan",
+    ) == [("e1_fan", 20), ("fan", 11), ("fan1", 5)]
+
+
+def test_fan_time_of_each_instance_is_kept_apart(tmp_path):
+    open_manager(tmp_path, "K9").saveCounters(VALUES)
+    u1 = open_manager(tmp_path, "U1")
+    u1.saveCounters({**VALUES, "fanTime": {"e1_fan": 7}})
+
+    assert open_manager(tmp_path, "K9").loadCounters()["fanTime"] == VALUES["fanTime"]
+    assert u1.loadCounters()["fanTime"] == {"e1_fan": 7}
+
+
+def test_a_scheme_7_database_gets_the_fan_time_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters({**VALUES, "fanTime": {}})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_fantimemodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='7' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 8" in caplog.text
+    assert manager.loadCounters() == {**VALUES, "fanTime": {}}
+    manager.saveCounters(VALUES)
+    assert manager.loadCounters() == VALUES

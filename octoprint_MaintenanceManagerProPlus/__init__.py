@@ -12,6 +12,7 @@ from octoprint.util.version import get_octoprint_version_string, is_octoprint_co
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
 from octoprint_MaintenanceManagerProPlus.services.MqttService import DEFAULT_TOPIC, MqttService
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
@@ -45,6 +46,7 @@ class MaintenanceManagerProPlusPlugin(
     def __init__(self):
         self.mqttService = None
         self.setupService = None
+        self.fanService = None
         self._instanceName = None
 
     def initialize(self):
@@ -68,8 +70,11 @@ class MaintenanceManagerProPlusPlugin(
         self.taskService.initialize()
         self.setupService = PrinterSetupService(self, self.databaseManager, self._logger)
         self.setupService.initialize()
+        self.fanService = FanService(
+            self, self.trackingService, self.setupService, self._logger
+        )
         self.temperatureListener = TemperatureListener(
-            self.trackingService, self._countedHeaters
+            self.trackingService, self._countedHeaters, self.fanService.noteTemperatures
         )
 
     def _countedHeaters(self):
@@ -83,6 +88,21 @@ class MaintenanceManagerProPlusPlugin(
         if setupService is None:
             return None
         return setupService.activeCounters()
+
+    def fanInfo(self):
+        """Every fan of the printer setup (id, role, tool, assumed), for the labels."""
+        setupService = getattr(self, "setupService", None)
+        if setupService is None:
+            return []
+        return [
+            {
+                "id": fan["id"],
+                "role": fan.get("role"),
+                "tool": fan.get("tool"),
+                "assumed": bool(fan.get("assumed")),
+            }
+            for fan in setupService.fans()
+        ]
 
     def on_counters_changed(self, active):
         """The printer setup counts other counters now."""
@@ -145,12 +165,16 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
+        if self.fanService is not None:
+            self.fanService.start()
         # A printer connected before the plugin started.
         if self.setupService is not None and self._printer.current_connection is not None:
             self.setupService.detectSoon()
 
     def on_shutdown(self):
         self._printer.unregister_callback(self.temperatureListener)
+        if self.fanService is not None:
+            self.fanService.shutdown()
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         if self.mqttService is not None:
@@ -185,6 +209,7 @@ class MaintenanceManagerProPlusPlugin(
                 "counters": self.countersPayload(values),
                 "trips": self.tripsPayload(trips),
                 "active": self.activeCounters(),
+                "fans": self.fanInfo(),
             },
         )
 
@@ -251,8 +276,14 @@ class MaintenanceManagerProPlusPlugin(
 
     def on_event(self, event, payload):
         if event == Events.CONNECTED:
+            if self.fanService is not None:
+                self.fanService.connected()
             if self.setupService is not None:
                 self.setupService.detectSoon()
+            return
+        if event == Events.DISCONNECTED:
+            if self.fanService is not None:
+                self.fanService.disconnected()
             return
         if event == Events.PRINTER_PROFILE_MODIFIED:
             if self.setupService is not None:
@@ -287,6 +318,8 @@ class MaintenanceManagerProPlusPlugin(
         self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs
     ):
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
+        if self.fanService is not None:
+            self.fanService.noteGCode(cmd)
 
     ##~~ Permissions hook
     def get_additional_permissions(self, *args, **kwargs):
@@ -331,6 +364,8 @@ class MaintenanceManagerProPlusPlugin(
             printStartWarning=False,
             # Printer setup: counters switched off by the user, by counter key.
             disabledCounters=[],
+            # Printer setup: counters that are off by default (most fans) switched on.
+            enabledCounters=[],
             # Printer setup: "auto" takes what was detected, else the value set here.
             setupOverrides=dict(DEFAULT_OVERRIDES),
             # Filled on first start, see _resolveInstanceName().

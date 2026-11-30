@@ -17,6 +17,7 @@ VALUES = {
     "axisZ": 12.4,
     "extrusion": [152.3],
     "heaterTime": {"bed": 5400, "tool0": 4000},
+    "fanTime": {"fan0": 3000, "hotend0": 4100},
 }
 
 JOB_COUNTERS = {
@@ -99,6 +100,8 @@ def configs(**kwargs):
         kwargs.pop("tasks", [(1, "Nozzle"), (3, "Belts")]),
         kwargs.pop("alerts", True),
         "1.0.0",
+        kwargs.pop("active", None),
+        kwargs.pop("fans", None),
     )
     return {topic: json.loads(payload) for topic, payload in raw.items()}
 
@@ -127,6 +130,7 @@ def test_counters_message():
     assert message["total_print_time"] == 3600
     assert message["axis_movement"] == {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3}
     assert message["heater_on_time"] == {"bed": 5400, "tool0": 4000}
+    assert message["fan_on_time"] == {"fan0": 3000, "hotend0": 4100}
     assert message["job"] == {
         "started": local(datetime(2026, 11, 29, 14, 2, 0)),
         "ended": local(datetime(2026, 11, 29, 14, 12, 0)),
@@ -134,6 +138,7 @@ def test_counters_message():
         "total_print_time": 600,
         "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
         "heater_on_time": {"bed": 700, "tool0": 650},
+        "fan_on_time": {},
     }
     assert message["trip_a"]["since"] == local(datetime(2026, 11, 29, 9, 0, 0))
     assert message["trip_b"]["axis_movement"]["e"] == 152.3
@@ -368,11 +373,41 @@ def test_counter_payload_leaves_out_what_is_not_counted():
         "axisZ": 3.0,
         "extrusion": [4.0],
         "heaterTime": {"bed": 5, "tool0": 6},
+        "fanTime": {"fan": 7, "cavity_fan": 8},
     }
-    assert mqttpayloads.mqttCounters(values, ["heater:tool0"]) == {"heater_on_time": {"tool0": 6}}
+    assert mqttpayloads.mqttCounters(values, ["heater:tool0", "fan:fan"]) == {
+        "heater_on_time": {"tool0": 6},
+        "fan_on_time": {"fan": 7},
+    }
     assert mqttpayloads.mqttCounters(values)["axis_movement"] == {
         "x": 1.0,
         "y": 2.0,
         "z": 3.0,
         "e": 4.0,
     }
+
+
+def test_one_sensor_per_counted_fan():
+    found = configs(fans=[("fan0", "Part cooling fan"), ("e1 nozzle-fan", "Hotend fan 2")])
+
+    part = found["homeassistant/sensor/mmpp_k9/fan_fan0/config"]
+    assert part["name"] == "Part cooling fan"
+    assert part["device_class"] == "duration"
+    assert part["unit_of_measurement"] == "s"
+    assert part["state_class"] == "total_increasing"
+    assert render(part["value_template"], {"fan_on_time": {"fan0": 3000}}) == "3000"
+    hotend = found["homeassistant/sensor/mmpp_k9/fan_e1_nozzle_fan/config"]
+    assert render(hotend["value_template"], {"fan_on_time": {"e1 nozzle-fan": 12}}) == "12"
+    assert not any("/fan_" in topic for topic in configs())
+
+
+def test_fan_labels_follow_the_tab():
+    from octoprint_MaintenanceManagerProPlus.utils.fantime import fanEntry, fanLabel
+
+    assert fanLabel(fanEntry("fan0", "part", 0), 1) == "Part cooling fan"
+    assert fanLabel(fanEntry("e1_fan", "part", 1), 4) == "Part cooling fan 2"
+    assert fanLabel(fanEntry("hotend0", "hotend", 0, assumed=True), 1) == "Hotend fan"
+    assert fanLabel(fanEntry("chamber", "chamber"), 1) == "Chamber fan"
+    assert fanLabel(fanEntry("aux", "aux"), 1) == "Auxiliary fan"
+    assert fanLabel(fanEntry("fan2", "other"), 1) == "Fan 2"
+    assert fanLabel(fanEntry("cavity_fan", "other"), 4) == "cavity_fan"

@@ -7,6 +7,7 @@
  * Author: Ajimaru
  * License: AGPLv3
  */
+/* global module */
 (function (root) {
     "use strict";
 
@@ -61,7 +62,9 @@
 
     // Same as Identity.device() in mqttcore.py.
     function deviceName(product, instance) {
-        return product + " (" + (String(instance || "").trim() || slugify(instance)) + ")";
+        return (
+            product + " (" + (String(instance || "").trim() || slugify(instance)) + ")"
+        );
     }
 
     function ageText(seconds, t) {
@@ -94,7 +97,11 @@
             : {state: "warn", text: t("missing")};
         var broker;
         if (!status.pluginInstalled || !status.enabled) {
-            broker = {state: "off", text: status.enabled ? t("unknown") : t("MQTT off"), detail: ""};
+            broker = {
+                state: "off",
+                text: status.enabled ? t("unknown") : t("MQTT off"),
+                detail: ""
+            };
         } else if (status.connected === true) {
             broker = {state: "ok", text: t("connected"), detail: ""};
         } else if (status.connected === false) {
@@ -114,9 +121,10 @@
         } else if (status.entities > 0) {
             ha = {
                 state: "ok",
-                text: status.entities === 1
-                    ? t("1 entity")
-                    : t("%(n)s entities").replace("%(n)s", status.entities)
+                text:
+                    status.entities === 1
+                        ? t("1 entity")
+                        : t("%(n)s entities").replace("%(n)s", status.entities)
             };
         } else {
             ha = {state: "off", text: t("not announced")};
@@ -136,9 +144,11 @@
      * options.defaults: {base, prefix}; options.interval: {min, max, step}
      */
     function createSettings(ko, options) {
-        var t = options.gettext || function (text) {
-            return text;
-        };
+        var t =
+            options.gettext ||
+            function (text) {
+                return text;
+            };
         var self = {};
 
         function setting(key) {
@@ -200,7 +210,12 @@
         });
         self.topics = ko.pureComputed(function () {
             var base = cleanTopic(self.base(), self.defaults.base || "");
-            return topicList(base, self.instanceShown(), Boolean(self.append()), options.topics());
+            return topicList(
+                base,
+                self.instanceShown(),
+                Boolean(self.append()),
+                options.topics()
+            );
         });
         self.deviceName = ko.pureComputed(function () {
             return deviceName(options.product || "", self.instanceShown());
@@ -217,7 +232,9 @@
             };
             request.then(function (response) {
                 self.status((response && response.status) || null);
-                self.instancePlaceholder((response && response.instancePlaceholder) || "");
+                self.instancePlaceholder(
+                    (response && response.instancePlaceholder) || ""
+                );
                 done();
             }, done);
         };

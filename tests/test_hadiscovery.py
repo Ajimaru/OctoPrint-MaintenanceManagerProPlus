@@ -341,3 +341,38 @@ def test_without_the_instance_name_the_topics_stay_on_the_base():
     config = result["homeassistant/sensor/mmpp_k9/print_time/config"]
     assert config["state_topic"] == "octoprint/plugin/MaintenanceManagerProPlus"
     assert config["availability_topic"].endswith("MaintenanceManagerProPlus/status")
+
+
+def test_entities_follow_the_counted_keys():
+    from octoprint_MaintenanceManagerProPlus.utils import hadiscovery
+
+    names = [
+        objectId
+        for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False, ["heater:bed", "axisZ"])
+    ]
+    assert names[:2] == ["axis_z", "heater_bed"]
+    assert "print_time" not in names
+    assert "extruder" not in names
+
+    every = [objectId for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False)]
+    assert every[:5] == ["print_time", "axis_x", "axis_y", "axis_z", "extruder"]
+
+
+def test_counter_payload_leaves_out_what_is_not_counted():
+    from octoprint_MaintenanceManagerProPlus.utils import mqttpayloads
+
+    values = {
+        "printTime": 10,
+        "axisX": 1.0,
+        "axisY": 2.0,
+        "axisZ": 3.0,
+        "extrusion": [4.0],
+        "heaterTime": {"bed": 5, "tool0": 6},
+    }
+    assert mqttpayloads.mqttCounters(values, ["heater:tool0"]) == {"heater_on_time": {"tool0": 6}}
+    assert mqttpayloads.mqttCounters(values)["axis_movement"] == {
+        "x": 1.0,
+        "y": 2.0,
+        "z": 3.0,
+        "e": 4.0,
+    }

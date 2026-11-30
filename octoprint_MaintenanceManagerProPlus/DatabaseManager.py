@@ -19,6 +19,9 @@ from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.PrinterSetupModel import (
+    PrinterSetupModel,
+)
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
 from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
@@ -26,7 +29,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 6
+CURRENT_DATABASE_SCHEME_VERSION = 7
 
 MODELS = [
     PluginMetaDataModel,
@@ -36,6 +39,7 @@ MODELS = [
     MaintenanceLogModel,
     UsageDayModel,
     TripModel,
+    PrinterSetupModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -247,6 +251,27 @@ class DatabaseManager:
                 if changed == 0:
                     TripModel.create(instanceName=self.instanceName, trip=key, **fields)
 
+    # ~~ printer setup
+
+    def loadPrinterSetup(self):
+        """The facts last detected for this instance and when, or None."""
+        with self._database.connection_context():
+            row = PrinterSetupModel.get_or_none(
+                PrinterSetupModel.instanceName == self.instanceName
+            )
+            if row is None:
+                return None
+            return {"facts": json.loads(row.facts or "{}"), "detectedAt": row.detectedAt}
+
+    def savePrinterSetup(self, facts, detectedAt):
+        fields = {"facts": json.dumps(facts, sort_keys=True), "detectedAt": detectedAt}
+        own = PrinterSetupModel.instanceName == self.instanceName
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = PrinterSetupModel.update(**fields).where(own).execute()
+                if changed == 0:
+                    PrinterSetupModel.create(instanceName=self.instanceName, **fields)
+
     # ~~ maintenance tasks
 
     def loadTasks(self):
@@ -401,6 +426,7 @@ class DatabaseManager:
             3: self._upgradeFrom3To4,
             4: self._upgradeFrom4To5,
             5: self._upgradeFrom5To6,
+            6: self._upgradeFrom6To7,
         }
         version = fromVersion
         try:
@@ -451,6 +477,10 @@ class DatabaseManager:
 
     def _upgradeFrom5To6(self):
         # The job and trip table is new; create_tables has already made it.
+        pass
+
+    def _upgradeFrom6To7(self):
+        # The printer setup table is new; create_tables has already made it.
         pass
 
     def _isReadable(self):

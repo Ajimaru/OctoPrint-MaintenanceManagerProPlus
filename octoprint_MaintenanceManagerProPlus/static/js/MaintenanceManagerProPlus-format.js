@@ -99,11 +99,29 @@
         return Object.prototype.hasOwnProperty.call(heaters, name);
     }
 
-    // The counters to show, times first, then distances; each with how to read its value.
-    // Heaters appear once the printer has reported them; hotends are numbered from 1
-    // unless the first one is the only one.
-    function counterSpecs(counters, labels) {
-        var heaters = counters.heaterTime || {};
+    // The counters to show, times first, then distances; each with its key and how to
+    // read its value. active lists the counted keys (printer setup): only those show,
+    // heaters included before they are reported. Without it heaters appear once the
+    // printer has reported them. Hotends are numbered from 1 unless the first one is
+    // the only one.
+    function counterSpecs(counters, labels, active) {
+        var heaters = {};
+        Object.keys(counters.heaterTime || {}).forEach(function (name) {
+            heaters[name] = true;
+        });
+        var counted = function () {
+            return true;
+        };
+        if (Array.isArray(active)) {
+            counted = function (key) {
+                return active.indexOf(key) !== -1;
+            };
+            active.forEach(function (key) {
+                if (String(key).indexOf("heater:") === 0) {
+                    heaters[key.slice("heater:".length)] = true;
+                }
+            });
+        }
         var heater = function (name) {
             return function (values) {
                 return (values.heaterTime || {})[name];
@@ -115,9 +133,9 @@
             };
         };
 
-        var specs = [{label: labels.printTime, kind: "time", value: field("printTime")}];
+        var specs = [{key: "printTime", label: labels.printTime, kind: "time", value: field("printTime")}];
         if (hasHeater(heaters, "bed")) {
-            specs.push({label: labels.bedHeater, kind: "time", value: heater("bed")});
+            specs.push({key: "heater:bed", label: labels.bedHeater, kind: "time", value: heater("bed")});
         }
         var tools = Object.keys(heaters)
             .map(toolIndex)
@@ -132,18 +150,19 @@
             if (tools.length > 1 || index > 0) {
                 label += " " + (index + 1);
             }
-            specs.push({label: label, kind: "time", value: heater("tool" + index)});
+            specs.push({key: "heater:tool" + index, label: label, kind: "time", value: heater("tool" + index)});
         });
         if (hasHeater(heaters, "chamber")) {
-            specs.push({label: labels.chamberHeater, kind: "time", value: heater("chamber")});
+            specs.push({key: "heater:chamber", label: labels.chamberHeater, kind: "time", value: heater("chamber")});
         }
 
-        specs.push({label: labels.axisX, kind: "distance", value: field("axisX")});
-        specs.push({label: labels.axisY, kind: "distance", value: field("axisY")});
-        specs.push({label: labels.axisZ, kind: "distance", value: field("axisZ")});
+        specs.push({key: "axisX", label: labels.axisX, kind: "distance", value: field("axisX")});
+        specs.push({key: "axisY", label: labels.axisY, kind: "distance", value: field("axisY")});
+        specs.push({key: "axisZ", label: labels.axisZ, kind: "distance", value: field("axisZ")});
         var count = counters.extrusion && counters.extrusion.length ? counters.extrusion.length : 1;
         extruderLabels(count, labels.extruder).forEach(function (label, index) {
             specs.push({
+                key: "extrusion",
                 label: label,
                 kind: "distance",
                 value: function (values) {
@@ -152,7 +171,9 @@
                 }
             });
         });
-        return specs;
+        return specs.filter(function (spec) {
+            return counted(spec.key);
+        });
     }
 
     function specText(spec, value, options) {
@@ -167,8 +188,9 @@
         if (!counters) {
             return [];
         }
-        return counterSpecs(counters, options.labels).map(function (spec) {
-            return {label: spec.label, text: specText(spec, spec.value(counters), options)};
+        return counterSpecs(counters, options.labels, options.active).map(function (spec) {
+            var value = spec.value(counters);
+            return {label: spec.label, text: specText(spec, isNumber(value) ? value : 0, options)};
         });
     }
 
@@ -188,7 +210,7 @@
                 return trips[key] ? trips[key].counters : null;
             })
         );
-        return counterSpecs(counters, options.labels).map(function (spec) {
+        return counterSpecs(counters, options.labels, options.active).map(function (spec) {
             return {
                 label: spec.label,
                 cells: sets.map(function (values) {
@@ -549,13 +571,16 @@
             var state = task.state || {};
             var parts = [];
             if (state.counter) {
+                // A counter switched off in the printer setup: no progress, shown grey.
+                var off = Boolean(state.counter.disabled);
                 parts.push({
                     kind: "counter",
                     label: counterLabel(task.counter, labels, tools),
                     text: partText(counterKind(task.counter), state.counter, options.locale),
-                    percent: progressPercent(state.counter.progress),
+                    percent: off ? 100 : progressPercent(state.counter.progress),
                     progress: isNumber(state.counter.progress) ? state.counter.progress : -1,
-                    status: state.counter.status || "ok"
+                    status: off ? "off" : state.counter.status || "ok",
+                    off: off
                 });
             }
             if (state.days) {
@@ -565,7 +590,8 @@
                     text: partText("days", state.days, options.locale),
                     percent: progressPercent(state.days.progress),
                     progress: isNumber(state.days.progress) ? state.days.progress : -1,
-                    status: state.days.status || "ok"
+                    status: state.days.status || "ok",
+                    off: false
                 });
             }
             parts.sort(function (a, b) {

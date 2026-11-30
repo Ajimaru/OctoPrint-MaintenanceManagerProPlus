@@ -131,11 +131,14 @@
                         <td class="mmpp-task-progress" data-bind="foreach: parts">
                             <div class="mmpp-task-part">
                                 <div class="mmpp-task-part-head">
-                                    <span data-bind="text: label"></span>
+                                    <span>
+                                        <span data-bind="text: label"></span>
+                                        <span class="label mmpp-counter-off" data-bind="visible: off" title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _('Counter off') }}</span>
+                                    </span>
                                     <span class="mmpp-task-part-text" data-bind="text: text"></span>
                                 </div>
                                 <div class="progress"
-                                     data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due'}">
+                                     data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due', 'progress-off': off}">
                                     <div class="bar" data-bind="style: {width: percent + '%'}"></div>
                                 </div>
                             </div>
@@ -317,11 +320,14 @@
                 <dt data-bind="text: label"></dt>
                 <dd class="mmpp-task-part">
                     <div class="mmpp-task-part-head">
-                        <span data-bind="text: hint"></span>
+                        <span>
+                            <span data-bind="text: hint"></span>
+                            <span class="label mmpp-counter-off" data-bind="visible: off" title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _('Counter off') }}</span>
+                        </span>
                         <span class="mmpp-task-part-text" data-bind="text: text"></span>
                     </div>
                     <div class="progress"
-                         data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due'}">
+                         data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due', 'progress-off': off}">
                         <div class="bar" data-bind="style: {width: percent + '%'}"></div>
                     </div>
                 </dd>

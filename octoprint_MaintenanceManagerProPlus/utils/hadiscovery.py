@@ -57,28 +57,37 @@ def _counter(name, template, deviceClass, unit, icon, precision=0):
     }
 
 
-def entities(heaters, tasks, alerts):
+def entities(heaters, tasks, alerts, active=None):
     """(component, objectId, topic kind, config) of every entity.
 
     heaters are OctoPrint heater names, tasks (id, name) pairs; the alert event
-    exists only while alerts are on. Topic kind state, tasks or alert names the
-    topic the entity reads.
+    exists only while alerts are on. active holds the counted keys of the
+    printer setup; None has every counter. Topic kind state, tasks or alert
+    names the topic the entity reads.
     """
-    result = [
-        (
-            "sensor",
-            "print_time",
-            "state",
-            _counter(
-                "Print time",
-                "{{ value_json.total_print_time }}",
-                "duration",
-                "s",
-                "mdi:printer-3d",
-            ),
+
+    def counted(key):
+        return active is None or key in active
+
+    result = []
+    if counted("printTime"):
+        result.append(
+            (
+                "sensor",
+                "print_time",
+                "state",
+                _counter(
+                    "Print time",
+                    "{{ value_json.total_print_time }}",
+                    "duration",
+                    "s",
+                    "mdi:printer-3d",
+                ),
+            )
         )
-    ]
     for axis in ("x", "y", "z"):
+        if not counted("axis" + axis.upper()):
+            continue
         result.append(
             (
                 "sensor",
@@ -93,20 +102,21 @@ def entities(heaters, tasks, alerts):
                 ),
             )
         )
-    result.append(
-        (
-            "sensor",
-            "extruder",
-            "state",
-            _counter(
-                "Extruder",
-                "{{ value_json.axis_movement.e }}",
-                "distance",
-                "mm",
-                "mdi:printer-3d-nozzle",
-            ),
+    if counted("extrusion"):
+        result.append(
+            (
+                "sensor",
+                "extruder",
+                "state",
+                _counter(
+                    "Extruder",
+                    "{{ value_json.axis_movement.e }}",
+                    "distance",
+                    "mm",
+                    "mdi:printer-3d-nozzle",
+                ),
+            )
         )
-    )
     toolCount = sum(1 for name in heaters if toolIndex(name) is not None)
     for name in sorted(heaters):
         result.append(
@@ -192,7 +202,7 @@ def entities(heaters, tasks, alerts):
     return result
 
 
-def buildConfigs(identity, heaters, tasks, alerts, version):
+def buildConfigs(identity, heaters, tasks, alerts, version, active=None):
     """Config topic to JSON payload for every entity; empty while discovery is off."""
     if not identity.discovery:
         return {}
@@ -204,7 +214,7 @@ def buildConfigs(identity, heaters, tasks, alerts, version):
     device = identity.device(PRODUCT, MODEL, version)
     origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
     configs = {}
-    for component, objectId, kind, fields in entities(heaters, tasks, alerts):
+    for component, objectId, kind, fields in entities(heaters, tasks, alerts, active):
         config = {
             **fields,
             "unique_id": "%s_%s" % (identity.deviceId, objectId),

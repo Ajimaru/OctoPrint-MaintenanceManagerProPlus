@@ -13,6 +13,9 @@ from octoprint.util.version import get_octoprint_version_string, is_octoprint_co
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.MqttService import DEFAULT_TOPIC, MqttService
+from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
+    PrinterSetupService,
+)
 from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
@@ -20,6 +23,7 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
+from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -40,6 +44,7 @@ class MaintenanceManagerProPlusPlugin(
 
     def __init__(self):
         self.mqttService = None
+        self.setupService = None
         self._instanceName = None
 
     def initialize(self):
@@ -55,15 +60,35 @@ class MaintenanceManagerProPlusPlugin(
         self.trackingService = TrackingService(self)
         self.trackingService.initialize(self.databaseManager, self._logger)
         self.taskService = TaskService(
-            self.databaseManager, self.trackingService, self._logger
+            self.databaseManager,
+            self.trackingService,
+            self._logger,
+            activeCounters=self.activeCounters,
         )
         self.taskService.initialize()
+        self.setupService = PrinterSetupService(self, self.databaseManager, self._logger)
+        self.setupService.initialize()
         self.temperatureListener = TemperatureListener(
-            self.trackingService, self._profileHeaters
+            self.trackingService, self._countedHeaters
         )
 
-    def _profileHeaters(self):
+    def _countedHeaters(self):
+        if self.setupService is not None:
+            return self.setupService.countedHeaters()
         return profileHeaters(self._printer_profile_manager.get_current_or_default())
+
+    def activeCounters(self):
+        """The counted keys of the printer setup; None counts and shows everything."""
+        setupService = getattr(self, "setupService", None)
+        if setupService is None:
+            return None
+        return setupService.activeCounters()
+
+    def on_counters_changed(self, active):
+        """The printer setup counts other counters now."""
+        trackingService = getattr(self, "trackingService", None)
+        if trackingService is not None:
+            trackingService.setActiveCounters(active)
 
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
@@ -120,6 +145,9 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
+        # A printer connected before the plugin started.
+        if self.setupService is not None and self._printer.current_connection is not None:
+            self.setupService.detectSoon()
 
     def on_shutdown(self):
         self._printer.unregister_callback(self.temperatureListener)
@@ -153,7 +181,11 @@ class MaintenanceManagerProPlusPlugin(
         """Sends the counters, the job and the trips to the browser clients."""
         self._plugin_manager.send_plugin_message(
             self._identifier,
-            {"counters": self.countersPayload(values), "trips": self.tripsPayload(trips)},
+            {
+                "counters": self.countersPayload(values),
+                "trips": self.tripsPayload(trips),
+                "active": self.activeCounters(),
+            },
         )
 
     def push_tasks(self, states, immediate=False):
@@ -218,6 +250,14 @@ class MaintenanceManagerProPlusPlugin(
         )
 
     def on_event(self, event, payload):
+        if event == Events.CONNECTED:
+            if self.setupService is not None:
+                self.setupService.detectSoon()
+            return
+        if event == Events.PRINTER_PROFILE_MODIFIED:
+            if self.setupService is not None:
+                self.setupService.apply()
+            return
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
             self.warn_at_print_start()
@@ -235,6 +275,12 @@ class MaintenanceManagerProPlusPlugin(
         ):
             self.trackingService.stopTracking()
             return
+
+    def capabilityReportHook(self, comm_instance, capabilities, *args, **kwargs):
+        # Serial only: what the firmware's M115 answer says it supports.
+        setupService = getattr(self, "setupService", None)
+        if setupService is not None:
+            setupService.noteCapabilities(capabilities)
 
     # eval g-code (comm.sending_thread)
     def sentGCodeHook(
@@ -283,6 +329,10 @@ class MaintenanceManagerProPlusPlugin(
             alerts=False,
             # Asks before a print starts while tasks are due.
             printStartWarning=False,
+            # Printer setup: counters switched off by the user, by counter key.
+            disabledCounters=[],
+            # Printer setup: "auto" takes what was detected, else the value set here.
+            setupOverrides=dict(DEFAULT_OVERRIDES),
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
         )
@@ -290,6 +340,8 @@ class MaintenanceManagerProPlusPlugin(
     def on_settings_save(self, data):
         octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
         self._applyPublishInterval()
+        if self.setupService is not None:
+            self.setupService.apply()
         if self.mqttService is not None:
             self.mqttService.reconfigure()
 
@@ -323,6 +375,7 @@ class MaintenanceManagerProPlusPlugin(
             "js": [
                 "js/MaintenanceManagerProPlus-format.js",
                 "js/MaintenanceManagerProPlus-mqtt.js",
+                "js/MaintenanceManagerProPlus-setup.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],
@@ -395,5 +448,6 @@ def __plugin_load__():
     __plugin_hooks__ = {
         "octoprint.plugin.softwareupdate.check_config": __plugin_implementation__.get_update_information,
         "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.sentGCodeHook,
+        "octoprint.comm.protocol.firmware.capability_report": __plugin_implementation__.capabilityReportHook,
         "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
     }

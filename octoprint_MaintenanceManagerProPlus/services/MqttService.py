@@ -14,6 +14,7 @@ from octoprint_MaintenanceManagerProPlus.utils.mqttcore import (
     coerceInt,
     lwtTopic,
 )
+from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
 
 DEFAULT_TOPIC = "octoprint/plugin/MaintenanceManagerProPlus"
 # Topics of plugin versions before 1.0.0.dev18; their retained values are cleared.
@@ -99,8 +100,13 @@ class MqttService:
             return True
         identity = self.core.identity
         return self.core.publish(
-            identity.topic, mqttpayloads.countersMessage(values, trips)
+            identity.topic,
+            mqttpayloads.countersMessage(values, trips, self._activeCounters()),
         )
+
+    def _activeCounters(self):
+        active = getattr(self._plugin, "activeCounters", None)
+        return active() if active is not None else None
 
     def noteTasks(self, states, immediate=False):
         """Takes the latest task states; the next tick publishes them."""
@@ -134,7 +140,13 @@ class MqttService:
         with self._lock:
             states = self._states
         tracking = self._plugin.trackingService
-        heaters = sorted((tracking.getCounters().get("heaterTime") or {}).keys())
+        active = self._activeCounters()
+        if active is None:
+            heaters = sorted((tracking.getCounters().get("heaterTime") or {}).keys())
+        else:
+            heaters = sorted(
+                key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
+            )
         tasks = [(task["id"], task["name"]) for task in (states or [])]
         identity = self.core.identity
         desired = None
@@ -145,6 +157,7 @@ class MqttService:
                 tasks,
                 self._boolean("alerts"),
                 self._plugin._plugin_version,
+                active,
             )
         reliable = states is not None and not tracking.readOnly
         republish = self.core.tick(desired, reliable)

@@ -793,3 +793,67 @@ def test_trips_are_neither_reset_nor_stored_while_the_counters_are_unreadable(
     service.stopTracking()
 
     assert trips == []
+
+
+# ~~ printer setup: counted keys
+
+
+def test_switched_off_axes_and_extrusion_keep_their_value(make_service):
+    service = make_service()
+    service.setActiveCounters(["printTime", "axisX", "axisY"])
+    for line in ("G90", "M82", "G1 X10 Y20 Z5 E3", "G1 X20 Z10 E6"):
+        service.processGCodeLine(line)
+
+    values = service.getCounters()
+    assert values["axisX"] == 20.0
+    assert values["axisY"] == 20.0
+    assert values["axisZ"] == 0.0
+    assert values["extrusion"] == [0.0]
+
+    # The position was followed meanwhile, so only the next step counts.
+    service.setActiveCounters(None)
+    service.processGCodeLine("G1 Z11 E7")
+    values = service.getCounters()
+    assert values["axisZ"] == 1.0
+    assert values["extrusion"] == [1.0]
+
+
+def test_print_time_switched_off_mid_print_stops_and_goes_on(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+    service.setActiveCounters(["axisX"])
+    clock.advance(50)
+    assert service.getCurrentTotalDuration() == 100
+
+    service.setActiveCounters(None)
+    clock.advance(30)
+    assert service.getCurrentTotalDuration() == 130
+    service.stopTracking()
+    assert stored(service)["printTime"] == 130
+
+
+def test_a_print_with_print_time_off_counts_no_time(make_service, clock):
+    service = make_service()
+    service.setActiveCounters([])
+    service.startTracking()
+    clock.advance(60)
+    service.pauseTracking()
+    service.resumeTracking()
+    clock.advance(60)
+    service.stopTracking()
+
+    assert stored(service)["printTime"] == 0
+    assert service.getTrips()["job"]["counters"]["printTime"] == 0
+
+
+def test_a_change_of_the_counted_keys_is_pushed(make_service, timers):
+    service = make_service()
+    tick(timers)
+    pushed = len(service.maintenance_manager.pushed)
+    tick(timers)
+    assert len(service.maintenance_manager.pushed) == pushed
+
+    service.setActiveCounters(["printTime"])
+    tick(timers)
+    assert len(service.maintenance_manager.pushed) == pushed + 1

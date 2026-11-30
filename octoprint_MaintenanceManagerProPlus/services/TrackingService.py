@@ -10,6 +10,7 @@ from octoprint.util import RepeatedTimer
 
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
+from octoprint_MaintenanceManagerProPlus.utils.printersetup import GCODE_COUNTERS
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS, core, tripStates
 
 
@@ -42,6 +43,8 @@ class TrackingService:
         self.heaterTime = HeaterTime()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
         self.trips = {}
+        # Counted keys (printer setup); None counts everything.
+        self._active = None
 
         self._isInitiallized = False
         self._logger = logging.getLogger(__name__)
@@ -61,6 +64,8 @@ class TrackingService:
         self._forcedPublishPending = False
         # Only touched by the timer thread.
         self._lastPushedValues = None
+        # Set when the counted keys change, so the browsers get them with the next push.
+        self._pushPending = False
 
         self.maintenance_manager = plugin_reference
 
@@ -109,7 +114,7 @@ class TrackingService:
                 )
                 return
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
-            self.startTime = now()
+            self.startTime = now() if self.counts("printTime") else None
             self._startJob()
         self._logger.info("Tracking started")
 
@@ -137,7 +142,7 @@ class TrackingService:
                 )
                 return
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
-            self.startTime = now()
+            self.startTime = now() if self.counts("printTime") else None
         self._logger.info("Tracking resumed")
 
     def stopTracking(self):
@@ -156,9 +161,52 @@ class TrackingService:
         self._logger.info("Tracking stopped")
         self._publishValues(force=True)
 
+    # ~~ counted keys
+
+    def counts(self, key):
+        active = self._active
+        return active is None or key in active
+
+    def setActiveCounters(self, keys):
+        """Counts only these keys from now on; None counts everything.
+
+        A switched off counter keeps its value and goes on from it when it is
+        switched on again.
+        """
+        with self._lock:
+            countedTime = self.counts("printTime")
+            self._active = None if keys is None else frozenset(keys)
+            countsTime = self.counts("printTime")
+            if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
+                if countedTime and not countsTime and self.startTime is not None:
+                    self.totalDuration = self._calcTotalDuration()
+                    self.startTime = None
+                elif countsTime and not countedTime:
+                    self.startTime = now()
+        self._pushPending = True
+        self.republish()
+
     def processGCodeLine(self, gcodeLine: str):
         # Counted in every state, so jog moves from the Control tab add up as well.
+        active = self._active
+        if active is None or all(key in active for key in GCODE_COUNTERS):
+            self.odometer.processGCodeLine(gcodeLine)
+            return
+        # The odometer follows every move, so the position stays right; switched
+        # off counters get their value back.
+        axis = self.odometer.getTotalAxisTraveling()
+        before = (axis.x, axis.y, axis.z)
+        extrusion = list(self.odometer.getTotalExtrusionTraveling())
         self.odometer.processGCodeLine(gcodeLine)
+        axis = self.odometer.getTotalAxisTraveling()
+        if "axisX" not in active:
+            axis.x = before[0]
+        if "axisY" not in active:
+            axis.y = before[1]
+        if "axisZ" not in active:
+            axis.z = before[2]
+        if "extrusion" not in active:
+            self.odometer.totalExtrusionTraveleing = extrusion
 
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""
@@ -229,6 +277,8 @@ class TrackingService:
         return self.odometer.getTotalExtrusionTraveling()
 
     def _calcTotalDuration(self):
+        if self.startTime is None:
+            return self.totalDuration
         return self.totalDuration + int(now()) - int(self.startTime)
 
     def _snapshot(self):
@@ -338,7 +388,8 @@ class TrackingService:
         """Sends changed counters to the browser clients, at most once per tick."""
         values, trips = self.getCountersAndTrips()
         # A trip reset changes the trips alone, so both are compared.
-        if (values, trips) != self._lastPushedValues:
+        if (values, trips) != self._lastPushedValues or self._pushPending:
+            self._pushPending = False
             self._lastPushedValues = (values, trips)
             self.maintenance_manager.push_counters(values, trips)
         # Task states also follow the time, so they are checked on every tick.

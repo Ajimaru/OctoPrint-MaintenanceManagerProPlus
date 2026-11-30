@@ -23,6 +23,8 @@ $(function () {
 
         // Raw values as sent by the server: seconds, millimetres, Unix timestamp.
         self.counters = ko.observable(null);
+        // The counted keys of the printer setup; null shows every counter.
+        self.activeCounters = ko.observable(null);
 
         self._pluginSettings = function () {
             var settings = self.settingsViewModel.settings;
@@ -50,6 +52,7 @@ $(function () {
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
             extruder: gettext("Extruder"),
+            counterOff: gettext("Counter off"),
             days: gettext("Days"),
             noCounter: gettext("None (days only)"),
             rateRecent: gettext("Ø %(amount)s per day, last %(days)s days"),
@@ -61,7 +64,8 @@ $(function () {
             return format.counterRows(self.counters(), {
                 labels: self.labels,
                 locale: self._locale(),
-                timeFormat: self.timeFormat()
+                timeFormat: self.timeFormat(),
+                active: self.activeCounters()
             });
         });
 
@@ -82,7 +86,8 @@ $(function () {
             return format.counterTable(self.counters(), self.trips(), {
                 labels: self.labels,
                 locale: self._locale(),
-                timeFormat: self.timeFormat()
+                timeFormat: self.timeFormat(),
+                active: self.activeCounters()
             });
         });
 
@@ -694,6 +699,7 @@ $(function () {
                 if (data && data.counters) {
                     self.counters(data.counters);
                     self.trips(data.trips || null);
+                    self.activeCounters(data.active || null);
                 }
             });
         };
@@ -1047,8 +1053,12 @@ $(function () {
             self._closeAlertNotice(false);
         };
 
-        // Turning alerts on shows what this browser has not seen yet.
+        // Turning alerts on shows what this browser has not seen yet; the printer setup
+        // may offer other counters to the tasks now.
         self.onSettingsSaved = function () {
+            if (self.loginState.loggedIn()) {
+                self.loadTasks();
+            }
             if (self._alertsOn()) {
                 self._catchUpAlerts();
             } else {
@@ -1083,6 +1093,9 @@ $(function () {
                 self.counters(data.counters);
                 if (data.trips !== undefined) {
                     self.trips(data.trips);
+                }
+                if (data.active !== undefined) {
+                    self.activeCounters(data.active);
                 }
             }
             if (data.tasks && self.loginState.loggedIn()) {
@@ -1148,12 +1161,50 @@ $(function () {
             gettext: gettext
         });
 
+        var format = MaintenanceManagerProPlusFormat;
+        var counterLabels = {
+            printTime: gettext("Print time"),
+            bedHeater: gettext("Bed heater"),
+            hotendHeater: gettext("Hotend heater"),
+            chamberHeater: gettext("Chamber heater"),
+            axisX: gettext("X axis"),
+            axisY: gettext("Y axis"),
+            axisZ: gettext("Z axis"),
+            extruder: gettext("Extruder")
+        };
+
+        self.setup = MaintenanceManagerProPlusSetup.createSettings(ko, {
+            settings: function () {
+                var settings = self.settingsViewModel.settings;
+                if (!settings || !settings.plugins || !settings.plugins[PLUGIN_ID]) {
+                    return null;
+                }
+                return settings.plugins[PLUGIN_ID];
+            },
+            fetch: function () {
+                return OctoPrint.get(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup");
+            },
+            detect: function () {
+                return OctoPrint.postJson(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup/detect", {});
+            },
+            counterLabel: function (key) {
+                var data = self.setup ? self.setup.data() : null;
+                var tools = data && data.profile ? data.profile.tools : 1;
+                return format.counterLabel(key, counterLabels, tools);
+            },
+            formatDate: function (timestamp) {
+                return formatDate(timestamp);
+            },
+            gettext: gettext
+        });
+
         self.onBeforeBinding = function () {
             self.settings = self.settingsViewModel.settings;
         };
 
         self.onSettingsShown = function () {
             self.mqtt.refresh();
+            self.setup.refresh();
         };
     }
 

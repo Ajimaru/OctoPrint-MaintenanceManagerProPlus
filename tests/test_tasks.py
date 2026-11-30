@@ -300,3 +300,36 @@ def test_a_since_in_the_future_counts_as_unused():
 )
 def test_an_alert_follows_a_climb_only(alerted, status, expected):
     assert alertTransition(alerted, status) == expected
+
+
+def test_a_switched_off_counter_has_no_progress_and_the_days_decide():
+    task = {
+        "counter": "printTime",
+        "interval": 3600.0,
+        "reference": 0.0,
+        "intervalDays": 10,
+        "since": 0.0,
+        "counterDisabled": True,
+    }
+    state = taskState(task, {"printTime": 7200}, 5 * 86400.0)
+
+    assert state["counter"] == {
+        "used": 7200.0,
+        "interval": 3600.0,
+        "progress": None,
+        "status": "ok",
+        "disabled": True,
+    }
+    assert state["progress"] == 0.5
+    assert state["status"] == "ok"
+
+    state = taskState({**task, "intervalDays": None}, {"printTime": 7200}, 0.0)
+    assert state["progress"] is None
+    assert state["status"] == "ok"
+
+
+def test_the_printer_setup_decides_the_offered_counters():
+    assert availableCounters({"heaterTime": {"bed": 1}}, ["printTime", "heater:tool0"]) == [
+        "printTime",
+        "heater:tool0",
+    ]

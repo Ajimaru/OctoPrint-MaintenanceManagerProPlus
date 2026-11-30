@@ -1,0 +1,462 @@
+/*
+ * Settings tab "Printer setup": the detected parts, the counter each one feeds and
+ * the switches. The view builders are pure, so they also run under Node for the tests.
+ *
+ * Author: Ajimaru
+ * License: AGPLv3
+ */
+(function (root) {
+    "use strict";
+
+    var AUTO = "auto";
+    var PROPERTIES = ["kinematics", "filamentChanger", "externalChamberHeater", "airFilter"];
+    var TOOL = /^tool(\d+)$/;
+
+    function identity(text) {
+        return text;
+    }
+
+    // Fills "%(name)s" and "%(name)d" placeholders.
+    function fill(template, values) {
+        return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
+            return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
+        });
+    }
+
+    function unwrap(value) {
+        return typeof value === "function" ? value() : value;
+    }
+
+    function valueLabels(t) {
+        return {
+            kinematics: {cartesian: t("Cartesian"), corexy: t("CoreXY"), delta: t("Delta"), other: t("Other")},
+            filamentChanger: {none: t("Not present"), ams: t("Bambu AMS"), mmu: t("MMU"), other: t("Other")},
+            externalChamberHeater: {none: t("Not present"), pandaBreath: t("Panda Breath"), other: t("Other")},
+            airFilter: {none: t("Not present"), present: t("Present")}
+        };
+    }
+
+    function propertyTitles(t) {
+        return {
+            kinematics: t("Kinematics"),
+            filamentChanger: t("Filament changer"),
+            externalChamberHeater: t("External chamber heater"),
+            airFilter: t("Air filter")
+        };
+    }
+
+    // The value in use: the one set here, else the detected one (null if unknown).
+    function effectiveValue(detected, override) {
+        if (override && override !== AUTO) {
+            return {value: override, manual: true};
+        }
+        return {value: detected && detected.value ? detected.value : null, manual: false};
+    }
+
+    function sourceText(source, data, t) {
+        if (source === "profile") {
+            return t("Printer profile");
+        }
+        if (source === "printer") {
+            return (data && data.connectorName) || t("Printer connection");
+        }
+        if (source === "plugin") {
+            return "OctoPrint-PandaBreath";
+        }
+        if (source === "manual") {
+            return t("Set here");
+        }
+        return "";
+    }
+
+    // The value, with the model the printer named, if any.
+    function detectedText(name, detected, labels) {
+        if (!detected || !detected.value) {
+            return null;
+        }
+        var text = labels[name][detected.value] || detected.value;
+        if (detected.detail && name !== "kinematics") {
+            text += " (" + detected.detail + ")";
+        }
+        return text;
+    }
+
+    // One row per property: the choices with "Auto (detected: ...)" first.
+    function propertyRows(data, options) {
+        var t = (options && options.t) || identity;
+        var labels = valueLabels(t);
+        var titles = propertyTitles(t);
+        var properties = (data && data.properties) || {};
+        return PROPERTIES.map(function (name) {
+            var detected = properties[name] || {};
+            var text = detectedText(name, detected, labels);
+            var auto;
+            if (!text) {
+                auto = t("Auto (not detected)");
+            } else if (!detected.source) {
+                // Nothing reported such a part: taken as not present.
+                auto = t("Auto (none reported)");
+            } else if (detected.assumed) {
+                auto = fill(t("Auto (assumed: %(value)s)"), {value: text});
+            } else {
+                auto = fill(t("Auto (detected: %(value)s)"), {value: text});
+            }
+            var choices = [{value: AUTO, text: auto}];
+            Object.keys(labels[name]).forEach(function (value) {
+                choices.push({value: value, text: labels[name][value]});
+            });
+            var source = detected.value ? sourceText(detected.source, data, t) : "";
+            if (source && detected.plugin && detected.source !== "plugin") {
+                source += " + OctoPrint-PandaBreath";
+            }
+            return {key: name, title: titles[name], choices: choices, source: source};
+        });
+    }
+
+    function counterRow(counter, disabled, options) {
+        var t = options.t;
+        var on = counter.available && disabled.indexOf(counter.key) === -1;
+        var note = "";
+        if (!counter.available) {
+            note = t("Not reported by this connection");
+        } else if (counter.tasks && on) {
+            note = counter.tasks === 1 ? t("Used by 1 task") : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
+        } else if (counter.tasks) {
+            note =
+                counter.tasks === 1
+                    ? t("1 task waits on its days only")
+                    : fill(t("%(count)d tasks wait on their days only"), {count: counter.tasks});
+        }
+        return {
+            key: counter.key,
+            label: options.counterLabel ? options.counterLabel(counter.key) : counter.key,
+            available: Boolean(counter.available),
+            on: on,
+            note: note,
+            warn: !on && counter.available && counter.tasks > 0
+        };
+    }
+
+    // One row per part: the counted ones from the server, then the parts the
+    // properties add and the fans.
+    function partRows(data, state, options) {
+        if (!data) {
+            return [];
+        }
+        var t = options.t || identity;
+        options = {t: t, counterLabel: options.counterLabel};
+        state = state || {};
+        var disabled = state.disabled || [];
+        var overrides = state.overrides || {};
+        var labels = valueLabels(t);
+        var properties = data.properties || {};
+        var effective = function (name) {
+            return effectiveValue(properties[name], overrides[name]);
+        };
+        var sourceOf = function (name, value) {
+            if (value.manual) {
+                return sourceText("manual", data, t);
+            }
+            var detected = properties[name] || {};
+            return sourceText(detected.source, data, t);
+        };
+        var detailOf = function (name, value) {
+            var detected = properties[name] || {};
+            if (detected.value === value.value && detected.detail) {
+                return detected.detail;
+            }
+            return "";
+        };
+
+        var parts = data.parts || [];
+        var tools = parts.filter(function (part) {
+            return TOOL.test(part.key);
+        }).length;
+        var heater = effective("externalChamberHeater");
+        var heaterIsChamber =
+            heater.value === "pandaBreath" &&
+            (properties.externalChamberHeater || {}).counter &&
+            (properties.externalChamberHeater || {}).value === "pandaBreath";
+
+        var rows = parts.map(function (part) {
+            var title = part.key;
+            var detail = part.detail || "";
+            var match = TOOL.exec(part.key);
+            if (part.key === "printer") {
+                title = t("Whole printer");
+            } else if (part.key === "motion") {
+                title = t("Motion system");
+                var kinematics = effective("kinematics");
+                detail = kinematics.value ? labels.kinematics[kinematics.value] : t("Kinematics unknown");
+                if (kinematics.value && !kinematics.manual && (properties.kinematics || {}).assumed) {
+                    detail = fill(t("%(value)s (assumed)"), {value: detail});
+                }
+            } else if (match) {
+                var index = parseInt(match[1], 10);
+                title = tools > 1 || index > 0 ? fill(t("Tool head %(number)d"), {number: index + 1}) : t("Tool head");
+                detail = data.profile && data.profile.sharedNozzle ? t("Shared nozzle (printer profile)") : "";
+            } else if (part.key === "bed") {
+                title = t("Heated bed");
+            } else if (part.key === "chamber") {
+                title = t("Chamber heater");
+                if (heaterIsChamber) {
+                    detail = t("Panda Breath");
+                } else if (part.detail) {
+                    detail = fill(t("Klipper heater %(name)s"), {name: part.detail});
+                }
+            }
+            return {
+                key: part.key,
+                title: title,
+                detail: detail,
+                source: sourceText(part.source, data, t),
+                counters: (part.counters || []).map(function (counter) {
+                    return counterRow(counter, disabled, options);
+                }),
+                note: ""
+            };
+        });
+
+        var changer = effective("filamentChanger");
+        if (changer.value && changer.value !== "none") {
+            rows.push({
+                key: "filamentChanger",
+                title: t("Filament changer"),
+                detail: [labels.filamentChanger[changer.value], detailOf("filamentChanger", changer)]
+                    .filter(Boolean)
+                    .join(": "),
+                source: sourceOf("filamentChanger", changer),
+                counters: [],
+                note: t("No counter yet")
+            });
+        }
+        if (heater.value && heater.value !== "none") {
+            rows.push({
+                key: "externalChamberHeater",
+                title: labels.externalChamberHeater[heater.value] || t("External chamber heater"),
+                detail: heater.value === "other" ? t("External chamber heater") : "",
+                source: sourceOf("externalChamberHeater", heater),
+                counters: [],
+                note: heaterIsChamber ? t("Counted as the chamber heater") : t("No counter yet")
+            });
+        }
+        var filter = effective("airFilter");
+        if (filter.value === "present") {
+            rows.push({
+                key: "airFilter",
+                title: t("Air filter"),
+                detail: detailOf("airFilter", filter),
+                source: sourceOf("airFilter", filter),
+                counters: [],
+                note: t("No counter yet")
+            });
+        }
+        if (data.fans && data.fans.length) {
+            rows.push({
+                key: "fans",
+                title: t("Fans"),
+                detail: data.fans.join(", "),
+                source: sourceText("printer", data, t),
+                counters: [],
+                note: t("No counter yet")
+            });
+        }
+        return rows;
+    }
+
+    // Where the printer reports other parts than the printer profile declares.
+    function warningTexts(data, t) {
+        t = t || identity;
+        return ((data && data.warnings) || []).map(function (warning) {
+            if (warning.kind === "tools") {
+                return fill(
+                    t("The printer reports %(detected)d tool heads, the printer profile %(profile)d. The counters follow the printer profile."),
+                    warning
+                );
+            }
+            if (warning.kind === "heatedBed" && warning.detected) {
+                return t("The printer reports a heated bed, the printer profile has none. Its on-time is counted once the printer profile has one.");
+            }
+            if (warning.kind === "heatedBed") {
+                return t("The printer reports no heated bed, but the printer profile has one.");
+            }
+            if (warning.kind === "heatedChamber") {
+                return t("The printer reports a chamber heater, the printer profile has none. Its on-time is counted once the printer profile has a heated chamber.");
+            }
+            return String(warning.kind);
+        });
+    }
+
+    // The status line: connection, model, printer profile and when it was detected.
+    function statusView(data, options) {
+        var t = (options && options.t) || identity;
+        var formatDate = (options && options.formatDate) || String;
+        if (!data) {
+            return {connected: false, state: "", connection: "-", model: "-", profile: "-", detected: "-", firmware: ""};
+        }
+        var name = data.connectorName || data.connector;
+        var connection;
+        if (data.connected) {
+            connection = name || t("Connected");
+        } else if (name) {
+            connection = fill(t("Not connected (last: %(name)s)"), {name: name});
+        } else {
+            connection = t("Not connected");
+        }
+        return {
+            connected: Boolean(data.connected),
+            state: data.connected ? "ok" : "warn",
+            connection: connection,
+            model: data.model || "-",
+            profile: (data.profile && (data.profile.name || data.profile.id)) || "-",
+            detected: data.detectedAt ? formatDate(data.detectedAt) : t("never"),
+            firmware: data.firmware || ""
+        };
+    }
+
+    /*
+     * The knockout side of the tab.
+     * options.settings(): the plugin's settings (observables) or null
+     * options.fetch() / options.detect(): promises of the /printersetup payload
+     * options.counterLabel(key), options.formatDate(timestamp), options.gettext
+     */
+    function createSettings(ko, options) {
+        var t = options.gettext || identity;
+        var self = {};
+
+        function setting(name) {
+            var settings = options.settings();
+            return settings && settings[name] ? settings[name] : null;
+        }
+
+        self.data = ko.observable(null);
+        self.refreshing = ko.observable(false);
+        self.error = ko.observable("");
+
+        self.disabled = ko.pureComputed(function () {
+            var value = unwrap(setting("disabledCounters"));
+            return Array.isArray(value) ? value.slice() : [];
+        });
+
+        self.overrides = ko.pureComputed(function () {
+            var stored = unwrap(setting("setupOverrides")) || {};
+            var result = {};
+            PROPERTIES.forEach(function (name) {
+                result[name] = unwrap(stored[name]) || AUTO;
+            });
+            return result;
+        });
+
+        function writeOverride(name, value) {
+            var stored = unwrap(setting("setupOverrides"));
+            if (stored && typeof stored[name] === "function") {
+                stored[name](value);
+            }
+        }
+
+        self.setCounter = function (key, on) {
+            var observable = setting("disabledCounters");
+            if (typeof observable !== "function") {
+                return;
+            }
+            var list = self.disabled().filter(function (entry) {
+                return entry !== key;
+            });
+            if (!on) {
+                list.push(key);
+            }
+            observable(list);
+        };
+
+        self.status = ko.pureComputed(function () {
+            return statusView(self.data(), {t: t, formatDate: options.formatDate});
+        });
+
+        self.warnings = ko.pureComputed(function () {
+            return warningTexts(self.data(), t);
+        });
+
+        self.properties = ko.pureComputed(function () {
+            return propertyRows(self.data(), {t: t}).map(function (row) {
+                row.value = ko.pureComputed({
+                    read: function () {
+                        return self.overrides()[row.key];
+                    },
+                    write: function (value) {
+                        writeOverride(row.key, value);
+                    }
+                });
+                return row;
+            });
+        });
+
+        self.parts = ko.pureComputed(function () {
+            var rows = partRows(
+                self.data(),
+                {disabled: self.disabled(), overrides: self.overrides()},
+                {t: t, counterLabel: options.counterLabel}
+            );
+            rows.forEach(function (row) {
+                row.counters.forEach(function (counter) {
+                    var checked = counter.on;
+                    counter.checked = ko.pureComputed({
+                        read: function () {
+                            return checked;
+                        },
+                        write: function (value) {
+                            self.setCounter(counter.key, Boolean(value));
+                        }
+                    });
+                });
+            });
+            return rows;
+        });
+
+        function load(request) {
+            if (!request) {
+                return;
+            }
+            self.refreshing(true);
+            request().then(
+                function (response) {
+                    self.data(response || null);
+                    self.error("");
+                    self.refreshing(false);
+                },
+                function () {
+                    self.error(t("The printer setup could not be loaded."));
+                    self.refreshing(false);
+                }
+            );
+        }
+
+        self.refresh = function () {
+            load(options.fetch);
+        };
+
+        self.detect = function () {
+            load(options.detect);
+        };
+
+        return self;
+    }
+
+    var api = {
+        AUTO: AUTO,
+        PROPERTIES: PROPERTIES,
+        fill: fill,
+        effectiveValue: effectiveValue,
+        propertyRows: propertyRows,
+        partRows: partRows,
+        warningTexts: warningTexts,
+        statusView: statusView,
+        createSettings: createSettings
+    };
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    }
+    if (root) {
+        root.MaintenanceManagerProPlusSetup = api;
+    }
+})(typeof window !== "undefined" ? window : null);

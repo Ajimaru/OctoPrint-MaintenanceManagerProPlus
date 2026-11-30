@@ -379,6 +379,9 @@ again once it is back (up to 20 alerts, for at most a day):
 
 #### Home Assistant
 
+Home Assistant must use the same broker as OctoPrint-MQTT, directly or through a bridge;
+with its own broker it never sees the messages.
+
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 

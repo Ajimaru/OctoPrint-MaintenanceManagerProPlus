@@ -1,0 +1,221 @@
+"""Home Assistant discovery configs of MaintenanceManagerProPlus."""
+
+import json
+import re
+
+NODE = "mmpp"
+PRODUCT = "MaintenanceManagerProPlus"
+MODEL = "OctoPrint-MaintenanceManagerProPlus"
+SUPPORT_URL = "https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus"
+
+TASK_OPTIONS = ["ok", "soon", "due", "completed"]
+ALERT_EVENTS = ["soon", "due"]
+
+
+def stateTopics(identity):
+    """The retained topics besides the status topic; cleared when they move."""
+    return [identity.topic, tasksTopic(identity)]
+
+
+def tasksTopic(identity):
+    return identity.topic + "/tasks"
+
+
+def alertTopic(identity):
+    return identity.topic + "/alert"
+
+
+def toolIndex(name):
+    """0 for tool0 and so on; None for the bed, the chamber and other names."""
+    match = re.match(r"^tool(\d+)$", str(name))
+    return int(match.group(1)) if match else None
+
+
+def heaterLabel(name, toolCount):
+    """Heater names as in the Maintenance tab."""
+    if name == "bed":
+        return "Bed heater"
+    if name == "chamber":
+        return "Chamber heater"
+    index = toolIndex(name)
+    if index is None:
+        return name
+    if toolCount > 1 or index > 0:
+        return "Hotend heater %d" % (index + 1)
+    return "Hotend heater"
+
+
+def _counter(name, template, deviceClass, unit, icon, precision=0):
+    return {
+        "name": name,
+        "value_template": template,
+        "device_class": deviceClass,
+        "unit_of_measurement": unit,
+        "state_class": "total_increasing",
+        "suggested_display_precision": precision,
+        "icon": icon,
+    }
+
+
+def entities(heaters, tasks, alerts):
+    """(component, objectId, topic kind, config) of every entity.
+
+    heaters are OctoPrint heater names, tasks (id, name) pairs; the alert event
+    exists only while alerts are on. Topic kind state, tasks or alert names the
+    topic the entity reads.
+    """
+    result = [
+        (
+            "sensor",
+            "print_time",
+            "state",
+            _counter(
+                "Print time",
+                "{{ value_json.total_print_time }}",
+                "duration",
+                "s",
+                "mdi:printer-3d",
+            ),
+        )
+    ]
+    for axis in ("x", "y", "z"):
+        result.append(
+            (
+                "sensor",
+                "axis_" + axis,
+                "state",
+                _counter(
+                    "%s axis" % axis.upper(),
+                    "{{ value_json.axis_movement.%s }}" % axis,
+                    "distance",
+                    "mm",
+                    "mdi:axis-%s-arrow" % axis,
+                ),
+            )
+        )
+    result.append(
+        (
+            "sensor",
+            "extruder",
+            "state",
+            _counter(
+                "Extruder",
+                "{{ value_json.axis_movement.e }}",
+                "distance",
+                "mm",
+                "mdi:printer-3d-nozzle",
+            ),
+        )
+    )
+    toolCount = sum(1 for name in heaters if toolIndex(name) is not None)
+    for name in sorted(heaters):
+        result.append(
+            (
+                "sensor",
+                "heater_" + name,
+                "state",
+                _counter(
+                    heaterLabel(name, toolCount),
+                    "{{ value_json.heater_on_time.get('%s') }}" % name,
+                    "duration",
+                    "s",
+                    "mdi:heat-wave",
+                ),
+            )
+        )
+    result.append(
+        (
+            "sensor",
+            "tracking_started",
+            "state",
+            {
+                "name": "Tracking started",
+                "value_template": "{{ value_json.tracking_started_datetime }}",
+                "device_class": "timestamp",
+                "entity_category": "diagnostic",
+                "icon": "mdi:calendar-start",
+            },
+        )
+    )
+    result.append(
+        (
+            "sensor",
+            "due_tasks",
+            "tasks",
+            {
+                "name": "Due tasks",
+                "value_template": "{{ value_json.due }}",
+                "state_class": "measurement",
+                "json_attributes_template": (
+                    "{{ {'soon': value_json.soon, 'open': value_json.open, "
+                    "'due_tasks': value_json.due_tasks, "
+                    "'soon_tasks': value_json.soon_tasks} | tojson }}"
+                ),
+                "icon": "mdi:wrench-clock",
+            },
+        )
+    )
+    for taskId, name in sorted(tasks):
+        key = str(int(taskId))
+        result.append(
+            (
+                "sensor",
+                "task_" + key,
+                "tasks",
+                {
+                    "name": name,
+                    "value_template": (
+                        "{{ value_json.tasks.get('%s', {}).get('status') }}" % key
+                    ),
+                    "device_class": "enum",
+                    "options": TASK_OPTIONS,
+                    "json_attributes_template": (
+                        "{{ value_json.tasks.get('%s', {}) | tojson }}" % key
+                    ),
+                    "icon": "mdi:wrench",
+                },
+            )
+        )
+    if alerts:
+        result.append(
+            (
+                "event",
+                "alert",
+                "alert",
+                {
+                    "name": "Maintenance alert",
+                    "event_types": ALERT_EVENTS,
+                    "icon": "mdi:bell-alert",
+                },
+            )
+        )
+    return result
+
+
+def buildConfigs(identity, heaters, tasks, alerts, version):
+    """Config topic to JSON payload for every entity; empty while discovery is off."""
+    if not identity.discovery:
+        return {}
+    topics = {
+        "state": identity.topic,
+        "tasks": tasksTopic(identity),
+        "alert": alertTopic(identity),
+    }
+    device = identity.device(PRODUCT, MODEL, version)
+    origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
+    configs = {}
+    for component, objectId, kind, fields in entities(heaters, tasks, alerts):
+        config = {
+            **fields,
+            "unique_id": "%s_%s" % (identity.deviceId, objectId),
+            "state_topic": topics[kind],
+            "availability_topic": identity.statusTopic,
+            "device": device,
+            "origin": origin,
+        }
+        if "json_attributes_template" in config:
+            config["json_attributes_topic"] = topics[kind]
+        configs[identity.configTopic(component, objectId)] = json.dumps(
+            config, sort_keys=True
+        )
+    return configs

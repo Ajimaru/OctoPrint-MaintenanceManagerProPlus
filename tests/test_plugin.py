@@ -72,13 +72,15 @@ class FakeSettings:
     def get_boolean(self, path):
         return bool(self.values.get(path[0]))
 
+    def remove(self, path):
+        self.values.pop(path[0], None)
 
-def make_plugin(helper=None, **settings):
+
+def make_plugin(**settings):
     plugin = MaintenanceManagerProPlusPlugin()
-    defaults = {"mqttTopic": "maintenance", "mqttInterval": 60, "mqttRetain": True}
+    defaults = {"mqttTopicBase": "maintenance", "mqttInterval": 60, "mqttRetain": True}
     plugin._settings = FakeSettings(**{**defaults, **settings})
     plugin._logger = logging.getLogger("test.mmpp")
-    plugin.mqtt_helper = {"mqtt_publish": helper} if helper else None
     return plugin
 
 
@@ -200,78 +202,95 @@ def test_plugin_check_refuses_octoprint_1(monkeypatch, caplog):
 # ~~ MQTT
 
 
-def test_payload_has_an_iso_date_and_a_plain_extrusion_value():
-    helper = mock.Mock(return_value=True)
-    assert make_plugin(helper).update_maintenance_stats(VALUES) is True
+def test_counters_go_to_the_mqtt_service():
+    plugin = make_plugin()
+    plugin.mqttService = mock.Mock()
+    plugin.mqttService.publishCounters.return_value = False
 
-    (topic, payload), kwargs = helper.call_args
-    assert topic == "maintenance"
-    assert payload["tracking_started_datetime"] == "2026-11-28T16:21:55"
-    assert payload["total_print_time"] == 3600
-    assert payload["axis_movement"] == {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3}
-    assert payload["heater_on_time"] == {"bed": 5400, "tool0": 4000}
-    assert kwargs == {"retained": True, "allow_queueing": False}
+    assert plugin.update_maintenance_stats(VALUES, TRIPS) is False
+    plugin.mqttService.publishCounters.assert_called_once_with(VALUES, TRIPS)
 
 
-def test_payload_has_the_job_and_both_trips():
-    helper = mock.Mock(return_value=True)
-    plugin = make_plugin(helper)
-
-    plugin.update_maintenance_stats(VALUES, TRIPS)
-
-    payload = helper.call_args[0][1]
-    assert payload["job"] == {
-        "started": "2026-11-29T14:02:00",
-        "ended": "2026-11-29T14:12:00",
-        "running": False,
-        "total_print_time": 600,
-        "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
-        "heater_on_time": {"bed": 700, "tool0": 650},
-    }
-    assert payload["trip_a"]["since"] == "2026-11-29T09:00:00"
-    assert payload["trip_a"]["total_print_time"] == 600
-    assert payload["trip_b"]["since"] == "2026-11-28T16:21:55"
-    assert payload["trip_b"]["axis_movement"]["e"] == 152.3
-    # The lifetime counters stay where they were.
-    assert payload["total_print_time"] == 3600
+def test_without_the_mqtt_service_nothing_waits_to_be_sent():
+    assert make_plugin().update_maintenance_stats(VALUES) is True
+    assert make_plugin().mqtt_tick() is False
 
 
-def test_payload_before_the_first_print_has_no_job():
-    helper = mock.Mock(return_value=True)
-    plugin = make_plugin(helper)
+def test_the_mqtt_tick_is_passed_on():
+    plugin = make_plugin()
+    plugin.mqttService = mock.Mock()
+    plugin.mqttService.tick.return_value = True
 
-    plugin.update_maintenance_stats(VALUES, {**TRIPS, "job": None})
-
-    assert helper.call_args[0][1]["job"] is None
-
-
-def test_retain_follows_the_setting():
-    helper = mock.Mock(return_value=True)
-    make_plugin(helper, mqttRetain=False).update_maintenance_stats(VALUES)
-
-    assert helper.call_args.kwargs["retained"] is False
+    assert plugin.mqtt_tick() is True
 
 
-def test_nothing_is_sent_without_mqtt_or_broker():
-    assert make_plugin().update_maintenance_stats(VALUES) is False
-    offline = make_plugin(mock.Mock(return_value=False))
-    assert offline.update_maintenance_stats(VALUES) is False
+def test_the_mqtt_instance_name_is_filled_once_and_the_old_topic_dropped():
+    plugin = make_plugin(mqttInstanceName="", mqttTopic="my/topic")
+    plugin._instanceName = "K9"
+
+    assert plugin._prepareMqttSettings() == ["my/topic", "my/topic/alert"]
+    assert plugin._settings.values["mqttInstanceName"] == "K9"
+    assert "mqttTopic" not in plugin._settings.values
+    assert plugin._settings.saved
+
+    plugin._settings.saved = False
+    plugin._settings.values["mqttInstanceName"] = "Box"
+    assert plugin._prepareMqttSettings() == []
+    assert plugin._settings.values["mqttInstanceName"] == "Box"
+    assert not plugin._settings.saved
 
 
-def test_successful_publish_logs_at_debug_only(caplog):
-    with caplog.at_level(logging.DEBUG, logger="test.mmpp"):
-        make_plugin(mock.Mock(return_value=True)).update_maintenance_stats(VALUES)
+def test_mqtt_settings_defaults():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "1.0.0"
+    defaults = plugin.get_settings_defaults()
 
-    assert [record.levelname for record in caplog.records] == ["DEBUG"]
+    assert defaults["mqttEnabled"] is False
+    assert defaults["mqttTopicBase"] == "octoprint/plugin/MaintenanceManagerProPlus"
+    assert defaults["mqttAppendInstance"] is True
+    assert defaults["mqttQos"] == 0
+    assert defaults["mqttRetain"] is True
+    assert defaults["mqttInterval"] == 60
+    assert defaults["mqttDiscoveryEnabled"] is False
+    assert defaults["mqttDiscoveryPrefix"] == "homeassistant"
+    assert "mqttTopic" not in defaults
 
 
-def test_a_failing_publish_is_logged_once(caplog):
-    plugin = make_plugin(mock.Mock(side_effect=RuntimeError("boom")))
-    with caplog.at_level(logging.DEBUG, logger="test.mmpp"):
-        assert plugin.update_maintenance_stats(VALUES) is False
-        assert plugin.update_maintenance_stats(VALUES) is False
+def test_the_plugin_shuts_down_before_octoprint_mqtt_disconnects():
+    plugin = MaintenanceManagerProPlusPlugin()
+    assert plugin.get_sorting_key("ShutdownPlugin.on_shutdown") == 1
+    assert plugin.get_sorting_key("StartupPlugin.on_startup") is None
 
-    assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+def test_shutdown_marks_mqtt_offline_after_the_last_counters():
+    plugin = MaintenanceManagerProPlusPlugin()
+    calls = mock.Mock()
+    plugin.trackingService = calls.tracking
+    plugin.mqttService = calls.mqtt
+    plugin.databaseManager = calls.database
+    plugin.temperatureListener = mock.Mock()
+    plugin._printer = mock.Mock()
+
+    plugin.on_shutdown()
+
+    assert [name for name, _, _ in calls.mock_calls] == [
+        "tracking.shutdown",
+        "mqtt.shutdown",
+        "database.close",
+    ]
+
+
+def test_saving_the_settings_moves_the_mqtt_topics(monkeypatch):
+    monkeypatch.setattr(
+        octoprint.plugin.SettingsPlugin, "on_settings_save", lambda self, data: None
+    )
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.mqttService = mock.Mock()
+
+    plugin.on_settings_save({})
+
+    plugin.mqttService.reconfigure.assert_called_once_with()
 
 
 def test_saving_the_settings_applies_the_publish_interval(monkeypatch):
@@ -508,6 +527,55 @@ def test_every_settings_tab_has_its_pane():
     assert panes == links
 
 
+def render_settings():
+    import jinja2
+
+    folder = os.path.join(os.path.dirname(plugin_module.__file__), "templates")
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(folder),
+        autoescape=True,
+        extensions=["jinja2.ext.i18n"],
+    )
+    # New-style gettext formats every text, as OctoPrint's does.
+    env.install_null_translations(newstyle=True)
+    return env.get_template("MaintenanceManagerProPlus_settings.jinja2").render()
+
+
+def test_the_mqtt_pane_includes_the_shared_tab():
+    html = render_settings()
+    pane = html.split('id="mmpp_settings_tab_mqtt"', 1)[1]
+
+    assert 'data-bind="with: mqtt"' in pane
+    assert 'id="mmpp_mqtt"' in pane
+    assert "#mmpp_mqtt .mqtt-status" in pane
+    assert "The counters, the task states and the alerts." in pane
+    assert "one sensor per task and an alert event." in pane
+    for binding in (
+        "checked: enabled",
+        "value: base",
+        "checked: append",
+        "value: instance",
+        "value: qos",
+        "checked: retain",
+        "value: interval",
+        "checked: discovery",
+        "value: prefix",
+        "foreach: topics",
+        "click: refresh",
+        "text: deviceName",
+    ):
+        assert binding in pane, binding
+
+
+def test_the_shared_core_names_no_plugin():
+    # The same file lives in sibling plugins, so it must not name this one.
+    folder = os.path.dirname(plugin_module.__file__)
+    with open(os.path.join(folder, "utils", "mqttcore.py"), encoding="utf-8") as f:
+        core = f.read()
+    assert "Keep this file identical in" in core
+    assert "MaintenanceManagerProPlus" not in core.split('"""', 2)[2]
+
+
 def test_the_task_bars_keep_their_state_colours_under_ui_themes():
     # Themes paint ".progress .bar" with four classes; these rules must outrank that.
     path = os.path.join(
@@ -585,11 +653,12 @@ class FakeTracking:
         pass
 
 
-def make_task_plugin(tmp_path, canManage=True, helper=None, **settings):
+def make_task_plugin(tmp_path, canManage=True, mqtt=None, **settings):
     from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
     from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 
-    plugin = make_plugin(helper, **settings)
+    plugin = make_plugin(**settings)
+    plugin.mqttService = mqtt
     plugin._identifier = "MaintenanceManagerProPlus"
     plugin._plugin_manager = mock.Mock()
     plugin._canManage = lambda: canManage
@@ -830,8 +899,8 @@ def test_alerts_and_the_print_start_warning_are_off_by_default():
 
 
 def test_an_alert_goes_to_the_browsers_and_mqtt_once(tmp_path):
-    helper = mock.Mock(return_value=True)
-    plugin = make_task_plugin(tmp_path, helper=helper, alerts=True)
+    mqtt = mock.Mock()
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt, alerts=True)
     call(plugin, "createTask", "POST", NOZZLE)
     plugin._plugin_manager.reset_mock()
 
@@ -851,30 +920,28 @@ def test_an_alert_goes_to_the_browsers_and_mqtt_once(tmp_path):
     assert sent[1]["tasks"][0]["alertedAt"] == alertedAt
     assert len(sent) == 2
 
-    (topic, payload), kwargs = helper.call_args
-    assert helper.call_count == 1
-    assert topic == "maintenance/alert"
-    assert {key: payload[key] for key in ("id", "name", "status", "previous", "counter")} == {
+    mqtt.publishAlert.assert_called_once()
+    alert = mqtt.publishAlert.call_args[0][0]
+    assert {key: alert[key] for key in ("id", "name", "status", "previous", "counter")} == {
         "id": 1,
         "name": "Nozzle",
         "status": "due",
         "previous": "ok",
         "counter": "heater:tool0",
     }
-    assert payload["progress"] == 1.0
-    assert kwargs == {"retained": False, "allow_queueing": True}
+    assert alert["progress"] == 1.0
 
 
 def test_no_alert_is_sent_while_alerts_are_off(tmp_path):
-    helper = mock.Mock(return_value=True)
-    plugin = make_task_plugin(tmp_path, helper=helper)
+    mqtt = mock.Mock()
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt)
     call(plugin, "createTask", "POST", NOZZLE)
     plugin._plugin_manager.reset_mock()
 
     plugin.push_changed_tasks(used(plugin, 3600))
 
     assert [list(message) for message in messages(plugin)] == [["tasks"]]
-    helper.assert_not_called()
+    mqtt.publishAlert.assert_not_called()
     # Still stored, so turning alerts on brings no flood of old alerts.
     assert plugin.taskService.states()[0]["alertedStatus"] == "due"
 
@@ -889,16 +956,33 @@ def test_an_alert_without_mqtt_still_reaches_the_browsers(tmp_path):
     assert "alerts" in messages(plugin)[0]
 
 
-def test_a_failing_alert_publish_is_logged(caplog):
-    plugin = make_plugin(mock.Mock(side_effect=RuntimeError("boom")))
-    alert = {
-        "id": 1, "name": "Nozzle", "status": "due", "previous": "ok",
-        "progress": 1.0, "counter": None, "alertedAt": datetime(2026, 12, 1),
-    }
-    with caplog.at_level(logging.WARNING, logger="test.mmpp"):
-        assert plugin.publish_alert(alert) is False
-    assert "boom" in caplog.text
-    assert make_plugin().publish_alert(alert) is False
+def test_task_changes_reach_mqtt_at_once_and_ticks_later(tmp_path):
+    mqtt = mock.Mock()
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt)
+
+    call(plugin, "createTask", "POST", NOZZLE)
+    states, immediate = mqtt.noteTasks.call_args[0]
+    assert [task["name"] for task in states] == ["Nozzle"]
+    assert immediate is True
+
+    plugin.push_changed_tasks(used(plugin, 1800))
+    assert mqtt.noteTasks.call_args[0][1] is False
+
+
+def test_the_mqtt_status_needs_the_settings_permission(tmp_path, monkeypatch):
+    from octoprint.access.permissions import Permissions
+
+    mqtt = mock.Mock()
+    mqtt.statusInfo.return_value = {"pluginInstalled": True}
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt)
+    plugin._instanceName = "K9"
+
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: False)
+    assert call(plugin, "getMqttStatus").status_code == 403
+
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: True)
+    body = call(plugin, "getMqttStatus").get_json()
+    assert body == {"status": {"pluginInstalled": True}, "instancePlaceholder": "K9"}
 
 
 def test_a_print_start_with_due_tasks_warns_the_browsers(tmp_path):

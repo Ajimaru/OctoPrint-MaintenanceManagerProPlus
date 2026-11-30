@@ -94,6 +94,7 @@ class TrackingService:
                 if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
                     self._endJob()
             self._saveValues(force=True)
+            self._publishValues(force=True)
 
     # ~~ tracking state
 
@@ -292,10 +293,23 @@ class TrackingService:
         # RepeatedTimer ends its thread on an exception, so none may escape.
         try:
             self._saveValues()
+            if self.maintenance_manager.mqtt_tick():
+                self.republish()
             self._publishValues()
             self._pushValues()
         except Exception:
             self._logger.exception("Saving or publishing the counters failed")
+
+    @property
+    def readOnly(self):
+        """True while the stored counters could not be read."""
+        return self._readOnly
+
+    def republish(self):
+        """Sends the counters again with the next publish, changed or not."""
+        with self._publishLock:
+            self._lastPublishedValues = None
+            self._forcedPublishPending = True
 
     def _publishValues(self, force=False):
         """Publishes changed counters; without force at most once per publishInterval."""

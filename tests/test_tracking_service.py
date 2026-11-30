@@ -50,6 +50,14 @@ class FakePlugin:
         self.pushedTrips = []
         self.taskTicks = []
         self.connected = True
+        # What mqtt_tick() answers next: True asks for a republish of the counters.
+        self.republish = False
+        self.mqttTicks = 0
+
+    def mqtt_tick(self):
+        self.mqttTicks += 1
+        republish, self.republish = self.republish, False
+        return republish
 
     def push_counters(self, values, trips=None):
         self.pushed.append(values)
@@ -324,6 +332,56 @@ def test_idle_publishes_only_changes(make_service, clock, timers):
     tick(timers)
     tick(timers)
     assert published(service, "axisX") == [0.0, 10.0]
+
+
+def test_a_republish_sends_unchanged_counters_within_the_interval(make_service, clock, timers):
+    service = make_service()
+    tick(timers)
+    assert len(service.maintenance_manager.published) == 1
+
+    service.maintenance_manager.republish = True
+    clock.advance(1)
+    tick(timers)
+
+    assert len(service.maintenance_manager.published) == 2
+    assert service.maintenance_manager.mqttTicks == 2
+
+
+def test_a_republish_waits_for_the_broker(make_service, clock, timers):
+    service = make_service()
+    tick(timers)
+    plugin = service.maintenance_manager
+    plugin.connected = False
+    plugin.republish = True
+    tick(timers)
+    assert len(plugin.published) == 1
+
+    plugin.connected = True
+    clock.advance(1)
+    tick(timers)
+    assert len(plugin.published) == 2
+
+
+def test_shutdown_publishes_the_last_counters(make_service, clock, timers):
+    service = make_service()
+    tick(timers)
+    service.startTracking()
+    clock.advance(5)
+
+    service.shutdown()
+
+    assert published(service)[-1] == 5
+
+
+def test_read_only_follows_an_unreadable_database(make_service, monkeypatch):
+    service = make_service()
+    assert service.readOnly is False
+
+    def broken(self):
+        raise RuntimeError("damaged")
+
+    monkeypatch.setattr(DatabaseManager, "loadCounters", broken)
+    assert make_service().readOnly is True
 
 
 def test_printing_publishes_at_most_once_per_interval(make_service, clock, timers):

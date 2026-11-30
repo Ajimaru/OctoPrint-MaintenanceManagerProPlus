@@ -1,0 +1,427 @@
+"""Tests for the MQTT service of MaintenanceManagerProPlus."""
+
+import json
+import logging
+from datetime import datetime
+
+import pytest
+from test_mqtt_core import Clock, FakeManager, FakeMqtt
+
+from octoprint_MaintenanceManagerProPlus.services import MqttService as service_module
+from octoprint_MaintenanceManagerProPlus.services.MqttService import MqttService
+from octoprint_MaintenanceManagerProPlus.utils import mqttcore
+
+BASE = "octoprint/plugin/MaintenanceManagerProPlus/k9"
+CONFIG = "homeassistant/sensor/mmpp_k9/"
+
+VALUES = {
+    "trackingStarted": datetime(2026, 11, 28, 16, 21, 55),
+    "printTime": 3600,
+    "axisX": 1.0,
+    "axisY": 2.0,
+    "axisZ": 3.0,
+    "extrusion": [4.0],
+    "heaterTime": {"bed": 10, "tool0": 20},
+}
+
+
+class Settings:
+    def __init__(self, **values):
+        self.values = {
+            "mqttEnabled": True,
+            "mqttTopicBase": "",
+            "mqttAppendInstance": True,
+            "mqttInstanceName": "K9",
+            "mqttQos": 0,
+            "mqttRetain": True,
+            "mqttDiscoveryEnabled": True,
+            "mqttDiscoveryPrefix": "",
+            "alerts": True,
+            **values,
+        }
+        self.globals = {}
+
+    def get(self, path):
+        return self.values.get(path[0])
+
+    def get_boolean(self, path):
+        return bool(self.values.get(path[0]))
+
+    def global_get(self, path):
+        return self.globals.get(tuple(path))
+
+
+class Tracking:
+    def __init__(self):
+        self.values = dict(VALUES)
+        self.readOnly = False
+        self.publishInterval = 60
+
+    def getCounters(self):
+        return dict(self.values)
+
+
+class Tasks:
+    def __init__(self):
+        self.forecastCalls = 0
+
+    def forecasts(self, states):
+        self.forecastCalls += 1
+        return {task["id"]: {"dueAt": None, "projected": False} for task in states}
+
+
+class Plugin:
+    _plugin_version = "1.0.0"
+
+    def __init__(self, **settings):
+        self._settings = Settings(**settings)
+        self.trackingService = Tracking()
+        self.taskService = Tasks()
+
+    def instanceName(self):
+        return "K9"
+
+
+def task(taskId, name, status="ok", progress=0.5):
+    return {
+        "id": taskId,
+        "name": name,
+        "counter": None,
+        "recurring": True,
+        "alerts": True,
+        "completed": None,
+        "since": datetime(2026, 11, 1),
+        "state": {"status": status, "progress": progress},
+    }
+
+
+ALERT = {
+    "id": 1,
+    "name": "Nozzle",
+    "status": "due",
+    "previous": "ok",
+    "progress": 1.0,
+    "counter": None,
+    "alertedAt": datetime(2026, 12, 1, 10, 0),
+}
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def mqtt():
+    return FakeMqtt()
+
+
+def make(mqtt, clock, legacy=(), **settings):
+    plugin = Plugin(**settings)
+    service = MqttService(
+        plugin,
+        logging.getLogger("test.mqttservice"),
+        clock=clock,
+        wallClock=clock,
+        rng=lambda: 0.0,
+    )
+    service.start(FakeManager(mqtt), legacy)
+    return plugin, service
+
+
+def settle(service, clock):
+    clock.advance(mqttcore.REPUBLISH_DELAY)
+    return service.tick()
+
+
+def sentTo(mqtt, topic):
+    return [payload for sent, payload, _, _ in mqtt.sent if sent == topic]
+
+
+# ~~ counters
+
+
+def test_counters_go_to_the_instance_topic(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+
+    assert service.publishCounters(VALUES) is True
+    topic, payload, retained, qos = mqtt.sent[-1]
+    assert (topic, retained, qos) == (BASE, True, 0)
+    assert payload["total_print_time"] == 3600
+
+
+def test_counters_follow_qos_and_retain(mqtt, clock):
+    _, service = make(mqtt, clock, mqttQos="1", mqttRetain=False)
+    settle(service, clock)
+
+    service.publishCounters(VALUES)
+
+    assert mqtt.sent[-1][2:] == (False, 1)
+
+
+def test_nothing_waits_while_mqtt_is_off(mqtt, clock):
+    _, service = make(mqtt, clock, mqttEnabled=False)
+    settle(service, clock)
+
+    assert service.publishCounters(VALUES) is True
+    # Only the topics of older versions are cleared.
+    assert [payload for _, payload, _, _ in mqtt.sent] == ["", ""]
+
+
+def test_an_offline_broker_keeps_the_counters_for_later(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    mqtt.connected = False
+
+    assert service.publishCounters(VALUES) is False
+
+
+def test_without_octoprint_mqtt_nothing_waits(clock):
+    plugin = Plugin()
+    service = MqttService(plugin, logging.getLogger("test"), clock=clock)
+    service.start(FakeManager(None))
+    assert service.publishCounters(VALUES) is True
+
+
+def test_the_old_topics_are_cleared(mqtt, clock):
+    _, service = make(mqtt, clock, legacy=["my/topic", "my/topic/alert"])
+    settle(service, clock)
+
+    cleared = [topic for topic, payload, _, _ in mqtt.sent if payload == ""]
+    assert set(cleared) >= set(service_module.LEGACY_TOPICS) | {"my/topic", "my/topic/alert"}
+
+
+def test_the_instance_name_falls_back_to_the_database_one(mqtt, clock):
+    _, service = make(mqtt, clock, mqttInstanceName="")
+    assert service.identity().topic == BASE
+
+
+# ~~ discovery and tasks
+
+
+def test_discovery_waits_for_the_task_states(mqtt, clock):
+    _, service = make(mqtt, clock)
+    assert settle(service, clock) is True
+    assert CONFIG + "print_time/config" in mqtt.retained
+    assert sentTo(mqtt, BASE + "/tasks") == []
+
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    assert CONFIG + "task_1/config" in mqtt.retained
+    message = sentTo(mqtt, BASE + "/tasks")[-1]
+    assert message["tasks"]["1"]["name"] == "Nozzle"
+    assert mqtt.retained[BASE + "/status"] == "online"
+
+
+def test_heater_entities_follow_the_counters(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    settle(service, clock)
+    assert CONFIG + "heater_tool1/config" not in mqtt.retained
+
+    plugin.trackingService.values["heaterTime"] = {"bed": 1, "tool0": 2, "tool1": 3}
+    service.tick()
+
+    assert json.loads(mqtt.retained[CONFIG + "heater_tool1/config"])["name"] == (
+        "Hotend heater 2"
+    )
+    assert json.loads(mqtt.retained[CONFIG + "heater_tool0/config"])["name"] == (
+        "Hotend heater 1"
+    )
+
+
+def test_a_deleted_task_loses_its_entity(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle"), task(2, "Belts")])
+    service.tick()
+
+    service.noteTasks([task(1, "Nozzle")], immediate=True)
+    service.tick()
+
+    assert CONFIG + "task_2/config" not in mqtt.retained
+    assert CONFIG + "task_1/config" in mqtt.retained
+
+
+def test_a_renamed_task_keeps_its_entity(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    service.noteTasks([task(1, "Hotend")], immediate=True)
+    service.tick()
+
+    config = json.loads(mqtt.retained[CONFIG + "task_1/config"])
+    assert (config["name"], config["unique_id"]) == ("Hotend", "mmpp_k9_task_1")
+
+
+def test_stale_entities_stay_while_the_counters_are_unreadable(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    stale = CONFIG + "task_9/config"
+    mqtt.deliver(stale, b"{}", retained=True)
+    plugin.trackingService.readOnly = True
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    assert (stale, "", True, 0) not in mqtt.sent
+
+
+def test_progress_alone_waits_for_the_interval(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle", progress=0.5)])
+    service.tick()
+    assert len(sentTo(mqtt, BASE + "/tasks")) == 1
+
+    service.noteTasks([task(1, "Nozzle", progress=0.6)])
+    clock.advance(1)
+    service.tick()
+    assert len(sentTo(mqtt, BASE + "/tasks")) == 1
+
+    clock.advance(plugin.trackingService.publishInterval)
+    service.tick()
+    assert len(sentTo(mqtt, BASE + "/tasks")) == 2
+    assert plugin.taskService.forecastCalls == 2
+
+
+def test_a_new_status_goes_out_at_once(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    service.noteTasks([task(1, "Nozzle", status="soon", progress=0.9)])
+    clock.advance(1)
+    service.tick()
+
+    assert sentTo(mqtt, BASE + "/tasks")[-1]["soon"] == 1
+
+
+def test_a_change_by_the_user_goes_out_at_once(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle", progress=0.5)])
+    service.tick()
+
+    service.noteTasks([task(1, "Nozzle", progress=0.6)], immediate=True)
+    clock.advance(1)
+    service.tick()
+
+    assert len(sentTo(mqtt, BASE + "/tasks")) == 2
+
+
+def test_a_republish_sends_the_tasks_again(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    mqtt.deliver("homeassistant/status", b"online")
+    service.tick()
+    clock.advance(mqttcore.REPUBLISH_DELAY)
+    assert service.tick() is True
+
+    assert len(sentTo(mqtt, BASE + "/tasks")) == 2
+
+
+def test_settings_changes_move_the_topics(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([task(1, "Nozzle")])
+    service.tick()
+
+    plugin._settings.values["mqttInstanceName"] = "Box"
+    service.reconfigure()
+    assert service.tick() is True
+
+    box = "octoprint/plugin/MaintenanceManagerProPlus/box"
+    assert BASE + "/status" not in mqtt.retained
+    assert BASE + "/tasks" not in mqtt.retained
+    assert CONFIG + "task_1/config" not in mqtt.retained
+    assert box + "/tasks" in mqtt.retained
+
+    # The new device waits until the old one is gone.
+    clock.advance(mqttcore.SWITCH_DELAY)
+    service.tick()
+    assert mqtt.retained[box + "/status"] == "online"
+    assert "homeassistant/sensor/mmpp_box/task_1/config" in mqtt.retained
+
+
+def test_turning_alerts_off_removes_the_event(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    settle(service, clock)
+    service.noteTasks([])
+    service.tick()
+    assert "homeassistant/event/mmpp_k9/alert/config" in mqtt.retained
+
+    plugin._settings.values["alerts"] = False
+    service.tick()
+
+    assert "homeassistant/event/mmpp_k9/alert/config" not in mqtt.retained
+
+
+# ~~ alerts
+
+
+def test_an_alert_is_never_retained(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+
+    assert service.publishAlert(ALERT) is True
+
+    topic, payload, retained, _ = mqtt.sent[-1]
+    assert (topic, retained, payload["event_type"]) == (BASE + "/alert", False, "due")
+
+
+def test_an_alert_waits_for_the_broker(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    mqtt.connected = False
+    assert service.publishAlert(ALERT) is False
+    assert service.publishAlert({**ALERT, "id": 2}) is False
+
+    mqtt.connected = True
+    service.tick()
+
+    alerts = [(payload["task_id"], retained) for topic, payload, retained, _ in mqtt.sent
+              if topic == BASE + "/alert"]
+    assert alerts == [(1, False), (2, False)]
+
+
+def test_waiting_alerts_expire_and_are_limited(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    mqtt.connected = False
+    for index in range(service_module.ALERT_RETRY_LIMIT + 5):
+        service.publishAlert({**ALERT, "id": index})
+    assert len(service._pendingAlerts) == service_module.ALERT_RETRY_LIMIT
+
+    clock.advance(service_module.ALERT_RETRY_AGE + 1)
+    mqtt.connected = True
+    service.tick()
+
+    assert sentTo(mqtt, BASE + "/alert") == []
+    assert len(service._pendingAlerts) == 0
+
+
+def test_no_alert_while_mqtt_is_off(mqtt, clock):
+    _, service = make(mqtt, clock, mqttEnabled=False)
+    settle(service, clock)
+    assert service.publishAlert(ALERT) is False
+    assert sentTo(mqtt, BASE + "/alert") == []
+
+
+# ~~ status and shutdown
+
+
+def test_status_and_shutdown(mqtt, clock):
+    _, service = make(mqtt, clock)
+    settle(service, clock)
+    assert service.statusInfo()["topic"] == BASE
+
+    service.shutdown()
+
+    assert mqtt.retained[BASE + "/status"] == "offline"

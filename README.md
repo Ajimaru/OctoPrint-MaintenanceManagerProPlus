@@ -147,7 +147,7 @@ They update live while printing. Distances are shown in millimetres below one me
 metres or kilometres with three decimals above (`54.729 m`, `1.234 km`), with the decimal
 separator of OctoPrint's UI language. Times read `1d 04h 05m 09s`, or `28:05:09` if you
 pick that format in the plugin settings. The counters can also be published via MQTT
-(see [Optional plugins](#optional-plugins)).
+(see [MQTT](#mqtt)).
 
 The counters are kept in an SQLite database, `data/<plugin identifier>/maintenanceManagerProPlus.db`
 inside OctoPrint's base folder (`~/.octoprint` on OctoPi). They are saved at most once a
@@ -272,52 +272,131 @@ alerts nor a print start warning, but it still shows when it is due.
 
 ## Optional plugins
 
-- [MQTT](https://plugins.octoprint.org/plugins/mqtt/) — publishes the counters (seconds and
-  millimetres, heater times by OctoPrint's heater name) to a topic set in the plugin
-  settings, by default
-  `octoPrint/plugin/MaintenanceManagerProPlus`. Without it, the MQTT settings have no effect.
-  Only changed values are sent: at once when a print is paused or ends, at most once per
-  publish interval while printing (default 60 s), and otherwise whenever a value changes.
-  Messages are retained by default, so a new subscriber gets the current values right away:
+- [MQTT](https://plugins.octoprint.org/plugins/mqtt/) — publishes the counters, the task
+  states and the alerts to the broker set up in that plugin, and can announce them to
+  Home Assistant. Without it, the MQTT settings have no effect; the status line at the top
+  of the settings tab *MQTT* says so.
 
-  ```json
-  {
-    "tracking_started_datetime": "2026-11-28T16:21:55",
-    "total_print_time": 3600,
-    "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
-    "heater_on_time": {"bed": 5400, "tool0": 4000},
-    "job": {
-      "started": "2026-11-29T14:02:00",
-      "ended": "2026-11-29T14:12:00",
-      "running": false,
-      "total_print_time": 600,
-      "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
-      "heater_on_time": {"bed": 700, "tool0": 650}
-    },
-    "trip_a": {"since": "2026-11-29T09:00:00", "total_print_time": 1200, "...": "..."},
-    "trip_b": {"since": "2026-11-28T16:21:55", "total_print_time": 3600, "...": "..."},
-    "_timestamp": 1764347000.5
-  }
-  ```
+### MQTT
 
-  `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
-  job, with `since` for the last reset. A reset is published at once.
+The settings tab *MQTT* looks and works the same in SpoolManagerExtended, TempETA and
+this plugin. It is **off** by default:
 
-  With *Maintenance alerts* on, a task that becomes due soon or due is also published to
-  `<topic>/alert`. This message isn't retained, because it is an event, but it is queued
-  while the broker is offline. `progress` is the share of the interval used:
+- **Publish via MQTT** turns everything on. The broker (host, login, TLS) is set in the
+  OctoPrint-MQTT plugin.
+- **Base topic** (default `octoprint/plugin/MaintenanceManagerProPlus`), **Append the
+  instance name** (default on) and **Instance name** give the topics below. The instance
+  name is taken from *Settings › Appearance › Title* on the first start, the host name
+  without one. It must be unique on the broker: several OctoPrint instances sharing one
+  broker would otherwise overwrite each other. *Active topics* shows the result.
+- **QoS** (0–2), **Retain state messages** (default on) and **Minimum interval** (default
+  60 s): only changed values are sent, at once when a print is paused or ends, at most once
+  per interval otherwise. A task that becomes due soon or due, and every change you make to
+  a task, goes out at once.
+- **Announce as a Home Assistant device** (default off) and the **discovery prefix**
+  (default `homeassistant`), see below.
 
-  ```json
-  {
-    "id": 1,
-    "name": "Nozzle",
-    "status": "due",
-    "previous": "soon",
-    "progress": 1.0,
-    "counter": "heater:tool0",
-    "_timestamp": 1764347000.5
-  }
-  ```
+`<t>` is `<base topic>/<instance>`, with the instance name in lower case and `_` for
+spaces and other characters (`K9` → `k9`, `A1 mini` → `a1_mini`), or just the base topic
+without the instance name:
+
+| Topic | Retained | Content |
+| --- | --- | --- |
+| `<t>` | as set | the counters, the job and the trips |
+| `<t>/tasks` | as set | the task states |
+| `<t>/alert` | never | a task became due soon or due (with *Maintenance alerts* on) |
+| `<t>/status` | always | `online` while OctoPrint runs, `offline` after it stopped |
+
+Counters in seconds and millimetres, heater times by OctoPrint's heater name, dates in ISO
+8601 with the local offset:
+
+```json
+{
+  "tracking_started_datetime": "2026-11-28T16:21:55+01:00",
+  "total_print_time": 3600,
+  "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
+  "heater_on_time": {"bed": 5400, "tool0": 4000},
+  "job": {
+    "started": "2026-11-29T14:02:00+01:00",
+    "ended": "2026-11-29T14:12:00+01:00",
+    "running": false,
+    "total_print_time": 600,
+    "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
+    "heater_on_time": {"bed": 700, "tool0": 650}
+  },
+  "trip_a": {"since": "2026-11-29T09:00:00+01:00", "total_print_time": 1200, "...": "..."},
+  "trip_b": {"since": "2026-11-28T16:21:55+01:00", "total_print_time": 3600, "...": "..."},
+  "_timestamp": 1764347000.5
+}
+```
+
+`job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
+job, with `since` for the last reset. A reset is published at once.
+
+The task states, by task id; a completed one-time task has the status `completed`.
+`progress` is the share of the interval used, `due_at` when the task falls due
+(`projected` when worked out from the average use):
+
+```json
+{
+  "due": 1,
+  "soon": 0,
+  "open": 2,
+  "due_tasks": ["Nozzle"],
+  "soon_tasks": [],
+  "tasks": {
+    "1": {
+      "name": "Nozzle",
+      "status": "due",
+      "progress": 1.02,
+      "due_at": "2026-12-01T10:00:00+01:00",
+      "projected": true,
+      "counter": "heater:tool0",
+      "recurring": true,
+      "alerts": true,
+      "since": "2026-11-01T00:00:00+01:00"
+    }
+  },
+  "_timestamp": 1764347000.5
+}
+```
+
+An alert is an event, so it is never retained. One that the broker can't take is sent
+again once it is back (up to 20 alerts, for at most a day):
+
+```json
+{
+  "event_type": "due",
+  "task_id": 1,
+  "task": "Nozzle",
+  "previous": "soon",
+  "progress": 1.0,
+  "counter": "heater:tool0",
+  "alerted_at": "2026-12-01T10:00:00+01:00",
+  "_timestamp": 1764347000.5
+}
+```
+
+#### Home Assistant
+
+With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
+Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
+
+- sensors for the print time, the X, Y and Z axis, the extruder and the on-time of every
+  heater (seconds and millimetres; Home Assistant can show them in hours or metres), and
+  the tracking start
+- *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
+  as attributes
+- one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date
+  as attributes; a renamed task keeps its entity, a deleted task loses it
+- the event *Maintenance alert* (`soon`, `due`) for automations, while *Maintenance alerts*
+  is on
+
+The device is unavailable while OctoPrint is stopped. It is announced again when Home
+Assistant or the broker restarts, and entities that no longer exist are removed. After a
+crash or a power cut the device stays available until OctoPrint is back: OctoPrint-MQTT
+has one last will for the whole instance, not one per plugin. Turning the discovery off
+removes the device.
 
 ## API
 
@@ -419,6 +498,11 @@ the counter's unit per day; `basis` is `recent` for the daily values, `lifetime`
 average since the tracking start). For a due task `dueSince` gives the day date if that has
 passed.
 
+`GET /mqtt/status` (settings permission) returns what the status line of the *MQTT*
+settings tab shows: `status` with `pluginInstalled`, `enabled`, `connected` (`null` until
+the first message), `lastPublishAge` in seconds, `discovery`, `entities` and `topic`, and
+`instancePlaceholder`, the name used while the instance name is empty.
+
 ## Migrating from MaintenanceManager
 
 This plugin uses its own identifier, so OctoPrint treats it as a separate plugin: it starts
@@ -432,8 +516,10 @@ Good to know:
 
 - **Uninstall or disable the original MaintenanceManager** — with both active, both count
   and the original keeps showing its popup.
-- The default MQTT topic changed to `octoPrint/plugin/MaintenanceManagerProPlus`. Enter
-  your old topic in the plugin settings, or update whatever reads it, such as Home Assistant.
+- MQTT is off by default and the topics carry the instance name, see [MQTT](#mqtt).
+  Versions before 1.0.0.dev18 published to `octoPrint/plugin/MaintenanceManagerProPlus`;
+  their retained messages are cleared on the first start, and the old topic setting is
+  dropped.
 
 ## Code of Conduct
 

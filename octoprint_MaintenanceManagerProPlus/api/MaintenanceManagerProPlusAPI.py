@@ -144,9 +144,25 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     def _tasksResponse(self, status=200, **extra):
         # Every change goes to the other browsers as well.
         states = self.taskService.changedStates(force=True)
-        self.push_tasks(states)
+        self.push_tasks(states, immediate=True)
         body = {"tasks": self.tasksPayload(states), **extra}
         return flask.make_response(flask.jsonify(body), status)
+
+    # ~~ MQTT
+
+    @octoprint.plugin.BlueprintPlugin.route("/mqtt/status", methods=["GET"])
+    def getMqttStatus(self):
+        # Shown in the settings dialog, which needs the settings permission.
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        mqttService = getattr(self, "mqttService", None)
+        status = mqttService.statusInfo() if mqttService is not None else None
+        return flask.jsonify(
+            {
+                "status": status,
+                "instancePlaceholder": self.instanceName(),
+            }
+        )
 
     # ~~ counters
 

@@ -1,0 +1,343 @@
+"""Tests for the Home Assistant discovery configs and the MQTT payloads."""
+
+import json
+from datetime import datetime
+
+import jinja2
+import pytest
+
+from octoprint_MaintenanceManagerProPlus.utils import hadiscovery, mqttpayloads
+from octoprint_MaintenanceManagerProPlus.utils.mqttcore import Identity
+
+VALUES = {
+    "trackingStarted": datetime(2026, 11, 28, 16, 21, 55),
+    "printTime": 3600,
+    "axisX": 1110.0,
+    "axisY": 670.0,
+    "axisZ": 12.4,
+    "extrusion": [152.3],
+    "heaterTime": {"bed": 5400, "tool0": 4000},
+}
+
+JOB_COUNTERS = {
+    "printTime": 600,
+    "axisX": 110.0,
+    "axisY": 70.0,
+    "axisZ": 2.4,
+    "extrusion": [52.3],
+    "heaterTime": {"bed": 700, "tool0": 650},
+}
+TRIPS = {
+    "job": {
+        "startedAt": datetime(2026, 11, 29, 14, 2, 0),
+        "endedAt": datetime(2026, 11, 29, 14, 12, 0),
+        "running": False,
+        "counters": JOB_COUNTERS,
+    },
+    "a": {"startedAt": datetime(2026, 11, 29, 9, 0, 0), "counters": JOB_COUNTERS},
+    "b": {"startedAt": VALUES["trackingStarted"], "counters": VALUES},
+}
+
+
+def local(value):
+    return value.astimezone().isoformat(timespec="seconds")
+
+
+def state(status, progress):
+    return {"status": status, "progress": progress, "counter": None, "days": None}
+
+
+STATES = [
+    {
+        "id": 1,
+        "name": "Nozzle",
+        "counter": "heater:tool0",
+        "recurring": True,
+        "alerts": True,
+        "completed": None,
+        "since": datetime(2026, 11, 1),
+        "state": state("due", 1.02),
+    },
+    {
+        "id": 3,
+        "name": "Belts",
+        "counter": None,
+        "recurring": True,
+        "alerts": False,
+        "completed": None,
+        "since": datetime(2026, 11, 10),
+        "state": state("soon", 0.93),
+    },
+    {
+        "id": 4,
+        "name": "Once",
+        "counter": None,
+        "recurring": False,
+        "alerts": True,
+        "completed": datetime(2026, 11, 20),
+        "since": datetime(2026, 11, 2),
+        "state": None,
+    },
+]
+
+
+def identity(**fields):
+    values = dict(
+        node="mmpp",
+        base="octoprint/plugin/MaintenanceManagerProPlus",
+        instance="K9",
+        discovery=True,
+    )
+    values.update(fields)
+    return Identity(**values)
+
+
+def configs(**kwargs):
+    raw = hadiscovery.buildConfigs(
+        kwargs.pop("identity", identity()),
+        kwargs.pop("heaters", ["bed", "tool0"]),
+        kwargs.pop("tasks", [(1, "Nozzle"), (3, "Belts")]),
+        kwargs.pop("alerts", True),
+        "1.0.0",
+    )
+    return {topic: json.loads(payload) for topic, payload in raw.items()}
+
+
+def render(template, payload):
+    """Renders a Home Assistant template the way it sees value_json."""
+    return jinja2.Environment().from_string(template).render(value_json=payload)
+
+
+# ~~ payloads
+
+
+def test_dates_carry_the_local_offset():
+    assert mqttpayloads.isoDate(None) is None
+    assert mqttpayloads.isoDate(datetime(2026, 11, 28, 16, 21, 55)) == local(
+        datetime(2026, 11, 28, 16, 21, 55)
+    )
+    timestamp = datetime(2026, 12, 1, 10, 0).timestamp()
+    assert mqttpayloads.isoDate(timestamp) == local(datetime(2026, 12, 1, 10, 0))
+
+
+def test_counters_message():
+    message = mqttpayloads.countersMessage(VALUES, TRIPS)
+
+    assert message["tracking_started_datetime"] == local(VALUES["trackingStarted"])
+    assert message["total_print_time"] == 3600
+    assert message["axis_movement"] == {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3}
+    assert message["heater_on_time"] == {"bed": 5400, "tool0": 4000}
+    assert message["job"] == {
+        "started": local(datetime(2026, 11, 29, 14, 2, 0)),
+        "ended": local(datetime(2026, 11, 29, 14, 12, 0)),
+        "running": False,
+        "total_print_time": 600,
+        "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
+        "heater_on_time": {"bed": 700, "tool0": 650},
+    }
+    assert message["trip_a"]["since"] == local(datetime(2026, 11, 29, 9, 0, 0))
+    assert message["trip_b"]["axis_movement"]["e"] == 152.3
+    assert "_timestamp" in message
+
+
+def test_counters_message_before_the_first_print_has_no_job():
+    message = mqttpayloads.countersMessage(VALUES, {**TRIPS, "job": None})
+    assert message["job"] is None
+    assert "job" not in mqttpayloads.countersMessage(VALUES)
+
+
+def test_tasks_message():
+    message = mqttpayloads.tasksMessage(
+        STATES, {1: {"dueAt": datetime(2026, 12, 1).timestamp(), "projected": True}}
+    )
+
+    assert message["due"] == 1
+    assert message["soon"] == 1
+    assert message["open"] == 2
+    assert message["due_tasks"] == ["Nozzle"]
+    assert message["soon_tasks"] == ["Belts"]
+    assert message["tasks"]["1"] == {
+        "name": "Nozzle",
+        "status": "due",
+        "progress": 1.02,
+        "due_at": local(datetime(2026, 12, 1)),
+        "projected": True,
+        "counter": "heater:tool0",
+        "recurring": True,
+        "alerts": True,
+        "since": local(datetime(2026, 11, 1)),
+    }
+    assert message["tasks"]["4"]["status"] == "completed"
+    assert message["tasks"]["4"]["progress"] is None
+    assert message["tasks"]["3"]["due_at"] is None
+
+
+def test_the_tasks_signature_ignores_the_progress():
+    moved = [dict(STATES[0], state=state("due", 1.5))] + STATES[1:]
+    renamed = [dict(STATES[0], name="Hotend")] + STATES[1:]
+    signature = mqttpayloads.tasksSignature(STATES)
+
+    assert mqttpayloads.tasksSignature(moved) == signature
+    assert mqttpayloads.tasksSignature(renamed) != signature
+
+
+def test_alert_message_is_a_home_assistant_event():
+    message = mqttpayloads.alertMessage(
+        {
+            "id": 1,
+            "name": "Nozzle",
+            "status": "due",
+            "previous": "soon",
+            "progress": 1.0,
+            "counter": "heater:tool0",
+            "alertedAt": datetime(2026, 12, 1, 10, 0),
+        }
+    )
+    assert message["event_type"] == "due"
+    assert message["task_id"] == 1
+    assert message["task"] == "Nozzle"
+    assert message["previous"] == "soon"
+    assert message["alerted_at"] == local(datetime(2026, 12, 1, 10, 0))
+
+
+# ~~ discovery
+
+
+def test_heater_labels_follow_the_maintenance_tab():
+    assert hadiscovery.heaterLabel("bed", 1) == "Bed heater"
+    assert hadiscovery.heaterLabel("chamber", 1) == "Chamber heater"
+    assert hadiscovery.heaterLabel("tool0", 1) == "Hotend heater"
+    assert hadiscovery.heaterLabel("tool0", 2) == "Hotend heater 1"
+    assert hadiscovery.heaterLabel("tool1", 1) == "Hotend heater 2"
+    assert hadiscovery.heaterLabel("other", 1) == "other"
+
+
+def test_no_configs_while_discovery_is_off():
+    assert configs(identity=identity(discovery=False)) == {}
+
+
+def test_the_config_topics():
+    prefix = "homeassistant/sensor/mmpp_k9/"
+    assert sorted(configs()) == sorted(
+        [prefix + name + "/config" for name in (
+            "print_time",
+            "axis_x",
+            "axis_y",
+            "axis_z",
+            "extruder",
+            "heater_bed",
+            "heater_tool0",
+            "tracking_started",
+            "due_tasks",
+            "task_1",
+            "task_3",
+        )]
+        + ["homeassistant/event/mmpp_k9/alert/config"]
+    )
+    assert "homeassistant/event/mmpp_k9/alert/config" not in configs(alerts=False)
+
+
+def test_every_config_has_device_availability_and_a_unique_id():
+    for topic, config in configs().items():
+        objectId = topic.split("/")[3]
+        assert config["unique_id"] == "mmpp_k9_" + objectId
+        assert config["availability_topic"] == (
+            "octoprint/plugin/MaintenanceManagerProPlus/k9/status"
+        )
+        assert config["device"] == {
+            "identifiers": ["mmpp_k9"],
+            "name": "MaintenanceManagerProPlus (K9)",
+            "manufacturer": "OctoPrint",
+            "model": "OctoPrint-MaintenanceManagerProPlus",
+            "sw_version": "1.0.0",
+        }
+        assert config["origin"]["name"] == "OctoPrint-MaintenanceManagerProPlus"
+
+
+def test_entity_fields():
+    sensor = "homeassistant/sensor/mmpp_k9/"
+    result = configs()
+
+    printTime = result[sensor + "print_time/config"]
+    assert printTime["device_class"] == "duration"
+    assert printTime["unit_of_measurement"] == "s"
+    assert printTime["state_class"] == "total_increasing"
+    assert printTime["state_topic"] == "octoprint/plugin/MaintenanceManagerProPlus/k9"
+
+    extruder = result[sensor + "extruder/config"]
+    assert (extruder["device_class"], extruder["unit_of_measurement"]) == (
+        "distance",
+        "mm",
+    )
+    assert result[sensor + "heater_tool0/config"]["name"] == "Hotend heater"
+    assert result[sensor + "tracking_started/config"]["device_class"] == "timestamp"
+
+    task = result[sensor + "task_1/config"]
+    assert task["name"] == "Nozzle"
+    assert task["device_class"] == "enum"
+    assert task["options"] == ["ok", "soon", "due", "completed"]
+    assert "state_class" not in task and "unit_of_measurement" not in task
+    assert task["state_topic"].endswith("/k9/tasks")
+    assert task["json_attributes_topic"] == task["state_topic"]
+
+    event = result["homeassistant/event/mmpp_k9/alert/config"]
+    assert event["event_types"] == ["soon", "due"]
+    assert event["state_topic"].endswith("/k9/alert")
+
+
+def test_the_templates_read_the_messages():
+    result = configs()
+    sensor = "homeassistant/sensor/mmpp_k9/"
+    counters = json.loads(json.dumps(mqttpayloads.countersMessage(VALUES, TRIPS)))
+    tasks = json.loads(json.dumps(mqttpayloads.tasksMessage(STATES)))
+
+    def value(name, payload):
+        return render(result[sensor + name + "/config"]["value_template"], payload)
+
+    assert value("print_time", counters) == "3600"
+    assert value("axis_x", counters) == "1110.0"
+    assert value("extruder", counters) == "152.3"
+    assert value("heater_bed", counters) == "5400"
+    assert value("tracking_started", counters) == local(VALUES["trackingStarted"])
+    assert value("due_tasks", tasks) == "1"
+    assert value("task_1", tasks) == "due"
+    assert value("task_3", tasks) == "soon"
+
+    attributes = render(result[sensor + "task_1/config"]["json_attributes_template"], tasks)
+    assert json.loads(attributes)["name"] == "Nozzle"
+    summary = render(result[sensor + "due_tasks/config"]["json_attributes_template"], tasks)
+    assert json.loads(summary) == {
+        "soon": 1,
+        "open": 2,
+        "due_tasks": ["Nozzle"],
+        "soon_tasks": ["Belts"],
+    }
+
+
+def test_a_task_missing_from_the_message_renders_unknown():
+    task = configs(tasks=[(9, "Gone")])["homeassistant/sensor/mmpp_k9/task_9/config"]
+    tasks = json.loads(json.dumps(mqttpayloads.tasksMessage(STATES)))
+
+    assert render(task["value_template"], tasks) == "None"
+    assert render(task["json_attributes_template"], tasks) == "{}"
+
+
+def test_a_heater_missing_from_the_message_renders_unknown():
+    heater = configs(heaters=["chamber"])["homeassistant/sensor/mmpp_k9/heater_chamber/config"]
+    counters = json.loads(json.dumps(mqttpayloads.countersMessage(VALUES)))
+    assert render(heater["value_template"], counters) == "None"
+
+
+@pytest.mark.parametrize("name", ["Nozzle \"0.4\"", "it's {{ x }}", "Düse"])
+def test_task_names_never_reach_a_template(name):
+    task = configs(tasks=[(1, name)])["homeassistant/sensor/mmpp_k9/task_1/config"]
+    assert task["name"] == name
+    assert name not in task["value_template"]
+    assert name not in task["json_attributes_template"]
+
+
+def test_without_the_instance_name_the_topics_stay_on_the_base():
+    result = configs(identity=identity(append=False))
+    config = result["homeassistant/sensor/mmpp_k9/print_time/config"]
+    assert config["state_topic"] == "octoprint/plugin/MaintenanceManagerProPlus"
+    assert config["availability_topic"].endswith("MaintenanceManagerProPlus/status")

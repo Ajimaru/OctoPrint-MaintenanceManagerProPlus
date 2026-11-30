@@ -156,23 +156,35 @@ class TaskService:
         counters = self.trackingService.getCounters()
         now = self._clock()
         rates = self.usageRates(counters, now)
-        tasks = []
-        for task in self.states(counters):
-            if task["completed"]:
-                continue
-            tasks.append(
-                {
-                    **task,
-                    "forecast": taskForecast(
-                        self._stateInput(task), task["state"], rates, now
-                    ),
-                    "rate": rates.get(task["counter"]) if task["counter"] else None,
-                }
-            )
+        states = self.states(counters)
+        forecasts = self.forecasts(states, counters, rates, now)
+        tasks = [
+            {
+                **task,
+                "forecast": forecasts[task["id"]],
+                "rate": rates.get(task["counter"]) if task["counter"] else None,
+            }
+            for task in states
+            if not task["completed"]
+        ]
         done = self.database.loadLog(
             SCHEDULE_LOG_LIMIT, datetime.fromtimestamp(start), datetime.fromtimestamp(end)
         )
         return {"now": now, "tasks": tasks, "done": done}
+
+    def forecasts(self, states, counters=None, rates=None, now=None):
+        """When each open task of states falls due, by task id."""
+        if now is None:
+            now = self._clock()
+        if counters is None:
+            counters = self.trackingService.getCounters()
+        if rates is None:
+            rates = self.usageRates(counters, now)
+        return {
+            task["id"]: taskForecast(self._stateInput(task), task["state"], rates, now)
+            for task in states
+            if not task["completed"]
+        }
 
     def usageRates(self, counters, now):
         start = windowStart(now)

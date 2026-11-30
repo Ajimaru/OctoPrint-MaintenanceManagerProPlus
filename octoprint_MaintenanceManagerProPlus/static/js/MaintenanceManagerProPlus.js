@@ -1100,7 +1100,66 @@ $(function () {
     OCTOPRINT_VIEWMODELS.push({
         construct: MaintenanceManagerProPlusViewModel,
         dependencies: ["settingsViewModel", "loginStateViewModel"],
-        // The settings dialog is bound by settingsViewModel (custom_bindings=False).
         elements: ["#navbar_plugin_MaintenanceManagerProPlus", "#tab_plugin_MaintenanceManagerProPlus"]
+    });
+
+    // The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
+    function MaintenanceManagerProPlusSettingsViewModel(parameters) {
+        var PLUGIN_ID = "MaintenanceManagerProPlus";
+        var self = this;
+
+        self.settingsViewModel = parameters[0];
+        // Set before binding, once the settings are loaded.
+        self.settings = undefined;
+
+        self.mqtt = MaintenanceManagerProPlusMqtt.createSettings(ko, {
+            settings: function () {
+                var settings = self.settingsViewModel.settings;
+                if (!settings || !settings.plugins || !settings.plugins[PLUGIN_ID]) {
+                    return null;
+                }
+                return settings.plugins[PLUGIN_ID];
+            },
+            keys: {
+                enabled: "mqttEnabled",
+                base: "mqttTopicBase",
+                append: "mqttAppendInstance",
+                instance: "mqttInstanceName",
+                qos: "mqttQos",
+                retain: "mqttRetain",
+                interval: "mqttInterval",
+                discovery: "mqttDiscoveryEnabled",
+                prefix: "mqttDiscoveryPrefix"
+            },
+            topics: function () {
+                return [
+                    {suffix: "", note: gettext("counters")},
+                    {suffix: "tasks", note: gettext("task states, always retained")},
+                    {suffix: "alert", note: gettext("alerts, never retained; switched in the Alerts tab")},
+                    {suffix: "status", note: gettext("online / offline, always retained")}
+                ];
+            },
+            fetchStatus: function () {
+                return OctoPrint.get(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "mqtt/status");
+            },
+            product: "MaintenanceManagerProPlus",
+            defaults: {base: "octoprint/plugin/MaintenanceManagerProPlus", prefix: "homeassistant"},
+            interval: {min: 1, max: 3600, step: 1},
+            gettext: gettext
+        });
+
+        self.onBeforeBinding = function () {
+            self.settings = self.settingsViewModel.settings;
+        };
+
+        self.onSettingsShown = function () {
+            self.mqtt.refresh();
+        };
+    }
+
+    OCTOPRINT_VIEWMODELS.push({
+        construct: MaintenanceManagerProPlusSettingsViewModel,
+        dependencies: ["settingsViewModel"],
+        elements: ["#settings_plugin_MaintenanceManagerProPlus"]
     });
 });

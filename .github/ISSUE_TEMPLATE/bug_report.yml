@@ -2,6 +2,12 @@ name: Bug report
 description: Something is not working as expected
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please fill in the fields below —
+        version numbers and logs are what make a bug reproducible.
+
   - type: textarea
     id: what-happened
     attributes:
@@ -17,7 +23,7 @@ body:
       placeholder: |
         1. Start a print …
         2. …
-        3. See wrong value / error
+        3. See error
     validations:
       required: true
 
@@ -43,7 +49,9 @@ body:
       description: Axis and extruder travel is read from the G-code OctoPrint sends.
       options:
         - Serial / USB
-        - Other connector (Moonraker, Bambu, …)
+        - Moonraker connector
+        - Bambu connector
+        - Other connector
         - Not sure
     validations:
       required: true
@@ -53,8 +61,8 @@ body:
     attributes:
       label: Log output
       description: |
-        Relevant part of `octoprint.log`, and the browser console for UI problems.
-        This is inserted as code, so no backticks needed.
+        Relevant part of `octoprint.log` (logger `octoprint.plugins.MaintenanceManagerProPlus`), and the
+        browser console for UI problems. This is inserted as code, so no backticks needed.
       render: shell
 
   - type: textarea

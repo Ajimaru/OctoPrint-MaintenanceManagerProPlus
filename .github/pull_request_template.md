@@ -19,4 +19,4 @@ Closes #
 ## Checklist
 
 - [ ] Existing counters and settings keep working, or the change explains what users need to do
-- [ ] README updated, if the change affects it
+- [ ] README and docs updated, if the change affects them

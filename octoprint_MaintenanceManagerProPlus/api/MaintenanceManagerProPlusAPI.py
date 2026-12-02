@@ -1,6 +1,3 @@
-# coding=utf-8
-from __future__ import absolute_import
-
 import math
 
 import flask
@@ -224,7 +221,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             trips = self.trackingService.resetTrip(key)
         except CountersReadOnly:
             return self._errors(
-                ["The stored counters could not be read, so nothing is reset until OctoPrint restarts"],
+                [
+                    "The stored counters could not be read, so nothing is reset until OctoPrint restarts"
+                ],
                 409,
             )
         except Exception:
@@ -273,9 +272,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             return self._errors(["No such task"], 404)
         return self._tasksResponse()
 
-    @octoprint.plugin.BlueprintPlugin.route(
-        "/tasks/<int:taskId>/done", methods=["POST"]
-    )
+    @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>/done", methods=["POST"])
     def markTaskDone(self, taskId):
         self._requireManage()
         try:
@@ -314,7 +311,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             or not 0 < end - start <= SCHEDULE_MAX_SPAN
         ):
             return self._errors(
-                ["start and end must be Unix timestamps, end after start and at most 62 days later"]
+                [
+                    "start and end must be Unix timestamps, end after start and at most 62 days later"
+                ]
             )
         schedule = self.taskService.schedule(start, end)
         return flask.jsonify(

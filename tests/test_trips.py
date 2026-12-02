@@ -62,7 +62,11 @@ def test_without_a_baseline_the_difference_is_the_counters():
 
 
 def test_a_heater_or_extruder_reported_later_counts_from_zero():
-    current = {**NOW, "extrusion": [130.0, 20.0], "heaterTime": {**NOW["heaterTime"], "chamber": 300}}
+    current = {
+        **NOW,
+        "extrusion": [130.0, 20.0],
+        "heaterTime": {**NOW["heaterTime"], "chamber": 300},
+    }
 
     result = difference(current, BASE)
 

@@ -475,7 +475,9 @@ def test_a_task_with_alerts_off_is_tracked_but_not_alerted(make_service, trackin
 
 def test_a_completed_task_raises_no_alert(make_service, clock):
     service = make_service()
-    taskId = service.create({"name": "Once", "intervalDays": 10, "recurring": False})["id"]
+    taskId = service.create({"name": "Once", "intervalDays": 10, "recurring": False})[
+        "id"
+    ]
     service.markDone(taskId, {}, payload)
     clock.value = NOW + 20 * DAY
     assert service.checkAlerts() == []

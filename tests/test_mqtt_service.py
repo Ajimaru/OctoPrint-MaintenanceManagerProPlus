@@ -189,7 +189,10 @@ def test_the_old_topics_are_cleared(mqtt, clock):
     settle(service, clock)
 
     cleared = [topic for topic, payload, _, _ in mqtt.sent if payload == ""]
-    assert set(cleared) >= set(service_module.LEGACY_TOPICS) | {"my/topic", "my/topic/alert"}
+    assert set(cleared) >= set(service_module.LEGACY_TOPICS) | {
+        "my/topic",
+        "my/topic/alert",
+    }
 
 
 def test_the_instance_name_falls_back_to_the_database_one(mqtt, clock):
@@ -386,8 +389,11 @@ def test_an_alert_waits_for_the_broker(mqtt, clock):
     mqtt.connected = True
     service.tick()
 
-    alerts = [(payload["task_id"], retained) for topic, payload, retained, _ in mqtt.sent
-              if topic == BASE + "/alert"]
+    alerts = [
+        (payload["task_id"], retained)
+        for topic, payload, retained, _ in mqtt.sent
+        if topic == BASE + "/alert"
+    ]
     assert alerts == [(1, False), (2, False)]
 
 
@@ -473,7 +479,9 @@ def test_counted_fans_get_an_entity_named_like_the_tab(mqtt, clock):
     plugin, service = make(mqtt, clock)
     fans = fantime.serialFans(2, [1])
     counted = [fan for fan in fans if fan["defaultOn"]]
-    plugin.activeCounters = lambda: ["printTime"] + ["fan:" + fan["id"] for fan in counted]
+    plugin.activeCounters = lambda: (
+        ["printTime"] + ["fan:" + fan["id"] for fan in counted]
+    )
     plugin.setupService = SimpleNamespace(fans=lambda: fans, countedFans=lambda: counted)
     settle(service, clock)
 

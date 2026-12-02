@@ -132,7 +132,9 @@ def fromSerial(firmwareData=None, capabilities=None):
     if machine and machine.lower() not in GENERIC_MACHINE_TYPES:
         facts["model"] = machine
     if "CHAMBER_TEMPERATURE" in capabilities:
-        facts["chamberHeater"] = "chamber" if capabilities["CHAMBER_TEMPERATURE"] else None
+        facts["chamberHeater"] = (
+            "chamber" if capabilities["CHAMBER_TEMPERATURE"] else None
+        )
     return facts
 
 
@@ -163,7 +165,7 @@ def fromMoonraker(settings):
     facts["heatedBed"] = "heater_bed" in settings
 
     heaters = [
-        name[len("heater_generic "):]
+        name[len("heater_generic ") :]
         for name in settings
         if name.startswith("heater_generic ")
     ]
@@ -173,7 +175,9 @@ def fromMoonraker(settings):
     facts["chamberHeater"] = chamber
 
     changers = [
-        name for name in settings if name.split(" ")[0].startswith(KLIPPER_CHANGER_PREFIXES)
+        name
+        for name in settings
+        if name.split(" ")[0].startswith(KLIPPER_CHANGER_PREFIXES)
     ]
     facts["filamentChanger"] = (
         fact("mmu", SOURCE_PRINTER, changers[0].split(" ")[0])
@@ -470,10 +474,14 @@ def profileWarnings(profile, facts):
     warnings = []
     tools = facts.get("tools")
     extruder = profile.get("extruder") or {}
-    if isinstance(tools, int) and tools != profileTools(profile) and not (
-        extruder.get("sharedNozzle") and tools == 1
+    if (
+        isinstance(tools, int)
+        and tools != profileTools(profile)
+        and not (extruder.get("sharedNozzle") and tools == 1)
     ):
-        warnings.append({"kind": "tools", "detected": tools, "profile": profileTools(profile)})
+        warnings.append(
+            {"kind": "tools", "detected": tools, "profile": profileTools(profile)}
+        )
     if facts.get("heatedBed") is True and not profile.get("heatedBed"):
         warnings.append({"kind": "heatedBed", "detected": True, "profile": False})
     if facts.get("heatedBed") is False and profile.get("heatedBed"):

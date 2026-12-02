@@ -5,10 +5,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const setup = require(path.join(
-    __dirname,
-    "../../octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js"
-));
+const setup = require(
+    path.join(
+        __dirname,
+        "../../octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js"
+    )
+);
 
 const t = (text) => text;
 
@@ -39,7 +41,14 @@ const ko = {
 
 function counter(key, extra) {
     return Object.assign(
-        {key: key, available: true, reason: null, defaultOn: true, enabled: true, tasks: 0},
+        {
+            key: key,
+            available: true,
+            reason: null,
+            defaultOn: true,
+            enabled: true,
+            tasks: 0
+        },
         extra || {}
     );
 }
@@ -63,14 +72,38 @@ const U1 = {
             plugin: true,
             counter: "heater:chamber"
         },
-        airFilter: {value: "present", source: "printer", detail: "purifier", plugin: false}
+        airFilter: {
+            value: "present",
+            source: "printer",
+            detail: "purifier",
+            plugin: false
+        }
     },
     fans: [
-        {id: "fan", role: "part", tool: 0, source: "fan", defaultOn: true, assumed: false},
-        {id: "cavity_fan", role: "other", tool: null, source: "fan_generic cavity_fan", defaultOn: false, assumed: false}
+        {
+            id: "fan",
+            role: "part",
+            tool: 0,
+            source: "fan",
+            defaultOn: true,
+            assumed: false
+        },
+        {
+            id: "cavity_fan",
+            role: "other",
+            tool: null,
+            source: "fan_generic cavity_fan",
+            defaultOn: false,
+            assumed: false
+        }
     ],
     parts: [
-        {key: "printer", source: "profile", detail: "Snapmaker U1", counters: [counter("printTime")]},
+        {
+            key: "printer",
+            source: "profile",
+            detail: "Snapmaker U1",
+            counters: [counter("printTime")]
+        },
         {
             key: "motion",
             source: "profile",
@@ -79,10 +112,30 @@ const U1 = {
                 counter(key, {available: false, reason: "connector", enabled: false})
             )
         },
-        {key: "tool0", index: 0, source: "profile", detail: null, counters: [counter("heater:tool0"), counter("extrusion", {available: false, enabled: false})]},
-        {key: "tool1", index: 1, source: "profile", detail: null, counters: [counter("heater:tool1", {tasks: 2})]},
+        {
+            key: "tool0",
+            index: 0,
+            source: "profile",
+            detail: null,
+            counters: [
+                counter("heater:tool0"),
+                counter("extrusion", {available: false, enabled: false})
+            ]
+        },
+        {
+            key: "tool1",
+            index: 1,
+            source: "profile",
+            detail: null,
+            counters: [counter("heater:tool1", {tasks: 2})]
+        },
         {key: "bed", source: "profile", detail: null, counters: [counter("heater:bed")]},
-        {key: "chamber", source: "profile", detail: "panda_breath", counters: [counter("heater:chamber")]},
+        {
+            key: "chamber",
+            source: "profile",
+            detail: "panda_breath",
+            counters: [counter("heater:chamber")]
+        },
         {
             key: "fans",
             source: "printer",
@@ -101,9 +154,15 @@ const options = {t: t, counterLabel: (key) => "label:" + key};
 test("properties offer auto with what was detected", () => {
     const rows = setup.propertyRows(U1, {t: t});
 
-    assert.deepEqual(rows.map((row) => row.key), setup.PROPERTIES);
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        setup.PROPERTIES
+    );
     assert.equal(rows[0].choices[0].text, "Auto (detected: CoreXY)");
-    assert.deepEqual(rows[0].choices.map((choice) => choice.value), ["auto", "cartesian", "corexy", "delta", "other"]);
+    assert.deepEqual(
+        rows[0].choices.map((choice) => choice.value),
+        ["auto", "cartesian", "corexy", "delta", "other"]
+    );
     assert.equal(rows[0].source, "Klipper (Moonraker)");
     assert.equal(rows[2].choices[0].text, "Auto (detected: Panda Breath (panda_breath))");
     assert.equal(rows[2].source, "Klipper (Moonraker) + OctoPrint-PandaBreath");
@@ -127,23 +186,48 @@ test("properties offer auto with what was detected", () => {
     );
     assert.deepEqual(
         serial.map((row) => row.choices[0].text),
-        ["Auto (assumed: Cartesian)", "Auto (detected: Not present)", "Auto (none reported)", "Auto (none reported)"]
+        [
+            "Auto (assumed: Cartesian)",
+            "Auto (detected: Not present)",
+            "Auto (none reported)",
+            "Auto (none reported)"
+        ]
     );
-    assert.deepEqual(serial.map((row) => row.source), ["Printer profile", "Printer profile", "", ""]);
+    assert.deepEqual(
+        serial.map((row) => row.source),
+        ["Printer profile", "Printer profile", "", ""]
+    );
 });
 
 test("an override wins over what was detected", () => {
-    assert.deepEqual(setup.effectiveValue({value: "corexy"}, "auto"), {value: "corexy", manual: false});
-    assert.deepEqual(setup.effectiveValue({value: "corexy"}, "delta"), {value: "delta", manual: true});
+    assert.deepEqual(setup.effectiveValue({value: "corexy"}, "auto"), {
+        value: "corexy",
+        manual: false
+    });
+    assert.deepEqual(setup.effectiveValue({value: "corexy"}, "delta"), {
+        value: "delta",
+        manual: true
+    });
     assert.deepEqual(setup.effectiveValue(null, undefined), {value: null, manual: false});
 });
 
 test("the parts of a U1 with their counters", () => {
     const rows = setup.partRows(U1, {disabled: ["heater:tool1"], overrides: {}}, options);
 
-    assert.deepEqual(rows.map((row) => row.key), [
-        "printer", "motion", "tool0", "tool1", "bed", "chamber", "fans", "externalChamberHeater", "airFilter"
-    ]);
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        [
+            "printer",
+            "motion",
+            "tool0",
+            "tool1",
+            "bed",
+            "chamber",
+            "fans",
+            "externalChamberHeater",
+            "airFilter"
+        ]
+    );
     assert.equal(rows[0].detail, "Snapmaker U1");
     assert.equal(rows[0].source, "Printer profile");
     assert.equal(rows[1].title, "Motion system");
@@ -168,7 +252,10 @@ test("the parts of a U1 with their counters", () => {
     assert.equal(rows[6].source, "Klipper (Moonraker)");
     assert.deepEqual(
         rows[6].counters.map((entry) => [entry.key, entry.defaultOn, entry.on]),
-        [["fan:fan", true, true], ["fan:cavity_fan", false, false]]
+        [
+            ["fan:fan", true, true],
+            ["fan:cavity_fan", false, false]
+        ]
     );
     assert.equal(rows[7].title, "Panda Breath");
     assert.equal(rows[7].note, "Counted as the chamber heater");
@@ -184,15 +271,25 @@ test("fans off by default count once switched on", () => {
     );
     const fans = rows.find((row) => row.key === "fans").counters;
 
-    assert.deepEqual(fans.map((entry) => entry.on), [false, true]);
+    assert.deepEqual(
+        fans.map((entry) => entry.on),
+        [false, true]
+    );
 });
 
 test("an assumed fan says so", () => {
     const data = {
         ...U1,
-        parts: [{key: "fans", source: "printer", counters: [counter("fan:hotend0", {assumed: true})]}]
+        parts: [
+            {
+                key: "fans",
+                source: "printer",
+                counters: [counter("fan:hotend0", {assumed: true})]
+            }
+        ]
     };
-    const fan = setup.partRows(data, {disabled: [], overrides: {}}, options)[0].counters[0];
+    const fan = setup.partRows(data, {disabled: [], overrides: {}}, options)[0]
+        .counters[0];
 
     assert.equal(fan.note, "Assumed: runs while the hotend is at 50 °C or more");
 });
@@ -200,7 +297,15 @@ test("an assumed fan says so", () => {
 test("overrides add and remove the parts without counters", () => {
     const rows = setup.partRows(
         U1,
-        {disabled: [], overrides: {filamentChanger: "mmu", externalChamberHeater: "none", airFilter: "none", kinematics: "delta"}},
+        {
+            disabled: [],
+            overrides: {
+                filamentChanger: "mmu",
+                externalChamberHeater: "none",
+                airFilter: "none",
+                kinematics: "delta"
+            }
+        },
         options
     );
     const keys = rows.map((row) => row.key);
@@ -213,7 +318,10 @@ test("overrides add and remove the parts without counters", () => {
     assert.equal(changer.source, "Set here");
     assert.equal(rows[1].detail, "Delta");
     // Without its Panda Breath the chamber heater shows Klipper's name.
-    assert.equal(rows.find((row) => row.key === "chamber").detail, "Klipper heater panda_breath");
+    assert.equal(
+        rows.find((row) => row.key === "chamber").detail,
+        "Klipper heater panda_breath"
+    );
 });
 
 test("an assumed kinematics says so until it is set by hand", () => {
@@ -222,7 +330,10 @@ test("an assumed kinematics says so until it is set by hand", () => {
         parts: [{key: "motion", source: "profile", counters: []}]
     };
     assert.equal(setup.partRows(data, {}, options)[0].detail, "Cartesian (assumed)");
-    assert.equal(setup.partRows(data, {overrides: {kinematics: "corexy"}}, options)[0].detail, "CoreXY");
+    assert.equal(
+        setup.partRows(data, {overrides: {kinematics: "corexy"}}, options)[0].detail,
+        "CoreXY"
+    );
 });
 
 test("a single tool head is not numbered; a used counter says so", () => {
@@ -230,7 +341,14 @@ test("a single tool head is not numbered; a used counter says so", () => {
         connectorName: "Serial Connection",
         properties: {},
         profile: {tools: 1, sharedNozzle: true},
-        parts: [{key: "tool0", index: 0, source: "profile", counters: [counter("heater:tool0", {tasks: 1})]}]
+        parts: [
+            {
+                key: "tool0",
+                index: 0,
+                source: "profile",
+                counters: [counter("heater:tool0", {tasks: 1})]
+            }
+        ]
     };
     const row = setup.partRows(data, {}, options)[0];
 
@@ -252,7 +370,10 @@ test("warnings name where printer and profile differ", () => {
         t
     );
 
-    assert.equal(texts[0], "The printer reports 4 tool heads, the printer profile 2. The counters follow the printer profile.");
+    assert.equal(
+        texts[0],
+        "The printer reports 4 tool heads, the printer profile 2. The counters follow the printer profile."
+    );
     assert.match(texts[1], /no heated bed/);
     assert.match(texts[2], /chamber heater/);
 });
@@ -269,7 +390,10 @@ test("the status line", () => {
         firmware: "Klipper (via Moonraker)"
     });
 
-    const offline = setup.statusView(Object.assign({}, U1, {connected: false, detectedAt: null}), {t: t});
+    const offline = setup.statusView(
+        Object.assign({}, U1, {connected: false, detectedAt: null}),
+        {t: t}
+    );
     assert.equal(offline.connection, "Not connected (last: Klipper (Moonraker))");
     assert.equal(offline.state, "warn");
     assert.equal(offline.detected, "never");
@@ -310,7 +434,9 @@ test("the switches write the plugin settings", async () => {
     cavity.checked(true);
     assert.deepEqual(enabled(), ["fan:cavity_fan"]);
     assert.deepEqual(disabled(), ["heater:tool0"]);
-    tab.parts().find((row) => row.key === "fans").counters[1].checked(false);
+    tab.parts()
+        .find((row) => row.key === "fans")
+        .counters[1].checked(false);
     assert.deepEqual(enabled(), []);
 
     const property = tab.properties()[0];

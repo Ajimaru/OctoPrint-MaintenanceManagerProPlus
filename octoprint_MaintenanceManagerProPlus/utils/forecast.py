@@ -108,7 +108,9 @@ def taskForecast(task, state, rates, now):
         "dueAt": dueAt,
         "trigger": trigger,
         "projected": projected and not due,
-        "dueSince": daysDueAt if due and daysDueAt is not None and daysDueAt <= now else None,
+        "dueSince": daysDueAt
+        if due and daysDueAt is not None and daysDueAt <= now
+        else None,
         "daysDueAt": daysDueAt,
         "counterDueAt": counterDueAt,
     }

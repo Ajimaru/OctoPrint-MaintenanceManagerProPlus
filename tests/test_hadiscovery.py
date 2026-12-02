@@ -224,19 +224,22 @@ def test_no_configs_while_discovery_is_off():
 def test_the_config_topics():
     prefix = "homeassistant/sensor/mmpp_k9/"
     assert sorted(configs()) == sorted(
-        [prefix + name + "/config" for name in (
-            "print_time",
-            "axis_x",
-            "axis_y",
-            "axis_z",
-            "extruder",
-            "heater_bed",
-            "heater_tool0",
-            "tracking_started",
-            "due_tasks",
-            "task_1",
-            "task_3",
-        )]
+        [
+            prefix + name + "/config"
+            for name in (
+                "print_time",
+                "axis_x",
+                "axis_y",
+                "axis_z",
+                "extruder",
+                "heater_bed",
+                "heater_tool0",
+                "tracking_started",
+                "due_tasks",
+                "task_1",
+                "task_3",
+            )
+        ]
         + ["homeassistant/event/mmpp_k9/alert/config"]
     )
     assert "homeassistant/event/mmpp_k9/alert/config" not in configs(alerts=False)
@@ -308,9 +311,13 @@ def test_the_templates_read_the_messages():
     assert value("task_1", tasks) == "due"
     assert value("task_3", tasks) == "soon"
 
-    attributes = render(result[sensor + "task_1/config"]["json_attributes_template"], tasks)
+    attributes = render(
+        result[sensor + "task_1/config"]["json_attributes_template"], tasks
+    )
     assert json.loads(attributes)["name"] == "Nozzle"
-    summary = render(result[sensor + "due_tasks/config"]["json_attributes_template"], tasks)
+    summary = render(
+        result[sensor + "due_tasks/config"]["json_attributes_template"], tasks
+    )
     assert json.loads(summary) == {
         "soon": 1,
         "open": 2,
@@ -328,12 +335,14 @@ def test_a_task_missing_from_the_message_renders_unknown():
 
 
 def test_a_heater_missing_from_the_message_renders_unknown():
-    heater = configs(heaters=["chamber"])["homeassistant/sensor/mmpp_k9/heater_chamber/config"]
+    heater = configs(heaters=["chamber"])[
+        "homeassistant/sensor/mmpp_k9/heater_chamber/config"
+    ]
     counters = json.loads(json.dumps(mqttpayloads.countersMessage(VALUES)))
     assert render(heater["value_template"], counters) == "None"
 
 
-@pytest.mark.parametrize("name", ["Nozzle \"0.4\"", "it's {{ x }}", "Düse"])
+@pytest.mark.parametrize("name", ['Nozzle "0.4"', "it's {{ x }}", "Düse"])
 def test_task_names_never_reach_a_template(name):
     task = configs(tasks=[(1, name)])["homeassistant/sensor/mmpp_k9/task_1/config"]
     assert task["name"] == name
@@ -353,7 +362,9 @@ def test_entities_follow_the_counted_keys():
 
     names = [
         objectId
-        for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False, ["heater:bed", "axisZ"])
+        for _, objectId, _, _ in hadiscovery.entities(
+            ["bed"], [], False, ["heater:bed", "axisZ"]
+        )
     ]
     assert names[:2] == ["axis_z", "heater_bed"]
     assert "print_time" not in names
@@ -388,7 +399,9 @@ def test_counter_payload_leaves_out_what_is_not_counted():
 
 
 def test_one_sensor_per_counted_fan():
-    found = configs(fans=[("fan0", "Part cooling fan"), ("e1 nozzle-fan", "Hotend fan 2")])
+    found = configs(
+        fans=[("fan0", "Part cooling fan"), ("e1 nozzle-fan", "Hotend fan 2")]
+    )
 
     part = found["homeassistant/sensor/mmpp_k9/fan_fan0/config"]
     assert part["name"] == "Part cooling fan"
@@ -397,7 +410,9 @@ def test_one_sensor_per_counted_fan():
     assert part["state_class"] == "total_increasing"
     assert render(part["value_template"], {"fan_on_time": {"fan0": 3000}}) == "3000"
     hotend = found["homeassistant/sensor/mmpp_k9/fan_e1_nozzle_fan/config"]
-    assert render(hotend["value_template"], {"fan_on_time": {"e1 nozzle-fan": 12}}) == "12"
+    assert (
+        render(hotend["value_template"], {"fan_on_time": {"e1 nozzle-fan": 12}}) == "12"
+    )
     assert not any("/fan_" in topic for topic in configs())
 
 

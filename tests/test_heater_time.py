@@ -1,6 +1,9 @@
 """Tests for the heater on-time accounting."""
 
-from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime, profileHeaters
+from octoprint_MaintenanceManagerProPlus.utils.heatertime import (
+    HeaterTime,
+    profileHeaters,
+)
 
 
 def temps(time=0, **heaters):
@@ -78,7 +81,13 @@ def test_a_missing_or_odd_target_counts_as_off():
     heaters.update(data, 0.0)
     heaters.update(data, 10.0)
 
-    assert heaters.totals() == {"bed": 0.0, "tool0": 0.0, "tool1": 0.0, "tool2": 0.0, "chamber": 0.0}
+    assert heaters.totals() == {
+        "bed": 0.0,
+        "tool0": 0.0,
+        "tool1": 0.0,
+        "tool2": 0.0,
+        "chamber": 0.0,
+    }
 
 
 def test_keys_that_are_no_heaters_are_ignored():
@@ -119,7 +128,12 @@ def profile(count=1, shared=False, bed=True, chamber=False):
 def test_the_profile_names_its_hotends_bed_and_chamber():
     assert profileHeaters(profile()) == {"tool0", "bed"}
     assert profileHeaters(profile(count=4, chamber=True)) == {
-        "tool0", "tool1", "tool2", "tool3", "bed", "chamber"
+        "tool0",
+        "tool1",
+        "tool2",
+        "tool3",
+        "bed",
+        "chamber",
     }
     assert profileHeaters(profile(bed=False)) == {"tool0"}
 

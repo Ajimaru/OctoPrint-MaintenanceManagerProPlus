@@ -142,10 +142,22 @@ def test_a_task_needs_a_trigger():
         (valid(interval=0), "The counter interval must be a number above zero"),
         (valid(interval="10"), "The counter interval must be a number above zero"),
         (valid(interval=True), "The counter interval must be a number above zero"),
-        (valid(interval=float("inf")), "The counter interval must be a number above zero"),
-        (valid(intervalDays=0), "The interval in days must be a whole number of at least 1"),
-        (valid(intervalDays=1.5), "The interval in days must be a whole number of at least 1"),
-        (valid(durationMinutes=0), "The duration must be a whole number of minutes, at least 1"),
+        (
+            valid(interval=float("inf")),
+            "The counter interval must be a number above zero",
+        ),
+        (
+            valid(intervalDays=0),
+            "The interval in days must be a whole number of at least 1",
+        ),
+        (
+            valid(intervalDays=1.5),
+            "The interval in days must be a whole number of at least 1",
+        ),
+        (
+            valid(durationMinutes=0),
+            "The duration must be a whole number of minutes, at least 1",
+        ),
         (valid(notes=3), "The notes must be text"),
         (valid(notes="x" * 2001), "The notes are longer than 2000 characters"),
         (valid(lastDone="yesterday"), "The last done date must be a Unix timestamp"),
@@ -168,10 +180,17 @@ def test_a_task_must_be_an_object():
 
 
 def test_last_done_must_not_lie_in_the_future():
-    assert validateTask(valid(lastDone=NOW - DAY), AVAILABLE, now=NOW)["lastDone"] == NOW - DAY
+    assert (
+        validateTask(valid(lastDone=NOW - DAY), AVAILABLE, now=NOW)["lastDone"]
+        == NOW - DAY
+    )
     # Clocks of browser and server may differ by a few seconds.
-    assert validateTask(valid(lastDone=NOW + 30), AVAILABLE, now=NOW)["lastDone"] == NOW + 30
-    assert errors(valid(lastDone=NOW + DAY), now=NOW) == ["The last done date lies in the future"]
+    assert (
+        validateTask(valid(lastDone=NOW + 30), AVAILABLE, now=NOW)["lastDone"] == NOW + 30
+    )
+    assert errors(valid(lastDone=NOW + DAY), now=NOW) == [
+        "The last done date lies in the future"
+    ]
 
 
 def test_the_counter_of_an_edited_task_stays_allowed():
@@ -209,10 +228,17 @@ def task(**fields):
 
 
 def test_a_counter_task_measures_from_its_reference():
-    state = taskState(task(counter="printTime", interval=7200, reference=1800), COUNTERS, NOW)
+    state = taskState(
+        task(counter="printTime", interval=7200, reference=1800), COUNTERS, NOW
+    )
 
     assert state == {
-        "counter": {"used": 1800.0, "interval": 7200, "progress": 0.25, "status": STATUS_OK},
+        "counter": {
+            "used": 1800.0,
+            "interval": 7200,
+            "progress": 0.25,
+            "status": STATUS_OK,
+        },
         "days": None,
         "progress": 0.25,
         "status": STATUS_OK,
@@ -233,11 +259,20 @@ def test_a_day_task_measures_from_since_in_whole_minutes():
 
 @pytest.mark.parametrize(
     "used, status",
-    [(0, STATUS_OK), (899, STATUS_OK), (900, STATUS_SOON), (999, STATUS_SOON), (1000, STATUS_DUE)],
+    [
+        (0, STATUS_OK),
+        (899, STATUS_OK),
+        (900, STATUS_SOON),
+        (999, STATUS_SOON),
+        (1000, STATUS_DUE),
+    ],
 )
 def test_soon_from_90_percent_and_due_from_100(used, status):
     counters = {**COUNTERS, "printTime": used}
-    assert taskState(task(counter="printTime", interval=1000), counters, NOW)["status"] == status
+    assert (
+        taskState(task(counter="printTime", interval=1000), counters, NOW)["status"]
+        == status
+    )
 
 
 def test_the_further_trigger_decides():
@@ -276,7 +311,9 @@ def test_a_missing_counter_never_makes_a_task_due():
 
 
 def test_a_counter_below_its_reference_counts_as_unused():
-    state = taskState(task(counter="printTime", interval=100, reference=5000), COUNTERS, NOW)
+    state = taskState(
+        task(counter="printTime", interval=100, reference=5000), COUNTERS, NOW
+    )
     assert state["counter"]["used"] == 0.0
     assert state["status"] == STATUS_OK
 
@@ -337,7 +374,9 @@ def test_a_switched_off_counter_has_no_progress_and_the_days_decide():
 
 
 def test_the_printer_setup_decides_the_offered_counters():
-    assert availableCounters({"heaterTime": {"bed": 1}}, ["printTime", "heater:tool0"]) == [
+    assert availableCounters(
+        {"heaterTime": {"bed": 1}}, ["printTime", "heater:tool0"]
+    ) == [
         "printTime",
         "heater:tool0",
     ]

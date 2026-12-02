@@ -9,7 +9,12 @@
     "use strict";
 
     var AUTO = "auto";
-    var PROPERTIES = ["kinematics", "filamentChanger", "externalChamberHeater", "airFilter"];
+    var PROPERTIES = [
+        "kinematics",
+        "filamentChanger",
+        "externalChamberHeater",
+        "airFilter"
+    ];
     var TOOL = /^tool(\d+)$/;
 
     function identity(text) {
@@ -19,7 +24,9 @@
     // Fills "%(name)s" and "%(name)d" placeholders.
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
-            return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
+            return Object.prototype.hasOwnProperty.call(values, name)
+                ? String(values[name])
+                : match;
         });
     }
 
@@ -29,9 +36,23 @@
 
     function valueLabels(t) {
         return {
-            kinematics: {cartesian: t("Cartesian"), corexy: t("CoreXY"), delta: t("Delta"), other: t("Other")},
-            filamentChanger: {none: t("Not present"), ams: t("Bambu AMS"), mmu: t("MMU"), other: t("Other")},
-            externalChamberHeater: {none: t("Not present"), pandaBreath: t("Panda Breath"), other: t("Other")},
+            kinematics: {
+                cartesian: t("Cartesian"),
+                corexy: t("CoreXY"),
+                delta: t("Delta"),
+                other: t("Other")
+            },
+            filamentChanger: {
+                none: t("Not present"),
+                ams: t("Bambu AMS"),
+                mmu: t("MMU"),
+                other: t("Other")
+            },
+            externalChamberHeater: {
+                none: t("Not present"),
+                pandaBreath: t("Panda Breath"),
+                other: t("Other")
+            },
             airFilter: {none: t("Not present"), present: t("Present")}
         };
     }
@@ -124,19 +145,25 @@
 
     function counterRow(counter, state, options) {
         var t = options.t;
-        var on = counter.available && isSwitchedOn(counter, state.disabled, state.enabled);
+        var on =
+            counter.available && isSwitchedOn(counter, state.disabled, state.enabled);
         var note = "";
         if (!counter.available) {
             note = t("Not reported by this connection");
         } else if (counter.assumed && !counter.tasks) {
             note = t("Assumed: runs while the hotend is at 50 °C or more");
         } else if (counter.tasks && on) {
-            note = counter.tasks === 1 ? t("Used by 1 task") : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
+            note =
+                counter.tasks === 1
+                    ? t("Used by 1 task")
+                    : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
         } else if (counter.tasks) {
             note =
                 counter.tasks === 1
                     ? t("1 task waits on its days only")
-                    : fill(t("%(count)d tasks wait on their days only"), {count: counter.tasks});
+                    : fill(t("%(count)d tasks wait on their days only"), {
+                          count: counter.tasks
+                      });
         }
         return {
             key: counter.key,
@@ -199,14 +226,26 @@
             } else if (part.key === "motion") {
                 title = t("Motion system");
                 var kinematics = effective("kinematics");
-                detail = kinematics.value ? labels.kinematics[kinematics.value] : t("Kinematics unknown");
-                if (kinematics.value && !kinematics.manual && (properties.kinematics || {}).assumed) {
+                detail = kinematics.value
+                    ? labels.kinematics[kinematics.value]
+                    : t("Kinematics unknown");
+                if (
+                    kinematics.value &&
+                    !kinematics.manual &&
+                    (properties.kinematics || {}).assumed
+                ) {
                     detail = fill(t("%(value)s (assumed)"), {value: detail});
                 }
             } else if (match) {
                 var index = parseInt(match[1], 10);
-                title = tools > 1 || index > 0 ? fill(t("Tool head %(number)d"), {number: index + 1}) : t("Tool head");
-                detail = data.profile && data.profile.sharedNozzle ? t("Shared nozzle (printer profile)") : "";
+                title =
+                    tools > 1 || index > 0
+                        ? fill(t("Tool head %(number)d"), {number: index + 1})
+                        : t("Tool head");
+                detail =
+                    data.profile && data.profile.sharedNozzle
+                        ? t("Shared nozzle (printer profile)")
+                        : "";
             } else if (part.key === "fans") {
                 title = t("Fans");
             } else if (part.key === "bed") {
@@ -236,7 +275,10 @@
             rows.push({
                 key: "filamentChanger",
                 title: t("Filament changer"),
-                detail: [labels.filamentChanger[changer.value], detailOf("filamentChanger", changer)]
+                detail: [
+                    labels.filamentChanger[changer.value],
+                    detailOf("filamentChanger", changer)
+                ]
                     .filter(Boolean)
                     .join(": "),
                 source: sourceOf("filamentChanger", changer),
@@ -247,11 +289,15 @@
         if (heater.value && heater.value !== "none") {
             rows.push({
                 key: "externalChamberHeater",
-                title: labels.externalChamberHeater[heater.value] || t("External chamber heater"),
+                title:
+                    labels.externalChamberHeater[heater.value] ||
+                    t("External chamber heater"),
                 detail: heater.value === "other" ? t("External chamber heater") : "",
                 source: sourceOf("externalChamberHeater", heater),
                 counters: [],
-                note: heaterIsChamber ? t("Counted as the chamber heater") : t("No counter yet")
+                note: heaterIsChamber
+                    ? t("Counted as the chamber heater")
+                    : t("No counter yet")
             });
         }
         var filter = effective("airFilter");
@@ -274,18 +320,26 @@
         return ((data && data.warnings) || []).map(function (warning) {
             if (warning.kind === "tools") {
                 return fill(
-                    t("The printer reports %(detected)d tool heads, the printer profile %(profile)d. The counters follow the printer profile."),
+                    t(
+                        "The printer reports %(detected)d tool heads, the printer profile %(profile)d. The counters follow the printer profile."
+                    ),
                     warning
                 );
             }
             if (warning.kind === "heatedBed" && warning.detected) {
-                return t("The printer reports a heated bed, the printer profile has none. Its on-time is counted once the printer profile has one.");
+                return t(
+                    "The printer reports a heated bed, the printer profile has none. Its on-time is counted once the printer profile has one."
+                );
             }
             if (warning.kind === "heatedBed") {
-                return t("The printer reports no heated bed, but the printer profile has one.");
+                return t(
+                    "The printer reports no heated bed, but the printer profile has one."
+                );
             }
             if (warning.kind === "heatedChamber") {
-                return t("The printer reports a chamber heater, the printer profile has none. Its on-time is counted once the printer profile has a heated chamber.");
+                return t(
+                    "The printer reports a chamber heater, the printer profile has none. Its on-time is counted once the printer profile has a heated chamber."
+                );
             }
             return String(warning.kind);
         });
@@ -296,7 +350,15 @@
         var t = (options && options.t) || identity;
         var formatDate = (options && options.formatDate) || String;
         if (!data) {
-            return {connected: false, state: "", connection: "-", model: "-", profile: "-", detected: "-", firmware: ""};
+            return {
+                connected: false,
+                state: "",
+                connection: "-",
+                model: "-",
+                profile: "-",
+                detected: "-",
+                firmware: ""
+            };
         }
         var name = data.connectorName || data.connector;
         var connection;
@@ -406,7 +468,11 @@
         self.parts = ko.pureComputed(function () {
             var rows = partRows(
                 self.data(),
-                {disabled: self.disabled(), enabled: self.enabled(), overrides: self.overrides()},
+                {
+                    disabled: self.disabled(),
+                    enabled: self.enabled(),
+                    overrides: self.overrides()
+                },
                 {t: t, counterLabel: options.counterLabel}
             );
             rows.forEach(function (row) {
@@ -417,7 +483,11 @@
                             return checked;
                         },
                         write: function (value) {
-                            self.setCounter(counter.key, Boolean(value), counter.defaultOn);
+                            self.setCounter(
+                                counter.key,
+                                Boolean(value),
+                                counter.defaultOn
+                            );
                         }
                     });
                 });

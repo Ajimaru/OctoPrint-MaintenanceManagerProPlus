@@ -147,7 +147,9 @@ class MqttService:
             fans = [(name, name) for name in sorted(counters.get("fanTime") or {})]
         else:
             heaters = sorted(
-                key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
+                key[len(HEATER_PREFIX) :]
+                for key in active
+                if key.startswith(HEATER_PREFIX)
             )
             fans = self._countedFans()
         tasks = [(task["id"], task["name"]) for task in (states or [])]

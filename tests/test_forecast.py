@@ -34,14 +34,22 @@ def test_a_later_row_counts_from_its_own_time_once_it_is_seven_days_old():
     baseline = {"updated": NOW - 10 * DAY, "counters": {"axisX": 500.0}}
     rates = usageRates({"axisX": 10500.0}, baseline, NOW - 100 * DAY, NOW, START)
 
-    assert rates["axisX"] == {"perDay": pytest.approx(1000.0), "days": 10.0, "basis": "recent"}
+    assert rates["axisX"] == {
+        "perDay": pytest.approx(1000.0),
+        "days": 10.0,
+        "basis": "recent",
+    }
 
 
 def test_younger_rows_fall_back_to_the_lifetime_average():
     baseline = {"updated": NOW - 3 * DAY, "counters": {"axisX": 500.0}}
     rates = usageRates({"axisX": 4000.0}, baseline, NOW - 4 * DAY, NOW, START)
 
-    assert rates["axisX"] == {"perDay": pytest.approx(1000.0), "days": 4.0, "basis": "lifetime"}
+    assert rates["axisX"] == {
+        "perDay": pytest.approx(1000.0),
+        "days": 4.0,
+        "basis": "lifetime",
+    }
 
 
 def test_without_rows_and_a_day_of_tracking_there_is_no_rate():

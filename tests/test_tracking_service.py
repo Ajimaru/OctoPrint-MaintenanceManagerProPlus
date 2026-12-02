@@ -334,7 +334,9 @@ def test_idle_publishes_only_changes(make_service, clock, timers):
     assert published(service, "axisX") == [0.0, 10.0]
 
 
-def test_a_republish_sends_unchanged_counters_within_the_interval(make_service, clock, timers):
+def test_a_republish_sends_unchanged_counters_within_the_interval(
+    make_service, clock, timers
+):
     service = make_service()
     tick(timers)
     assert len(service.maintenance_manager.published) == 1
@@ -877,7 +879,11 @@ def test_fan_time_counts_without_a_print_in_whole_seconds(make_service, clock):
     service.processFanSpeeds({"fan": 0.4})
 
     assert service.currentTrackingState == TrackingService.TRACKING_STATE_STOPPED
-    assert service.getCounters()["fanTime"] == {"fan": 601, "e0_nozzle_fan": 601, "cavity_fan": 0}
+    assert service.getCounters()["fanTime"] == {
+        "fan": 601,
+        "e0_nozzle_fan": 601,
+        "cavity_fan": 0,
+    }
 
 
 def test_fan_time_is_saved_and_survives_a_restart(make_service, clock, timers):

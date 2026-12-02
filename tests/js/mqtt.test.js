@@ -5,10 +5,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const mqtt = require(path.join(
-    __dirname,
-    "../../octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js"
-));
+const mqtt = require(
+    path.join(
+        __dirname,
+        "../../octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js"
+    )
+);
 
 const t = (text) => text;
 
@@ -54,7 +56,10 @@ test("cleanTopic matches the Python cleanTopic", () => {
 });
 
 test("the topic list follows the instance switch", () => {
-    const entries = [{suffix: "", note: "state"}, {suffix: "status", note: "status"}];
+    const entries = [
+        {suffix: "", note: "state"},
+        {suffix: "status", note: "status"}
+    ];
     assert.deepEqual(mqtt.topicList("base", "K9", true, entries), [
         {topic: "base/k9", note: "state"},
         {topic: "base/k9/status", note: "status"}
@@ -86,17 +91,35 @@ test("the status line before the first answer", () => {
 
 test("the status line while connected", () => {
     const view = mqtt.statusView(
-        {pluginInstalled: true, enabled: true, connected: true, lastPublishAge: 14, discovery: true, entities: 4},
+        {
+            pluginInstalled: true,
+            enabled: true,
+            connected: true,
+            lastPublishAge: 14,
+            discovery: true,
+            entities: 4
+        },
         t
     );
     assert.deepEqual(view.plugin, {state: "ok", text: "installed"});
-    assert.deepEqual(view.broker, {state: "ok", text: "connected", detail: "last publish 14 s ago"});
+    assert.deepEqual(view.broker, {
+        state: "ok",
+        text: "connected",
+        detail: "last publish 14 s ago"
+    });
     assert.deepEqual(view.ha, {state: "ok", text: "4 entities"});
 });
 
 test("the status line without OctoPrint-MQTT", () => {
     const view = mqtt.statusView(
-        {pluginInstalled: false, enabled: true, connected: null, lastPublishAge: null, discovery: true, entities: 0},
+        {
+            pluginInstalled: false,
+            enabled: true,
+            connected: null,
+            lastPublishAge: null,
+            discovery: true,
+            entities: 0
+        },
         t
     );
     assert.deepEqual(view.plugin, {state: "warn", text: "missing"});
@@ -106,7 +129,14 @@ test("the status line without OctoPrint-MQTT", () => {
 
 test("the status line with an unreachable broker and discovery off", () => {
     const view = mqtt.statusView(
-        {pluginInstalled: true, enabled: true, connected: false, lastPublishAge: 600, discovery: false, entities: 0},
+        {
+            pluginInstalled: true,
+            enabled: true,
+            connected: false,
+            lastPublishAge: 600,
+            discovery: false,
+            entities: 0
+        },
         t
     );
     assert.equal(view.broker.state, "warn");
@@ -115,7 +145,10 @@ test("the status line with an unreachable broker and discovery off", () => {
 });
 
 test("the status line with MQTT off", () => {
-    const view = mqtt.statusView({pluginInstalled: true, enabled: false, discovery: false, entities: 0}, t);
+    const view = mqtt.statusView(
+        {pluginInstalled: true, enabled: false, discovery: false, entities: 0},
+        t
+    );
     assert.equal(view.broker.text, "MQTT off");
 });
 
@@ -138,7 +171,10 @@ function adapter(values, extra) {
                 discovery: "d",
                 prefix: "p"
             },
-            topics: () => [{suffix: "", note: "counters"}, {suffix: "status", note: "status"}],
+            topics: () => [
+                {suffix: "", note: "counters"},
+                {suffix: "status", note: "status"}
+            ],
             product: "Product",
             defaults: {base: "default/base", prefix: "homeassistant"},
             interval: {min: 1, max: 3600, step: 1},
@@ -150,17 +186,40 @@ function adapter(values, extra) {
 }
 
 test("the adapter reads and writes the plugin's settings", () => {
-    const {settings, model} = adapter({e: true, b: "", a: true, i: "K9", q: 0, r: true, n: 60, d: true, p: ""});
+    const {settings, model} = adapter({
+        e: true,
+        b: "",
+        a: true,
+        i: "K9",
+        q: 0,
+        r: true,
+        n: 60,
+        d: true,
+        p: ""
+    });
     assert.equal(model.enabled(), true);
     model.qos(2);
     assert.equal(settings.q(), 2);
-    assert.deepEqual(model.topics().map((entry) => entry.topic), ["default/base/k9", "default/base/k9/status"]);
+    assert.deepEqual(
+        model.topics().map((entry) => entry.topic),
+        ["default/base/k9", "default/base/k9/status"]
+    );
     assert.equal(model.deviceName(), "Product (K9)");
     assert.equal(model.intervalMax, 3600);
 });
 
 test("the adapter falls back to the placeholder name", () => {
-    const {model} = adapter({e: true, b: "x", a: true, i: "", q: 0, r: true, n: 60, d: true, p: ""});
+    const {model} = adapter({
+        e: true,
+        b: "x",
+        a: true,
+        i: "",
+        q: 0,
+        r: true,
+        n: 60,
+        d: true,
+        p: ""
+    });
     model.instancePlaceholder("A1mini");
     assert.equal(model.topics()[0].topic, "x/a1mini");
     assert.equal(model.deviceName(), "Product (A1mini)");

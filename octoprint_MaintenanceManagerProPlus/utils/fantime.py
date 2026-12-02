@@ -185,7 +185,8 @@ def serialFans(tools, seen=()):
         {int(index) for index in (seen or ()) if isinstance(index, int) and index > 0}
     )
     fans.extend(
-        fanEntry("fan%d" % index, ROLE_OTHER, None, "M106 P%d" % index) for index in indices
+        fanEntry("fan%d" % index, ROLE_OTHER, None, "M106 P%d" % index)
+        for index in indices
     )
     return fans
 
@@ -214,7 +215,9 @@ def bambuFans(modelKey):
     fans = []
     for fanId in ids:
         role, source = BAMBU_FANS[fanId]
-        fans.append(fanEntry(fanId, role, 0 if role in DEFAULT_ON_ROLES else None, source))
+        fans.append(
+            fanEntry(fanId, role, 0 if role in DEFAULT_ON_ROLES else None, source)
+        )
     return fans
 
 

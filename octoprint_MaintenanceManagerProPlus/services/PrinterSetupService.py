@@ -82,7 +82,7 @@ class PrinterSetupService:
         """The OctoPrint heater names whose on-time is counted."""
         active = self.activeCounters() or []
         return {
-            key[len(HEATER_PREFIX):] for key in active if key.startswith(HEATER_PREFIX)
+            key[len(HEATER_PREFIX) :] for key in active if key.startswith(HEATER_PREFIX)
         }
 
     def fans(self):
@@ -192,7 +192,9 @@ class PrinterSetupService:
     def _logFacts(facts):
         # Fans by id only; a Klipper printer can have a dozen.
         shown = {
-            key: value for key, value in facts.items() if key not in ("connector", "connectorName")
+            key: value
+            for key, value in facts.items()
+            if key not in ("connector", "connectorName")
         }
         if setup.fantime.isFanList(shown.get("fans")):
             shown["fans"] = [fan["id"] for fan in shown["fans"]]
@@ -272,10 +274,14 @@ class PrinterSetupService:
         except Exception:
             capabilities = {}
         try:
-            units = getattr(getattr(client, "printer_state", None), "ams_units", None) or []
+            units = (
+                getattr(getattr(client, "printer_state", None), "ams_units", None) or []
+            )
         except Exception:
             units = []
-        amsModels = [getattr(getattr(unit, "model", None), "name", None) for unit in units]
+        amsModels = [
+            getattr(getattr(unit, "model", None), "name", None) for unit in units
+        ]
         return setup.fromBambu(model, capabilities, [name for name in amsModels if name])
 
     def _pandaBreathConfigured(self):

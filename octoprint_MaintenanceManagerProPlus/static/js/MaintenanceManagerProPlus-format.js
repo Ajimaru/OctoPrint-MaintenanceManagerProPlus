@@ -186,9 +186,21 @@
             };
         };
 
-        var specs = [{key: "printTime", label: labels.printTime, kind: "time", value: field("printTime")}];
+        var specs = [
+            {
+                key: "printTime",
+                label: labels.printTime,
+                kind: "time",
+                value: field("printTime")
+            }
+        ];
         if (hasHeater(heaters, "bed")) {
-            specs.push({key: "heater:bed", label: labels.bedHeater, kind: "time", value: heater("bed")});
+            specs.push({
+                key: "heater:bed",
+                label: labels.bedHeater,
+                kind: "time",
+                value: heater("bed")
+            });
         }
         var tools = Object.keys(heaters)
             .map(toolIndex)
@@ -203,10 +215,20 @@
             if (tools.length > 1 || index > 0) {
                 label += " " + (index + 1);
             }
-            specs.push({key: "heater:tool" + index, label: label, kind: "time", value: heater("tool" + index)});
+            specs.push({
+                key: "heater:tool" + index,
+                label: label,
+                kind: "time",
+                value: heater("tool" + index)
+            });
         });
         if (hasHeater(heaters, "chamber")) {
-            specs.push({key: "heater:chamber", label: labels.chamberHeater, kind: "time", value: heater("chamber")});
+            specs.push({
+                key: "heater:chamber",
+                label: labels.chamberHeater,
+                kind: "time",
+                value: heater("chamber")
+            });
         }
         if (withFans) {
             var fans = fanList(counters, labels);
@@ -223,17 +245,38 @@
             });
         }
 
-        specs.push({key: "axisX", label: labels.axisX, kind: "distance", value: field("axisX")});
-        specs.push({key: "axisY", label: labels.axisY, kind: "distance", value: field("axisY")});
-        specs.push({key: "axisZ", label: labels.axisZ, kind: "distance", value: field("axisZ")});
-        var count = counters.extrusion && counters.extrusion.length ? counters.extrusion.length : 1;
+        specs.push({
+            key: "axisX",
+            label: labels.axisX,
+            kind: "distance",
+            value: field("axisX")
+        });
+        specs.push({
+            key: "axisY",
+            label: labels.axisY,
+            kind: "distance",
+            value: field("axisY")
+        });
+        specs.push({
+            key: "axisZ",
+            label: labels.axisZ,
+            kind: "distance",
+            value: field("axisZ")
+        });
+        var count =
+            counters.extrusion && counters.extrusion.length
+                ? counters.extrusion.length
+                : 1;
         extruderLabels(count, labels.extruder).forEach(function (label, index) {
             specs.push({
                 key: "extrusion",
                 label: label,
                 kind: "distance",
                 value: function (values) {
-                    var extrusion = values.extrusion && values.extrusion.length ? values.extrusion : [0];
+                    var extrusion =
+                        values.extrusion && values.extrusion.length
+                            ? values.extrusion
+                            : [0];
                     return extrusion[index];
                 }
             });
@@ -255,10 +298,15 @@
         if (!counters) {
             return [];
         }
-        return counterSpecs(counters, options.labels, options.active).map(function (spec) {
-            var value = spec.value(counters);
-            return {label: spec.label, text: specText(spec, isNumber(value) ? value : 0, options)};
-        });
+        return counterSpecs(counters, options.labels, options.active).map(
+            function (spec) {
+                var value = spec.value(counters);
+                return {
+                    label: spec.label,
+                    text: specText(spec, isNumber(value) ? value : 0, options)
+                };
+            }
+        );
     }
 
     // The order of the columns after the lifetime counters.
@@ -277,18 +325,20 @@
                 return trips[key] ? trips[key].counters : null;
             })
         );
-        return counterSpecs(counters, options.labels, options.active, true).map(function (spec) {
-            return {
-                label: spec.label,
-                cells: sets.map(function (values) {
-                    if (!values) {
-                        return "-";
-                    }
-                    var value = spec.value(values);
-                    return specText(spec, isNumber(value) ? value : 0, options);
-                })
-            };
-        });
+        return counterSpecs(counters, options.labels, options.active, true).map(
+            function (spec) {
+                return {
+                    label: spec.label,
+                    cells: sets.map(function (values) {
+                        if (!values) {
+                            return "-";
+                        }
+                        var value = spec.value(values);
+                        return specText(spec, isNumber(value) ? value : 0, options);
+                    })
+                };
+            }
+        );
     }
 
     // The heads of the counter table: lifetime, job, trip A and trip B, each with its
@@ -302,7 +352,9 @@
             return {
                 key: key,
                 title: title,
-                detail: timestamp ? options.sprintf(text, {date: options.dateText(timestamp)}) : text,
+                detail: timestamp
+                    ? options.sprintf(text, {date: options.dateText(timestamp)})
+                    : text,
                 detailTitle: timestamp ? options.dateTitle(timestamp) : "",
                 resettable: resettable,
                 resetTitle: resettable ? options.sprintf(texts.reset, {name: title}) : ""
@@ -311,17 +363,40 @@
         trips = trips || {};
         var job = trips.job;
         var started = counters ? counters.trackingStarted : null;
-        var columns = [column("lifetime", texts.lifetime, started ? texts.since : "", started, false)];
+        var columns = [
+            column("lifetime", texts.lifetime, started ? texts.since : "", started, false)
+        ];
         if (!job) {
             columns.push(column("job", texts.lastJob, texts.noJob, null, false));
         } else if (job.running) {
-            columns.push(column("job", texts.currentJob, texts.since, job.startedAt, false));
+            columns.push(
+                column("job", texts.currentJob, texts.since, job.startedAt, false)
+            );
         } else {
-            columns.push(column("job", texts.lastJob, texts.ended, job.endedAt || job.startedAt, false));
+            columns.push(
+                column(
+                    "job",
+                    texts.lastJob,
+                    texts.ended,
+                    job.endedAt || job.startedAt,
+                    false
+                )
+            );
         }
-        [["a", texts.tripA], ["b", texts.tripB]].forEach(function (trip) {
+        [
+            ["a", texts.tripA],
+            ["b", texts.tripB]
+        ].forEach(function (trip) {
             var state = trips[trip[0]];
-            columns.push(column(trip[0], trip[1], state ? texts.since : "", state ? state.startedAt : null, true));
+            columns.push(
+                column(
+                    trip[0],
+                    trip[1],
+                    state ? texts.since : "",
+                    state ? state.startedAt : null,
+                    true
+                )
+            );
         });
         return columns;
     }
@@ -364,7 +439,10 @@
             })[0];
             return fanLabel(fan || {id: id}, labels, fanToolCount(fans));
         }
-        var heater = String(key).indexOf(HEATER_PREFIX) === 0 ? key.slice(HEATER_PREFIX.length) : null;
+        var heater =
+            String(key).indexOf(HEATER_PREFIX) === 0
+                ? key.slice(HEATER_PREFIX.length)
+                : null;
         if (heater === "bed") {
             return labels.bedHeater;
         }
@@ -373,7 +451,9 @@
         }
         var index = heater === null ? null : toolIndex(heater);
         if (index !== null) {
-            return labels.hotendHeater + (tools > 1 || index > 0 ? " " + (index + 1) : "");
+            return (
+                labels.hotendHeater + (tools > 1 || index > 0 ? " " + (index + 1) : "")
+            );
         }
         return String(key);
     }
@@ -393,7 +473,8 @@
     }
 
     function fromDialogUnits(key, value) {
-        var number = typeof value === "string" ? parseFloat(value.replace(",", ".")) : value;
+        var number =
+            typeof value === "string" ? parseFloat(value.replace(",", ".")) : value;
         if (!isNumber(number)) {
             return null;
         }
@@ -412,7 +493,9 @@
         }
         var digits = Math.abs(value) < 10 ? 1 : 0;
         var factor = Math.pow(10, digits);
-        var rounded = (roundDown ? Math.floor(value * factor) : Math.round(value * factor)) / factor;
+        var rounded =
+            (roundDown ? Math.floor(value * factor) : Math.round(value * factor)) /
+            factor;
         if (rounded === Math.round(rounded)) {
             digits = 0;
         }
@@ -450,7 +533,11 @@
             interval = part.interval / 1000;
             unit = "m";
         }
-        return formatAmount(used, unit, locale, true) + " / " + formatInterval(interval, unit, locale);
+        return (
+            formatAmount(used, unit, locale, true) +
+            " / " +
+            formatInterval(interval, unit, locale)
+        );
     }
 
     function progressPercent(progress) {
@@ -510,7 +597,12 @@
                 return isNumber(task.alertedAt) && task.alertedAt > lastSeen;
             })
             .map(function (task) {
-                return {id: task.id, name: task.name, status: alertStatus(task), alertedAt: task.alertedAt};
+                return {
+                    id: task.id,
+                    name: task.name,
+                    status: alertStatus(task),
+                    alertedAt: task.alertedAt
+                };
             });
     }
 
@@ -539,7 +631,12 @@
             })
             .map(function (entry) {
                 var task = byId[entry.id];
-                return {id: entry.id, name: task.name, status: alertStatus(task), alertedAt: entry.alertedAt};
+                return {
+                    id: entry.id,
+                    name: task.name,
+                    status: alertStatus(task),
+                    alertedAt: entry.alertedAt
+                };
             });
     }
 
@@ -576,19 +673,32 @@
         var parts = [];
         if (entry.counter && isNumber(entry.counterUsed)) {
             var kind = counterKind(entry.counter);
-            var value = kind === "time" ? entry.counterUsed / 3600 : entry.counterUsed / 1000;
-            var label = counterLabel(entry.counter, options.labels, toolHeaterCount(options.counters));
-            parts.push(formatAmount(value, kind === "time" ? "h" : "m", options.locale, true) + " " + label);
+            var value =
+                kind === "time" ? entry.counterUsed / 3600 : entry.counterUsed / 1000;
+            var label = counterLabel(
+                entry.counter,
+                options.labels,
+                toolHeaterCount(options.counters)
+            );
+            parts.push(
+                formatAmount(value, kind === "time" ? "h" : "m", options.locale, true) +
+                    " " +
+                    label
+            );
         }
         if (isNumber(entry.secondsUsed)) {
-            parts.push(formatAmount(entry.secondsUsed / 86400, "d", options.locale, true));
+            parts.push(
+                formatAmount(entry.secondsUsed / 86400, "d", options.locale, true)
+            );
         }
         return parts.length ? parts.join(" · ") : "-";
     }
 
     // Key of a task in the history; deleted tasks keep theirs by id.
     function historyKey(entry) {
-        return entry.taskId !== null && entry.taskId !== undefined ? "id:" + entry.taskId : "name:" + entry.taskName;
+        return entry.taskId !== null && entry.taskId !== undefined
+            ? "id:" + entry.taskId
+            : "name:" + entry.taskName;
     }
 
     // History rows (entries newest first), optionally only those of one task (a historyKey).
@@ -604,7 +714,11 @@
         return (entries || [])
             .map(function (entry) {
                 var canRepeat = false;
-                if (entry.recurring === false && completed[entry.taskId] && !offered[entry.taskId]) {
+                if (
+                    entry.recurring === false &&
+                    completed[entry.taskId] &&
+                    !offered[entry.taskId]
+                ) {
                     offered[entry.taskId] = true;
                     canRepeat = true;
                 }
@@ -645,53 +759,69 @@
     function taskRows(tasks, options) {
         var labels = options.labels;
         var tools = toolHeaterCount(options.counters);
-        return (tasks || []).filter(function (task) {
-            return !isCompleted(task);
-        }).map(function (task) {
-            var state = task.state || {};
-            var parts = [];
-            if (state.counter) {
-                // A counter switched off in the printer setup: no progress, shown grey.
-                var off = Boolean(state.counter.disabled);
-                parts.push({
-                    kind: "counter",
-                    label: counterLabel(task.counter, labels, tools),
-                    text: partText(counterKind(task.counter), state.counter, options.locale),
-                    percent: off ? 100 : progressPercent(state.counter.progress),
-                    progress: isNumber(state.counter.progress) ? state.counter.progress : -1,
-                    status: off ? "off" : state.counter.status || "ok",
-                    off: off
+        return (tasks || [])
+            .filter(function (task) {
+                return !isCompleted(task);
+            })
+            .map(function (task) {
+                var state = task.state || {};
+                var parts = [];
+                if (state.counter) {
+                    // A counter switched off in the printer setup: no progress, shown grey.
+                    var off = Boolean(state.counter.disabled);
+                    parts.push({
+                        kind: "counter",
+                        label: counterLabel(task.counter, labels, tools),
+                        text: partText(
+                            counterKind(task.counter),
+                            state.counter,
+                            options.locale
+                        ),
+                        percent: off ? 100 : progressPercent(state.counter.progress),
+                        progress: isNumber(state.counter.progress)
+                            ? state.counter.progress
+                            : -1,
+                        status: off ? "off" : state.counter.status || "ok",
+                        off: off
+                    });
+                }
+                if (state.days) {
+                    parts.push({
+                        kind: "days",
+                        label: labels.days,
+                        text: partText("days", state.days, options.locale),
+                        percent: progressPercent(state.days.progress),
+                        progress: isNumber(state.days.progress)
+                            ? state.days.progress
+                            : -1,
+                        status: state.days.status || "ok",
+                        off: false
+                    });
+                }
+                parts.sort(function (a, b) {
+                    return b.progress - a.progress;
                 });
-            }
-            if (state.days) {
-                parts.push({
-                    kind: "days",
-                    label: labels.days,
-                    text: partText("days", state.days, options.locale),
-                    percent: progressPercent(state.days.progress),
-                    progress: isNumber(state.days.progress) ? state.days.progress : -1,
-                    status: state.days.status || "ok",
-                    off: false
-                });
-            }
-            parts.sort(function (a, b) {
-                return b.progress - a.progress;
+                return {
+                    id: task.id,
+                    name: task.name,
+                    notes: task.notes || "",
+                    recurring: task.recurring !== false,
+                    status: state.status || "ok",
+                    parts: parts,
+                    task: task
+                };
             });
-            return {
-                id: task.id,
-                name: task.name,
-                notes: task.notes || "",
-                recurring: task.recurring !== false,
-                status: state.status || "ok",
-                parts: parts,
-                task: task
-            };
-        });
     }
 
     // Value of an <input type="date"> for the local day of a Date.
     function dateInputValue(date) {
-        return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+        return (
+            date.getFullYear() +
+            "-" +
+            pad(date.getMonth() + 1) +
+            "-" +
+            pad(date.getDate())
+        );
     }
 
     // Unix timestamp of the local start of an <input type="date"> day.
@@ -704,7 +834,11 @@
         if (value.trim() === dateInputValue(now)) {
             return null;
         }
-        var date = new Date(parseInt(match[1], 10), parseInt(match[2], 10) - 1, parseInt(match[3], 10));
+        var date = new Date(
+            parseInt(match[1], 10),
+            parseInt(match[2], 10) - 1,
+            parseInt(match[3], 10)
+        );
         return date.getTime() / 1000;
     }
 
@@ -716,7 +850,9 @@
     // Fills "%(name)s" placeholders like _.sprintf, which the tests do not have.
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
-            return Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match;
+            return Object.prototype.hasOwnProperty.call(values, name)
+                ? String(values[name])
+                : match;
         });
     }
 
@@ -728,7 +864,9 @@
         if (setting === "sunday") {
             return 0;
         }
-        return isNumber(localeFirstDay) && localeFirstDay >= 0 && localeFirstDay <= 6 ? localeFirstDay : 1;
+        return isNumber(localeFirstDay) && localeFirstDay >= 0 && localeFirstDay <= 6
+            ? localeFirstDay
+            : 1;
     }
 
     // Weekday names given Sunday first (as moment has them), starting at firstDay.
@@ -808,7 +946,10 @@
         });
         Object.keys(days).forEach(function (key) {
             days[key].sort(function (a, b) {
-                return KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name);
+                return (
+                    KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+                    a.name.localeCompare(b.name)
+                );
             });
         });
         return days;
@@ -829,7 +970,10 @@
         if (!rate || !isNumber(rate.perDay) || !key) {
             return "";
         }
-        var template = rate.basis === "lifetime" ? options.labels.rateLifetime : options.labels.rateRecent;
+        var template =
+            rate.basis === "lifetime"
+                ? options.labels.rateLifetime
+                : options.labels.rateRecent;
         return fill(template, {
             amount: perDayAmount(key, rate.perDay, options.locale),
             // Whole days covered; today has only just begun.
@@ -840,13 +984,24 @@
     // What the counter trigger of a task has left: "8 h left".
     function leftText(task, options) {
         var part = task && task.state && task.state.counter;
-        if (!task || !task.counter || !part || !isNumber(part.used) || !isNumber(task.interval)) {
+        if (
+            !task ||
+            !task.counter ||
+            !part ||
+            !isNumber(part.used) ||
+            !isNumber(task.interval)
+        ) {
             return "";
         }
         var left = Math.max(0, task.interval - part.used);
         var time = counterKind(task.counter) === "time";
         return fill(options.labels.left, {
-            amount: formatAmount(time ? left / 3600 : left / 1000, time ? "h" : "m", options.locale, false)
+            amount: formatAmount(
+                time ? left / 3600 : left / 1000,
+                time ? "h" : "m",
+                options.locale,
+                false
+            )
         });
     }
 
@@ -860,7 +1015,9 @@
 
     // The date part of a moment date and time format: "YYYY-MM-DD HH:mm" -> "YYYY-MM-DD".
     function dateOnlyFormat(format) {
-        var date = String(format || "").replace(/[\s,T]*[Hhk]{1,2}[:.]mm.*$/, "").trim();
+        var date = String(format || "")
+            .replace(/[\s,T]*[Hhk]{1,2}[:.]mm.*$/, "")
+            .trim();
         return date || "YYYY-MM-DD";
     }
 

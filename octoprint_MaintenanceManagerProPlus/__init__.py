@@ -446,7 +446,7 @@ class MaintenanceManagerProPlusPlugin(
                     ),
                 ],
                 # update method: pip
-                pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases/download/{target_version}/master.zip",
+                pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/{target_version}.zip",
             )
         )
 

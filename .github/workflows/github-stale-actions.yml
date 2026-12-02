@@ -19,7 +19,7 @@ jobs:
       - uses: actions/stale@v11
         with:
           # Exempt labels only take effect if they exist on the repository.
-          exempt-issue-labels: "pinned,help wanted,enhancement,feature"
+          exempt-issue-labels: "pinned,enhancement"
 
           # Keep the day counts in both messages in sync with the settings.
           days-before-issue-stale: 90

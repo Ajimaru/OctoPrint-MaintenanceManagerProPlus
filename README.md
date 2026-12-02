@@ -19,7 +19,7 @@
 [![Made with Love][badge-love]](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus)
 
 [badge-license]: https://img.shields.io/github/license/Ajimaru/OctoPrint-MaintenanceManagerProPlus?style=flat-square&logo=gnu&logoColor=white
-[badge-python]: https://img.shields.io/badge/python-3.11%2B-blue.svg?style=flat-square&logo=python&logoColor=white
+[badge-python]: https://img.shields.io/badge/python-3.9--3.15-blue.svg?style=flat-square&logo=python&logoColor=white
 [badge-octoprint]: https://img.shields.io/badge/OctoPrint-2.0.0%2B-blue.svg?style=flat-square&logo=octoprint&logoColor=white
 [badge-release]: https://img.shields.io/github/v/release/Ajimaru/OctoPrint-MaintenanceManagerProPlus?style=flat-square&logo=github&logoColor=white
 [badge-prerelease]: https://img.shields.io/github/v/release/Ajimaru/OctoPrint-MaintenanceManagerProPlus?include_prereleases&label=prerelease&style=flat-square&logo=github&logoColor=white
@@ -61,7 +61,7 @@ This fork is maintained by [Ajimaru](https://github.com/Ajimaru).
   supported**: the plugin declines to load on a 1.x core. Travel is counted for printers
   connected through OctoPrint's serial connector. Print time and heater time come from
   OctoPrint itself and work with every connector that passes on temperatures.
-- **Python 3.11 or newer** (up to 3.14).
+- **Python 3.9 to 3.15**, the versions OctoPrint 2.x runs on.
 
 ## Installation
 

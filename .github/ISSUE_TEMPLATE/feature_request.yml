@@ -19,7 +19,13 @@ body:
       required: true
 
   - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Workarounds you already tried, or other ways this could be solved.
+
+  - type: textarea
     id: context
     attributes:
       label: Anything else?
-      description: Workarounds you tried, mockups, related issues, …
+      description: Mockups, links to other plugins or hardware, related issues, …

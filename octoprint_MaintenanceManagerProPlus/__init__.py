@@ -433,17 +433,15 @@ class MaintenanceManagerProPlusPlugin(
                 user="Ajimaru",
                 repo="OctoPrint-MaintenanceManagerProPlus",
                 current=self._plugin_version,
-                # Release channels. All releases are tagged on master; the pre-release
-                # channel needs its own key, a channel equal to the stable one counts as stable.
-                stable_branch=dict(
-                    name="Only Release", branch="master", commitish=["master"]
-                ),
+                # Pre-releases are offered only on the pre-release channel; its key must
+                # differ from the stable branch, or OctoPrint treats the channel as stable.
+                stable_branch=dict(name="Stable", branch="master", commitish=["master"]),
                 prerelease_branches=[
                     dict(
-                        name="Release & Pre-Release",
+                        name="Pre-release",
                         branch="prerelease",
-                        commitish=["master"],
-                    ),
+                        commitish=["master", "dev"],
+                    )
                 ],
                 # update method: pip
                 pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/{target_version}.zip",

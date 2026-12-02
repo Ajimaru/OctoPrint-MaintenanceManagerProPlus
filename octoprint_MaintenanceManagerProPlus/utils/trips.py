@@ -78,9 +78,7 @@ def tripState(key, entry, current, trackingStarted):
 
 def tripStates(trips, current, trackingStarted):
     """The job and every trip, by key; current is a counter snapshot."""
-    return {
-        key: tripState(key, trips.get(key), current, trackingStarted) for key in KEYS
-    }
+    return {key: tripState(key, trips.get(key), current, trackingStarted) for key in KEYS}
 
 
 def _minus(value, base):

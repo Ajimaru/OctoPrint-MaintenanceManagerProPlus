@@ -168,8 +168,14 @@ $(function () {
             });
             // Most urgent first; tasks without a known progress last.
             return rows.sort(function (a, b) {
-                var pa = a.task.state && a.task.state.progress !== null ? a.task.state.progress : -1;
-                var pb = b.task.state && b.task.state.progress !== null ? b.task.state.progress : -1;
+                var pa =
+                    a.task.state && a.task.state.progress !== null
+                        ? a.task.state.progress
+                        : -1;
+                var pb =
+                    b.task.state && b.task.state.progress !== null
+                        ? b.task.state.progress
+                        : -1;
                 return pb - pa || a.name.localeCompare(b.name);
             });
         });
@@ -185,7 +191,9 @@ $(function () {
         });
         self.dueText = ko.pureComputed(function () {
             var count = self.dueCount();
-            return count === 1 ? gettext("1 task due") : _.sprintf(gettext("%(count)d tasks due"), {count: count});
+            return count === 1
+                ? gettext("1 task due")
+                : _.sprintf(gettext("%(count)d tasks due"), {count: count});
         });
         self.soonText = ko.pureComputed(function () {
             var count = self.soonCount();
@@ -196,7 +204,9 @@ $(function () {
 
         self.historyFilter = ko.observable("");
         self.historyFilterOptions = ko.pureComputed(function () {
-            return [{value: "", text: gettext("All tasks")}].concat(format.historyFilterOptions(self.history()));
+            return [{value: "", text: gettext("All tasks")}].concat(
+                format.historyFilterOptions(self.history())
+            );
         });
         self.historyRows = ko.pureComputed(function () {
             var options = {
@@ -205,10 +215,12 @@ $(function () {
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
-            return format.historyRows(self.history(), options, self.historyFilter()).map(function (row) {
-                row.date = row.doneAt ? formatDate(row.doneAt) : "-";
-                return row;
-            });
+            return format
+                .historyRows(self.history(), options, self.historyFilter())
+                .map(function (row) {
+                    row.date = row.doneAt ? formatDate(row.doneAt) : "-";
+                    return row;
+                });
         });
 
         self.formatSince = function (timestamp) {
@@ -277,7 +289,9 @@ $(function () {
             return self.editor.taskId() === null;
         });
         self.editor.title = ko.pureComputed(function () {
-            return self.editor.isNew() ? gettext("Add maintenance task") : gettext("Edit maintenance task");
+            return self.editor.isNew()
+                ? gettext("Add maintenance task")
+                : gettext("Edit maintenance task");
         });
         self.editor.unit = ko.pureComputed(function () {
             return self.editor.counter() ? format.dialogUnit(self.editor.counter()) : "";
@@ -291,13 +305,18 @@ $(function () {
             var tools = format.toolHeaterCount(keys);
             return [{value: "", text: self.labels.noCounter}].concat(
                 keys.map(function (key) {
-                    return {value: key, text: format.counterLabel(key, self.formatLabels(), tools)};
+                    return {
+                        value: key,
+                        text: format.counterLabel(key, self.formatLabels(), tools)
+                    };
                 })
             );
         });
 
         var numberOrNull = function (value) {
-            var text = String(value === null || value === undefined ? "" : value).trim().replace(",", ".");
+            var text = String(value === null || value === undefined ? "" : value)
+                .trim()
+                .replace(",", ".");
             if (text === "") {
                 return null;
             }
@@ -311,10 +330,19 @@ $(function () {
             editor.taskId(task ? task.id : null);
             editor.name(task ? task.name : "");
             editor.counter(task && task.counter ? task.counter : "");
-            var interval = task && task.counter ? format.toDialogUnits(task.counter, task.interval) : null;
-            editor.interval(interval === null ? "" : String(Math.round(interval * 1000) / 1000));
-            editor.intervalDays(task && task.intervalDays ? String(task.intervalDays) : "");
-            editor.durationMinutes(task && task.durationMinutes ? String(task.durationMinutes) : "");
+            var interval =
+                task && task.counter
+                    ? format.toDialogUnits(task.counter, task.interval)
+                    : null;
+            editor.interval(
+                interval === null ? "" : String(Math.round(interval * 1000) / 1000)
+            );
+            editor.intervalDays(
+                task && task.intervalDays ? String(task.intervalDays) : ""
+            );
+            editor.durationMinutes(
+                task && task.durationMinutes ? String(task.durationMinutes) : ""
+            );
             editor.notes(task ? task.notes || "" : "");
             editor.recurring(task ? task.recurring !== false : true);
             editor.alerts(task ? task.alerts !== false : true);
@@ -349,7 +377,10 @@ $(function () {
                 alerts: Boolean(editor.alerts())
             };
             if (editor.isNew()) {
-                data.lastDone = format.dateInputToTimestamp(editor.lastDone(), new Date());
+                data.lastDone = format.dateInputToTimestamp(
+                    editor.lastDone(),
+                    new Date()
+                );
             }
             var request = editor.isNew()
                 ? self.apiClient.createTask(data)
@@ -383,7 +414,9 @@ $(function () {
             showConfirmationDialog({
                 title: gettext("Delete maintenance task"),
                 message: _.sprintf(
-                    gettext('The task "%(name)s" will be deleted. Its log entries are kept.'),
+                    gettext(
+                        'The task "%(name)s" will be deleted. Its log entries are kept.'
+                    ),
                     {name: _.escape(row.name)}
                 ),
                 proceed: gettext("Delete"),
@@ -484,7 +517,8 @@ $(function () {
         };
         self.schedule.firstDay = ko.pureComputed(function () {
             var settings = self._pluginSettings();
-            var setting = settings && settings.weekStart ? settings.weekStart() : "locale";
+            var setting =
+                settings && settings.weekStart ? settings.weekStart() : "locale";
             return format.firstDayOfWeek(setting, moment.localeData().firstDayOfWeek());
         });
         self.schedule.weeks = ko.pureComputed(function () {
@@ -496,13 +530,21 @@ $(function () {
             );
         });
         self.schedule.weekdays = ko.pureComputed(function () {
-            return format.rotateWeekdays(moment.weekdaysShort(), self.schedule.firstDay());
+            return format.rotateWeekdays(
+                moment.weekdaysShort(),
+                self.schedule.firstDay()
+            );
         });
         self.schedule.title = ko.pureComputed(function () {
-            return moment([self.schedule.year(), self.schedule.month(), 1]).format("MMMM YYYY");
+            return moment([self.schedule.year(), self.schedule.month(), 1]).format(
+                "MMMM YYYY"
+            );
         });
         self.schedule.rows = ko.pureComputed(function () {
-            var entries = format.scheduleEntries(self.schedule.data(), self.schedule.today());
+            var entries = format.scheduleEntries(
+                self.schedule.data(),
+                self.schedule.today()
+            );
             return self.schedule.weeks().map(function (week) {
                 return week.map(function (day) {
                     return {
@@ -535,23 +577,36 @@ $(function () {
             var forecast = task.forecast || {};
             if (task.state && task.state.status === "due") {
                 return forecast.dueSince
-                    ? _.sprintf(gettext("Due since %(date)s"), {date: self._dateText(forecast.dueSince)})
+                    ? _.sprintf(gettext("Due since %(date)s"), {
+                          date: self._dateText(forecast.dueSince)
+                      })
                     : gettext("Due now");
             }
             if (typeof forecast.dueAt !== "number") {
                 return gettext("No date yet: its counter has not been used lately");
             }
             var relative = self._relativeDay(forecast.dueAt);
-            return (forecast.projected ? "≈ " : "") + self._dateText(forecast.dueAt) + (relative ? ", " + relative : "");
+            return (
+                (forecast.projected ? "≈ " : "") +
+                self._dateText(forecast.dueAt) +
+                (relative ? ", " + relative : "")
+            );
         };
 
         self._scheduleChip = function (entry) {
-            var title = entry.kind === "done"
-                ? _.sprintf(gettext("%(name)s, done %(date)s"), {name: entry.name, date: formatDate(entry.entry.doneAt)})
-                : entry.name + ": " + self._dueText(entry.task);
+            var title =
+                entry.kind === "done"
+                    ? _.sprintf(gettext("%(name)s, done %(date)s"), {
+                          name: entry.name,
+                          date: formatDate(entry.entry.doneAt)
+                      })
+                    : entry.name + ": " + self._dueText(entry.task);
             return {
                 entry: entry,
-                css: "mmpp-schedule-" + entry.kind + (entry.projected ? " mmpp-schedule-projected" : ""),
+                css:
+                    "mmpp-schedule-" +
+                    entry.kind +
+                    (entry.projected ? " mmpp-schedule-projected" : ""),
                 icon: CHIP_ICONS[entry.kind],
                 // No break after the ≈.
                 label: (entry.projected ? "≈\u00a0" : "") + entry.name,
@@ -601,12 +656,21 @@ $(function () {
         // Reloads when tasks are added, changed, done or change their state, not on
         // every counter step while printing.
         self._taskSignature = ko.pureComputed(function () {
-            return self.tasks().map(function (task) {
-                return [
-                    task.id, task.name, task.since, task.completed, task.counter,
-                    task.interval, task.intervalDays, task.state && task.state.status
-                ].join("|");
-            }).join(";");
+            return self
+                .tasks()
+                .map(function (task) {
+                    return [
+                        task.id,
+                        task.name,
+                        task.since,
+                        task.completed,
+                        task.counter,
+                        task.interval,
+                        task.intervalDays,
+                        task.state && task.state.status
+                    ].join("|");
+                })
+                .join(";");
         });
         self._reloadScheduleIfShown = function () {
             if (self._scheduleShown()) {
@@ -635,7 +699,9 @@ $(function () {
             var row = format.taskRows([task], options)[0];
             var help = "";
             if (status !== "due" && forecast.projected) {
-                help = format.rateText(task.rate, task.counter, options) + ". " +
+                help =
+                    format.rateText(task.rate, task.counter, options) +
+                    ". " +
                     gettext("The date moves with how much the printer is used.");
             }
             return {
@@ -651,16 +717,23 @@ $(function () {
                     if (part.kind === "counter") {
                         hint = format.leftText(task, options);
                     } else if (forecast.daysDueAt) {
-                        hint = _.sprintf(gettext("until %(date)s"), {date: self._dateText(forecast.daysDueAt)});
+                        hint = _.sprintf(gettext("until %(date)s"), {
+                            date: self._dateText(forecast.daysDueAt)
+                        });
                     }
                     return _.extend({}, part, {hint: hint});
                 }),
                 since: formatDate(task.since),
-                duration: task.durationMinutes ? _.sprintf(gettext("%(minutes)d min"), {minutes: task.durationMinutes}) : "",
+                duration: task.durationMinutes
+                    ? _.sprintf(gettext("%(minutes)d min"), {
+                          minutes: task.durationMinutes
+                      })
+                    : "",
                 notes: task.notes || "",
-                repeats: task.recurring !== false
-                    ? gettext("Recurring: Done starts it again")
-                    : gettext("One-time: completed once it is done")
+                repeats:
+                    task.recurring !== false
+                        ? gettext("Recurring: Done starts it again")
+                        : gettext("One-time: completed once it is done")
             };
         };
 
@@ -683,7 +756,11 @@ $(function () {
 
         self.showScheduleDetail = function (chip) {
             var entry = chip.entry;
-            self.scheduleDetail(entry.kind === "done" ? self._doneDetail(entry.entry) : self._taskDetail(entry.task));
+            self.scheduleDetail(
+                entry.kind === "done"
+                    ? self._doneDetail(entry.entry)
+                    : self._taskDetail(entry.task)
+            );
             $(self.SCHEDULE_DIALOG).modal("show");
         };
 
@@ -695,7 +772,11 @@ $(function () {
         self.scheduleDone = function () {
             var task = self.scheduleDetail().task;
             self._afterScheduleDialog(function () {
-                self.showDoneDialog({id: task.id, name: task.name, recurring: task.recurring});
+                self.showDoneDialog({
+                    id: task.id,
+                    name: task.name,
+                    recurring: task.recurring
+                });
             });
         };
 
@@ -737,11 +818,20 @@ $(function () {
         self.popupHtml = ko.pureComputed(function () {
             var html = '<table class="mmpp-popup-table">';
             self.rows().forEach(function (row) {
-                html += "<tr><th>" + _.escape(row.label) + "</th><td>" + _.escape(row.text) + "</td></tr>";
+                html +=
+                    "<tr><th>" +
+                    _.escape(row.label) +
+                    "</th><td>" +
+                    _.escape(row.text) +
+                    "</td></tr>";
             });
             html += "</table>";
-            html += '<div class="mmpp-popup-since">' + _.escape(gettext("Tracking since")) + " " +
-                _.escape(self.trackingSince()) + "</div>";
+            html +=
+                '<div class="mmpp-popup-since">' +
+                _.escape(gettext("Tracking since")) +
+                " " +
+                _.escape(self.trackingSince()) +
+                "</div>";
             return html;
         });
 
@@ -837,17 +927,42 @@ $(function () {
 
         self._alertListHtml = function (summary) {
             var item = function (entry, css, icon, text) {
-                return '<li><i class="' + icon + " " + css + '"></i> ' + _.escape(entry.name) +
-                    ' <span class="muted">(' + _.escape(text) + ")</span></li>";
+                return (
+                    '<li><i class="' +
+                    icon +
+                    " " +
+                    css +
+                    '"></i> ' +
+                    _.escape(entry.name) +
+                    ' <span class="muted">(' +
+                    _.escape(text) +
+                    ")</span></li>"
+                );
             };
-            return '<ul class="mmpp-alert-list">' +
-                summary.due.map(function (entry) {
-                    return item(entry, "mmpp-status-due", "fas fa-triangle-exclamation", gettext("due"));
-                }).join("") +
-                summary.soon.map(function (entry) {
-                    return item(entry, "mmpp-status-soon", "fas fa-clock", gettext("due soon"));
-                }).join("") +
-                "</ul>";
+            return (
+                '<ul class="mmpp-alert-list">' +
+                summary.due
+                    .map(function (entry) {
+                        return item(
+                            entry,
+                            "mmpp-status-due",
+                            "fas fa-triangle-exclamation",
+                            gettext("due")
+                        );
+                    })
+                    .join("") +
+                summary.soon
+                    .map(function (entry) {
+                        return item(
+                            entry,
+                            "mmpp-status-soon",
+                            "fas fa-clock",
+                            gettext("due soon")
+                        );
+                    })
+                    .join("") +
+                "</ul>"
+            );
         };
 
         self._noticeButtons = function () {
@@ -880,7 +995,9 @@ $(function () {
             var summary = format.alertSummary(self.alertEntries);
             self._alertNoticeSeen = Math.max(self._alertNoticeSeen, summary.seen);
             var options = {
-                title: summary.due.length ? gettext("Maintenance due") : gettext("Maintenance due soon"),
+                title: summary.due.length
+                    ? gettext("Maintenance due")
+                    : gettext("Maintenance due soon"),
                 text: self._alertListHtml(summary),
                 type: summary.type
             };
@@ -891,22 +1008,26 @@ $(function () {
             // A notice closed from here has been handled already when PNotify reports it.
             var token = {};
             self._alertNoticeToken = token;
-            self.alertNotice = new PNotify(_.extend(options, {
-                addclass: "mmpp-alert-notice",
-                hide: false,
-                confirm: self._noticeButtons(),
-                buttons: {closer_hover: false, sticker: false},
-                after_close: function () {
-                    if (self._alertNoticeToken === token) {
-                        self._alertNoticeClosed(true);
+            self.alertNotice = new PNotify(
+                _.extend(options, {
+                    addclass: "mmpp-alert-notice",
+                    hide: false,
+                    confirm: self._noticeButtons(),
+                    buttons: {closer_hover: false, sticker: false},
+                    after_close: function () {
+                        if (self._alertNoticeToken === token) {
+                            self._alertNoticeClosed(true);
+                        }
                     }
-                }
-            }));
+                })
+            );
         };
 
         self._alertNoticeClosed = function (markSeen) {
             if (markSeen) {
-                self._storeAlertsSeen(Math.max(self._loadAlertsSeen() || 0, self._alertNoticeSeen));
+                self._storeAlertsSeen(
+                    Math.max(self._loadAlertsSeen() || 0, self._alertNoticeSeen)
+                );
             }
             self.alertNotice = null;
             self._alertNoticeToken = null;
@@ -934,7 +1055,9 @@ $(function () {
         // What happened while this browser was closed.
         self._catchUpAlerts = function () {
             if (self._alertsOn()) {
-                self._showAlerts(format.pendingAlerts(self.tasks(), self._loadAlertsSeen()));
+                self._showAlerts(
+                    format.pendingAlerts(self.tasks(), self._loadAlertsSeen())
+                );
             }
         };
 
@@ -951,16 +1074,28 @@ $(function () {
         self._printStartConfirmedAt = null;
 
         self._dueListHtml = function (tasks) {
-            return '<ul class="mmpp-alert-list">' + tasks.map(function (task) {
-                return '<li><i class="fas fa-triangle-exclamation mmpp-status-due"></i> ' +
-                    _.escape(task.name) + "</li>";
-            }).join("") + "</ul>";
+            return (
+                '<ul class="mmpp-alert-list">' +
+                tasks
+                    .map(function (task) {
+                        return (
+                            '<li><i class="fas fa-triangle-exclamation mmpp-status-due"></i> ' +
+                            _.escape(task.name) +
+                            "</li>"
+                        );
+                    })
+                    .join("") +
+                "</ul>"
+            );
         };
 
         // Called by OctoPrint before a print starts from its UI; false holds the start
         // back until the dialog calls callback.
         self.onBeforePrintStart = function (callback) {
-            if (!self.loginState.loggedIn() || !self._setting("printStartWarning", false)) {
+            if (
+                !self.loginState.loggedIn() ||
+                !self._setting("printStartWarning", false)
+            ) {
                 return undefined;
             }
             var due = format.dueForPrintStart(self.tasks());
@@ -969,9 +1104,14 @@ $(function () {
             }
             showConfirmationDialog({
                 title: gettext("Maintenance due"),
-                html: "<p>" + _.escape(gettext("These maintenance tasks are due:")) + "</p>" +
+                html:
+                    "<p>" +
+                    _.escape(gettext("These maintenance tasks are due:")) +
+                    "</p>" +
                     self._dueListHtml(due) +
-                    "<p>" + _.escape(gettext("Start the print anyway?")) + "</p>",
+                    "<p>" +
+                    _.escape(gettext("Start the print anyway?")) +
+                    "</p>",
                 cancel: gettext("Cancel"),
                 proceed: gettext("Print anyway"),
                 proceedClass: "warning",
@@ -986,12 +1126,20 @@ $(function () {
 
         // A print started elsewhere (printer display, another UI, the API) while tasks are due.
         self._showPrintStartWarning = function (warning) {
-            if (!self.loginState.loggedIn() || !warning || !warning.tasks || !warning.tasks.length) {
+            if (
+                !self.loginState.loggedIn() ||
+                !warning ||
+                !warning.tasks ||
+                !warning.tasks.length
+            ) {
                 return;
             }
             var confirmed = self._printStartConfirmedAt;
             self._printStartConfirmedAt = null;
-            if (confirmed !== null && Date.now() - confirmed < PRINT_START_CONFIRM_WINDOW) {
+            if (
+                confirmed !== null &&
+                Date.now() - confirmed < PRINT_START_CONFIRM_WINDOW
+            ) {
                 return;
             }
             new PNotify({
@@ -1129,7 +1277,10 @@ $(function () {
     OCTOPRINT_VIEWMODELS.push({
         construct: MaintenanceManagerProPlusViewModel,
         dependencies: ["settingsViewModel", "loginStateViewModel"],
-        elements: ["#navbar_plugin_MaintenanceManagerProPlus", "#tab_plugin_MaintenanceManagerProPlus"]
+        elements: [
+            "#navbar_plugin_MaintenanceManagerProPlus",
+            "#tab_plugin_MaintenanceManagerProPlus"
+        ]
     });
 
     // The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
@@ -1164,15 +1315,25 @@ $(function () {
                 return [
                     {suffix: "", note: gettext("counters")},
                     {suffix: "tasks", note: gettext("task states, always retained")},
-                    {suffix: "alert", note: gettext("alerts, never retained; switched in the Alerts tab")},
+                    {
+                        suffix: "alert",
+                        note: gettext(
+                            "alerts, never retained; switched in the Alerts tab"
+                        )
+                    },
                     {suffix: "status", note: gettext("online / offline, always retained")}
                 ];
             },
             fetchStatus: function () {
-                return OctoPrint.get(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "mqtt/status");
+                return OctoPrint.get(
+                    OctoPrint.getBlueprintUrl(PLUGIN_ID) + "mqtt/status"
+                );
             },
             product: "MaintenanceManagerProPlus",
-            defaults: {base: "octoprint/plugin/MaintenanceManagerProPlus", prefix: "homeassistant"},
+            defaults: {
+                base: "octoprint/plugin/MaintenanceManagerProPlus",
+                prefix: "homeassistant"
+            },
             interval: {min: 1, max: 3600, step: 1},
             gettext: gettext
         });
@@ -1203,15 +1364,22 @@ $(function () {
                 return settings.plugins[PLUGIN_ID];
             },
             fetch: function () {
-                return OctoPrint.get(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup");
+                return OctoPrint.get(
+                    OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup"
+                );
             },
             detect: function () {
-                return OctoPrint.postJson(OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup/detect", {});
+                return OctoPrint.postJson(
+                    OctoPrint.getBlueprintUrl(PLUGIN_ID) + "printersetup/detect",
+                    {}
+                );
             },
             counterLabel: function (key) {
                 var data = self.setup ? self.setup.data() : null;
                 var tools = data && data.profile ? data.profile.tools : 1;
-                var labels = _.extend({}, counterLabels, {fans: (data && data.fans) || []});
+                var labels = _.extend({}, counterLabels, {
+                    fans: (data && data.fans) || []
+                });
                 return format.counterLabel(key, labels, tools);
             },
             formatDate: function (timestamp) {

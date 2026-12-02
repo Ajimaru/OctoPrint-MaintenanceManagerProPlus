@@ -338,7 +338,9 @@ class DatabaseManager:
     def deleteTask(self, taskId):
         """Deletes a task, its log entries stay; returns False if there was none."""
         with self._database.connection_context():
-            return MaintenanceTaskModel.delete().where(self._ownTask(taskId)).execute() > 0
+            return (
+                MaintenanceTaskModel.delete().where(self._ownTask(taskId)).execute() > 0
+            )
 
     def markTaskDone(self, taskId, fields, entry, counters):
         """Changes the task (new reference, or completed) and logs it in one transaction.
@@ -471,9 +473,7 @@ class DatabaseManager:
                 fromVersion,
             )
             return
-        self._logger.info(
-            "Upgraded the counter database to scheme version %s", version
-        )
+        self._logger.info("Upgraded the counter database to scheme version %s", version)
 
     def _upgradeFrom1To2(self):
         # The heater time table is new; create_tables has already made it.

@@ -119,7 +119,9 @@ def test_a_new_connection_starts_with_the_fans_stopped():
 
 
 def test_bambu_fans_come_from_the_climate_state():
-    climate = SimpleNamespace(part_cooling_fan_speed_percent=60, heatbreak_fan_speed_percent=100)
+    climate = SimpleNamespace(
+        part_cooling_fan_speed_percent=60, heatbreak_fan_speed_percent=100
+    )
     connection = SimpleNamespace(
         connector="bambu",
         _client=SimpleNamespace(printer_state=SimpleNamespace(climate=climate)),
@@ -203,7 +205,10 @@ def test_moonraker_falls_back_to_http(monkeypatch):
     service.poll()
 
     assert tracking.speeds == [{"fan": 0.5}]
-    assert request.call_args.args == ("post", "http://192.0.2.10:7125/printer/objects/query")
+    assert request.call_args.args == (
+        "post",
+        "http://192.0.2.10:7125/printer/objects/query",
+    )
 
 
 def test_an_unreachable_moonraker_closes_the_intervals(monkeypatch):

@@ -1,12 +1,10 @@
-
-# coding=utf-8
-from __future__ import absolute_import
-
 import math
 import re
+
 # copied from gcodeinterpreter.py Version OP 1.7.2
 
-class Vector3D(object):
+
+class Vector3D:
     """
     3D vector value
 
@@ -155,20 +153,24 @@ def _arcTravel(radius, startAngle, sweep):
     return first * radius, second * radius
 
 
-class Odometer(object):
-
-    def __init__(self, extrusionChangedListener=None, totalAxisTraveling = None, totalExtrusionTraveleing = None):
+class Odometer:
+    def __init__(
+        self,
+        extrusionChangedListener=None,
+        totalAxisTraveling=None,
+        totalExtrusionTraveleing=None,
+    ):
         # self._logger = logging.getLogger(__name__)
         self.extrusionChangedListener = extrusionChangedListener
         self.max_extruders = 10
         self.g90_extruder = False
 
-        self.scale = 1.0    # mm or inch
-        if (totalAxisTraveling == None):
+        self.scale = 1.0  # mm or inch
+        if totalAxisTraveling == None:
             self.totalAxisTraveling = Vector3D(0.0, 0.0, 0.0)
         else:
             self.totalAxisTraveling = totalAxisTraveling
-        if (totalExtrusionTraveleing == None):
+        if totalExtrusionTraveleing == None:
             self.totalExtrusionTraveleing = [0.0]
         else:
             self.totalExtrusionTraveleing = totalExtrusionTraveleing
@@ -182,7 +184,7 @@ class Odometer(object):
         self.totalExtrusion = [0.0]
         self.lastTotalExtrusion = [0.0]
         self.maxExtrusion = [0.0]
-        self.currentExtruder = 0    # Tool Id
+        self.currentExtruder = 0  # Tool Id
         self.relativeE = False
         self.relativeMode = False
         self.duplicationMode = False
@@ -195,7 +197,7 @@ class Odometer(object):
         # self._fireExtrusionChangedEvent()
         pass
 
-    # reset only the extruded ammount, the other values like relative/absolute mode must be untouched
+    # reset only the extruded amount, the other values like relative/absolute mode must be untouched
     def reset_extruded_length(self):
         # for toolIndex in range(len(self.maxExtrusion)):
         # 	self.maxExtrusion[toolIndex] = 0.0
@@ -212,14 +214,13 @@ class Odometer(object):
         # Per-axis distance of this line, None if the head did not move
         travel = None
         match = regex_command.search(line)
-        gcode = tool = None
+        gcode = None
         if match:
             values = match.groupdict()
             if "codeGM" in values and values["codeGM"]:
                 gcode = values["codeGM"]
             elif "codeT" in values and values["codeT"]:
                 gcode = values["codeT"]
-                tool = int(values["tool"])
 
         # G codes
         if gcode in ("G0", "G1"):  # Move
@@ -269,7 +270,7 @@ class Odometer(object):
             if self.g90_extruder:
                 self.relativeE = True
 
-        elif gcode == "G92":    # Set Position
+        elif gcode == "G92":  # Set Position
             x = self._getCodeFloat(line, "X")
             y = self._getCodeFloat(line, "Y")
             z = self._getCodeFloat(line, "Z")
@@ -302,8 +303,12 @@ class Odometer(object):
             self.totalAxisTraveling.y = self.totalAxisTraveling.y + travel.y
             self.totalAxisTraveling.z = self.totalAxisTraveling.z + travel.z
 
-        currentExtrusionTraveling = self._calcCurrentExtrusionTraveleing(self.totalExtrusion, self.lastTotalExtrusion)
-        self.totalExtrusionTraveleing = self._calcTotalExtrusionTraveling(currentExtrusionTraveling, self.totalExtrusionTraveleing)
+        currentExtrusionTraveling = self._calcCurrentExtrusionTraveleing(
+            self.totalExtrusion, self.lastTotalExtrusion
+        )
+        self.totalExtrusionTraveleing = self._calcTotalExtrusionTraveling(
+            currentExtrusionTraveling, self.totalExtrusionTraveleing
+        )
 
     def _targetPosition(self, x, y, z):
         """End point of a move; an omitted axis keeps its position."""
@@ -329,7 +334,8 @@ class Odometer(object):
         self.totalExtrusion[self.currentExtruder] += e
         self.currentE[self.currentExtruder] += e
         self.maxExtrusion[self.currentExtruder] = max(
-            self.maxExtrusion[self.currentExtruder], self.totalExtrusion[self.currentExtruder]
+            self.maxExtrusion[self.currentExtruder],
+            self.totalExtrusion[self.currentExtruder],
         )
 
         if self.currentExtruder == 0 and len(self.currentE) > 1 and self.duplicationMode:
@@ -402,16 +408,14 @@ class Odometer(object):
         setattr(travel, linear, abs(getattr(target, linear) - getattr(start, linear)))
         return target, travel
 
-
     def getTotalAxisTraveling(self):
         return self.totalAxisTraveling
 
     def getTotalExtrusionTraveling(self):
         return self.totalExtrusionTraveleing
 
-
     def _fireExtrusionChangedEvent(self):
-        if (self.extrusionChangedListener != None):
+        if self.extrusionChangedListener != None:
             self.extrusionChangedListener(self.getExtrusionAmount())
 
     def _calcCurrentExtrusionTraveleing(self, totalExtrusion, lastTotalExtrusion):
@@ -422,14 +426,15 @@ class Odometer(object):
             result.append(abs(last - total))
         return result
 
-    def _calcTotalExtrusionTraveling(self, currentExtrusionTraveling, totalExtrusionTraveleing):
+    def _calcTotalExtrusionTraveling(
+        self, currentExtrusionTraveling, totalExtrusionTraveleing
+    ):
         result = []
         for toolIndex in range(len(currentExtrusionTraveling)):
             currentTravel = currentExtrusionTraveling[toolIndex]
             totalTravel = totalExtrusionTraveleing[toolIndex]
             result.append(totalTravel + currentTravel)
         return result
-
 
     def _getCodeInt(self, line, code):
         return self._getCode(line, code, int)

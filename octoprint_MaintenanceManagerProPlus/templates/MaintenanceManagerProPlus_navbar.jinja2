@@ -9,7 +9,8 @@
     <b class="caret"></b>
 </a>
 <ul class="dropdown-menu mmpp-navbar-menu">
-    <li class="mmpp-navbar-tasks" data-bind="visible: dueCount() > 0 || soonCount() > 0">
+    <li class="mmpp-navbar-tasks"
+        data-bind="visible: dueCount() > 0 || soonCount() > 0">
         <a href="javascript:void(0)" data-bind="click: openTasks">
             <span class="mmpp-status-due" data-bind="visible: dueCount() > 0">
                 <i class="fas fa-triangle-exclamation"></i> <span data-bind="text: dueText"></span>
@@ -19,7 +20,8 @@
             </span>
         </a>
     </li>
-    <li class="divider" data-bind="visible: dueCount() > 0 || soonCount() > 0"></li>
+    <li class="divider"
+        data-bind="visible: dueCount() > 0 || soonCount() > 0"></li>
     <li class="mmpp-navbar-counters">
         <table>
             <tbody data-bind="foreach: rows">
@@ -29,9 +31,11 @@
                 </tr>
             </tbody>
         </table>
-        <span class="muted" data-bind="visible: rows().length === 0">{{ _('Loading…') }}</span>
+        <span class="muted"
+              data-bind="visible: rows().length === 0">{{ _("Loading…") }}</span>
     </li>
     <li class="divider"></li>
-    <li class="mmpp-navbar-since">{{ _('Tracking since') }} <span data-bind="text: trackingSince"></span></li>
-    <li><a href="javascript:void(0)" data-bind="click: openTab">{{ _('Details…') }}</a></li>
+    <li class="mmpp-navbar-since">{{ _("Tracking since") }} <span data-bind="text: trackingSince"></span></li>
+    <li><a href="javascript:void(0)"
+           data-bind="click: openTab">{{ _("Details…") }}</a></li>
 </ul>

@@ -3,12 +3,10 @@
 from types import SimpleNamespace
 
 import pytest
+from test_printer_setup import U1_SETTINGS
 
 from octoprint_MaintenanceManagerProPlus.utils import fantime
 from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
-
-from test_printer_setup import U1_SETTINGS
-
 
 # ~~ counting
 
@@ -88,7 +86,10 @@ def test_other_lines_are_no_fan_commands(line):
 def test_serial_fans_follow_the_tools_and_the_fans_seen():
     fans = fantime.serialFans(2, [3, 1, 0, "x"])
 
-    rows = [(fan["id"], fan["role"], fan["tool"], fan["defaultOn"], fan["assumed"]) for fan in fans]
+    rows = [
+        (fan["id"], fan["role"], fan["tool"], fan["defaultOn"], fan["assumed"])
+        for fan in fans
+    ]
     assert rows == [
         ("fan0", "part", 0, True, False),
         ("hotend0", "hotend", 0, True, True),
@@ -122,7 +123,12 @@ def test_bambu_fans_per_model():
         "chamber",
         "heatbreak",
     ]
-    assert [fan["defaultOn"] for fan in fantime.bambuFans("p1s")] == [True, False, False, True]
+    assert [fan["defaultOn"] for fan in fantime.bambuFans("p1s")] == [
+        True,
+        False,
+        False,
+        True,
+    ]
     assert fantime.bambuFans(None) == []
 
 
@@ -148,14 +154,18 @@ def test_klipper_fans_of_a_multi_tool_printer():
     fans = {fan["id"]: fan for fan in fantime.klipperFans(U1_SETTINGS)}
 
     assert fans["fan"]["role"] == "part" and fans["fan"]["tool"] == 0
-    assert fans["e0_nozzle_fan"]["role"] == "hotend" and fans["e0_nozzle_fan"]["tool"] == 0
+    assert (
+        fans["e0_nozzle_fan"]["role"] == "hotend" and fans["e0_nozzle_fan"]["tool"] == 0
+    )
     # A fan_generic on the board of the second tool head is its part cooling fan.
     assert fans["e1_fan"]["role"] == "part" and fans["e1_fan"]["tool"] == 1
     assert fans["e1_nozzle_fan"]["tool"] == 1
     # A heater_fan for every extruder and fans on the main board are other fans.
     assert fans["power_fan"]["role"] == "other"
     assert fans["cavity_fan"]["role"] == "other"
-    assert [fan["id"] for fan in fantime.klipperFans(U1_SETTINGS) if fan["defaultOn"]] == [
+    assert [
+        fan["id"] for fan in fantime.klipperFans(U1_SETTINGS) if fan["defaultOn"]
+    ] == [
         "fan",
         "e0_nozzle_fan",
         "e1_fan",
@@ -203,5 +213,8 @@ def test_klipper_speeds_by_object_name():
     }
     names = {"heater_fan e0_nozzle_fan": "heater_fan E0_Nozzle_Fan"}
 
-    assert fantime.klipperFanSpeeds(status, fans, names) == {"fan": 0.3, "e0_nozzle_fan": 1.0}
+    assert fantime.klipperFanSpeeds(status, fans, names) == {
+        "fan": 0.3,
+        "e0_nozzle_fan": 1.0,
+    }
     assert fantime.klipperFanSpeeds({"fan": {}}, fans) == {}

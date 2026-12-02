@@ -362,7 +362,9 @@ class TaskService:
 
     def _stateInput(self, task):
         active = self._activeCounters()
-        disabled = bool(active is not None and task["counter"] and task["counter"] not in active)
+        disabled = bool(
+            active is not None and task["counter"] and task["counter"] not in active
+        )
         return {**task, "since": task["since"].timestamp(), "counterDisabled": disabled}
 
 

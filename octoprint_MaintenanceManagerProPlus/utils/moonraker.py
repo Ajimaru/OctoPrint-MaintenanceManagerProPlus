@@ -55,7 +55,12 @@ def listObjects(connection, timeout=TIMEOUT, logger=None):
 
 def queryObjectsHttp(connection, objects, timeout=TIMEOUT, logger=None):
     result = _http(
-        connection, "post", "/printer/objects/query", {"objects": objects}, timeout, logger
+        connection,
+        "post",
+        "/printer/objects/query",
+        {"objects": objects},
+        timeout,
+        logger,
     )
     status = result.get("status") if isinstance(result, dict) else None
     return status if isinstance(status, dict) else None

@@ -7,12 +7,12 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
 
+from test_printer_setup import A1MINI_PROFILE, K9_PROFILE, U1_PROFILE, U1_SETTINGS
+
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
 )
 from octoprint_MaintenanceManagerProPlus.utils import moonraker as moonraker_module
-
-from test_printer_setup import A1MINI_PROFILE, K9_PROFILE, U1_PROFILE, U1_SETTINGS
 
 
 class FakeSettings:
@@ -40,13 +40,19 @@ class FakeDatabase:
 
 
 class FakePlugin:
-    def __init__(self, profile, connection=None, firmware=None, settings=None, plugins=None):
-        self._printer = SimpleNamespace(current_connection=connection, firmware_info=firmware)
+    def __init__(
+        self, profile, connection=None, firmware=None, settings=None, plugins=None
+    ):
+        self._printer = SimpleNamespace(
+            current_connection=connection, firmware_info=firmware
+        )
         self._printer_profile_manager = mock.Mock()
         self._printer_profile_manager.get_current_or_default.return_value = profile
         self._settings = settings or FakeSettings()
         self._plugin_manager = mock.Mock()
-        self._plugin_manager.get_plugin_info.side_effect = lambda key: (plugins or {}).get(key)
+        self._plugin_manager.get_plugin_info.side_effect = lambda key: (
+            plugins or {}
+        ).get(key)
         self.changes = []
 
     def on_counters_changed(self, active):
@@ -84,7 +90,9 @@ def bambu(ams=()):
             printer_model=PrinterModel.A1_MINI,
             capabilities=Capabilities(has_ams=bool(ams)),
         ),
-        printer_state=SimpleNamespace(ams_units=[SimpleNamespace(model=model) for model in ams]),
+        printer_state=SimpleNamespace(
+            ams_units=[SimpleNamespace(model=model) for model in ams]
+        ),
     )
     return SimpleNamespace(connector="bambu", name="Bambu (local)", _client=client)
 
@@ -99,7 +107,10 @@ def make(profile=U1_PROFILE, connection=None, **kwargs):
 
 
 def test_initialize_applies_the_stored_setup():
-    stored = {"facts": {"connector": "bambu"}, "detectedAt": datetime(2026, 11, 30, 12, 0)}
+    stored = {
+        "facts": {"connector": "bambu"},
+        "detectedAt": datetime(2026, 11, 30, 12, 0),
+    }
     service, plugin, _ = make(A1MINI_PROFILE, database=FakeDatabase(stored))
 
     service.initialize()
@@ -165,7 +176,9 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
 def test_detect_asks_moonraker_when_the_connector_has_no_configuration(monkeypatch):
     connection = moonraker(settings={})
     response = mock.Mock()
-    response.json.return_value = {"result": {"status": {"configfile": {"settings": U1_SETTINGS}}}}
+    response.json.return_value = {
+        "result": {"status": {"configfile": {"settings": U1_SETTINGS}}}
+    }
     request = mock.Mock(return_value=response)
     monkeypatch.setattr(moonraker_module.requests, "request", request)
     service, _, _ = make(U1_PROFILE, connection)
@@ -173,7 +186,10 @@ def test_detect_asks_moonraker_when_the_connector_has_no_configuration(monkeypat
     facts = service.detect()
 
     assert facts["tools"] == 4
-    assert request.call_args.args == ("post", "http://192.0.2.10:7125/printer/objects/query")
+    assert request.call_args.args == (
+        "post",
+        "http://192.0.2.10:7125/printer/objects/query",
+    )
     assert request.call_args.kwargs["headers"] == {"X-Api-Key": "key"}
     assert request.call_args.kwargs["json"] == {"objects": {"configfile": ["settings"]}}
 
@@ -199,7 +215,11 @@ def test_detect_reads_the_bambu_connector():
 
     assert facts["model"] == "Bambu Lab A1 mini"
     assert facts["kinematics"]["value"] == "cartesian"
-    assert facts["filamentChanger"] == {"value": "ams", "source": "printer", "detail": "AMS lite"}
+    assert facts["filamentChanger"] == {
+        "value": "ams",
+        "source": "printer",
+        "detail": "AMS lite",
+    }
     assert plugin.changes[-1] == [
         "printTime",
         "heater:tool0",
@@ -251,7 +271,10 @@ def test_the_capability_report_reads_the_setup_again():
 
 
 def test_detect_without_a_connection_keeps_the_stored_facts():
-    stored = {"facts": {"connector": "bambu"}, "detectedAt": datetime(2026, 11, 30, 12, 0)}
+    stored = {
+        "facts": {"connector": "bambu"},
+        "detectedAt": datetime(2026, 11, 30, 12, 0),
+    }
     service, _, database = make(A1MINI_PROFILE, database=FakeDatabase(stored))
     service.initialize()
 
@@ -262,7 +285,9 @@ def test_detect_without_a_connection_keeps_the_stored_facts():
 
 def test_a_configured_panda_breath_plugin_is_found():
     plugins = {"pandabreath": SimpleNamespace(loaded=True)}
-    settings = FakeSettings(globals_={("plugins", "pandabreath", "client_host"): "192.0.2.20"})
+    settings = FakeSettings(
+        globals_={("plugins", "pandabreath", "client_host"): "192.0.2.20"}
+    )
     connection = SimpleNamespace(connector="serial", name="Serial Connection")
     service, _, _ = make(K9_PROFILE, connection, settings=settings, plugins=plugins)
 
@@ -371,9 +396,13 @@ def test_a_further_serial_fan_is_detected_and_kept(monkeypatch):
 
 def test_switched_on_fans_come_from_the_settings():
     connection = SimpleNamespace(connector="serial", name="Serial Connection")
-    settings = FakeSettings({"enabledCounters": ["fan:fan2"], "disabledCounters": ["fan:hotend0"]})
+    settings = FakeSettings(
+        {"enabledCounters": ["fan:fan2"], "disabledCounters": ["fan:hotend0"]}
+    )
     stored = {"facts": {"connector": "serial", "fanIndices": [2]}, "detectedAt": None}
-    service, _, _ = make(K9_PROFILE, connection, settings=settings, database=FakeDatabase(stored))
+    service, _, _ = make(
+        K9_PROFILE, connection, settings=settings, database=FakeDatabase(stored)
+    )
     service.initialize()
 
     assert [fan["id"] for fan in service.countedFans()] == ["fan0", "fan2"]

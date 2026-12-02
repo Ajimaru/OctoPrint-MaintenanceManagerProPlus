@@ -112,9 +112,7 @@ def test_startup_registers_the_temperature_listener():
 
     plugin.on_after_startup()
 
-    plugin._printer.register_callback.assert_called_once_with(
-        plugin.temperatureListener
-    )
+    plugin._printer.register_callback.assert_called_once_with(plugin.temperatureListener)
 
 
 def test_the_listener_is_a_printer_callback_and_forwards_temperatures():
@@ -321,7 +319,9 @@ def test_every_template_config_has_a_template_file():
 
 
 def test_navbar_is_a_dropdown_and_the_tab_has_a_name():
-    configs = {c["type"]: c for c in MaintenanceManagerProPlusPlugin().get_template_configs()}
+    configs = {
+        c["type"]: c for c in MaintenanceManagerProPlusPlugin().get_template_configs()
+    }
 
     assert configs["navbar"]["classes"] == ["dropdown"]
     assert configs["navbar"]["custom_bindings"] is True
@@ -361,7 +361,9 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
 
 
 def test_counters_payload_without_a_start_date():
-    payload = MaintenanceManagerProPlusPlugin.countersPayload({**VALUES, "trackingStarted": None})
+    payload = MaintenanceManagerProPlusPlugin.countersPayload(
+        {**VALUES, "trackingStarted": None}
+    )
 
     assert payload["trackingStarted"] is None
 
@@ -592,7 +594,10 @@ def test_the_shared_core_names_no_plugin():
 def test_the_task_bars_keep_their_state_colours_under_ui_themes():
     # Themes paint ".progress .bar" with four classes; these rules must outrank that.
     path = os.path.join(
-        os.path.dirname(plugin_module.__file__), "static", "css", "MaintenanceManagerProPlus.css"
+        os.path.dirname(plugin_module.__file__),
+        "static",
+        "css",
+        "MaintenanceManagerProPlus.css",
     )
     with open(path, encoding="utf-8") as f:
         css = f.read()
@@ -610,7 +615,10 @@ def test_template_texts_have_no_bare_percent_sign():
         with open(os.path.join(folder, name), encoding="utf-8") as f:
             texts = re.findall(r"_\((['\"])(.*?)\1\)", f.read())
         for _quote, text in texts:
-            assert re.search(r"%(?!%|\(\w+\)[sd])", text.replace("%%", "")) is None, (name, text)
+            assert re.search(r"%(?!%|\(\w+\)[sd])", text.replace("%%", "")) is None, (
+                name,
+                text,
+            )
 
 
 def test_the_maintenance_tab_has_four_sub_tabs():
@@ -695,7 +703,12 @@ def call(plugin, handler, method="GET", json=None, query="", **kwargs):
             raise
 
 
-NOZZLE = {"name": "Nozzle", "counter": "heater:tool0", "interval": 3600, "intervalDays": 30}
+NOZZLE = {
+    "name": "Nozzle",
+    "counter": "heater:tool0",
+    "interval": 3600,
+    "intervalDays": 30,
+}
 
 
 def test_a_task_is_added_listed_and_pushed(tmp_path):
@@ -726,9 +739,19 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
     assert task["since"] == 1_700_000_000
     assert "reference" not in task
     assert set(task) == {
-        "id", "name", "counter", "interval", "intervalDays", "since",
-        "durationMinutes", "notes", "recurring", "completed", "alerts",
-        "alertedAt", "state",
+        "id",
+        "name",
+        "counter",
+        "interval",
+        "intervalDays",
+        "since",
+        "durationMinutes",
+        "notes",
+        "recurring",
+        "completed",
+        "alerts",
+        "alertedAt",
+        "state",
     }
 
 
@@ -746,13 +769,17 @@ def test_a_task_is_changed_completed_and_deleted(tmp_path):
     plugin = make_task_plugin(tmp_path)
     call(plugin, "createTask", "POST", NOZZLE)
 
-    changed = call(plugin, "updateTask", "PUT", {**NOZZLE, "name": "Nozzle 0.6"}, taskId=1)
+    changed = call(
+        plugin, "updateTask", "PUT", {**NOZZLE, "name": "Nozzle 0.6"}, taskId=1
+    )
     assert changed.get_json()["tasks"][0]["name"] == "Nozzle 0.6"
 
     done = call(plugin, "markTaskDone", "POST", {"note": "swapped"}, taskId=1)
     assert done.status_code == 200
     log = call(plugin, "getLog", query="?limit=5").get_json()["log"]
-    assert [(entry["taskName"], entry["note"]) for entry in log] == [("Nozzle 0.6", "swapped")]
+    assert [(entry["taskName"], entry["note"]) for entry in log] == [
+        ("Nozzle 0.6", "swapped")
+    ]
     assert isinstance(log[0]["doneAt"], float)
 
     deleted = call(plugin, "deleteTask", "DELETE", taskId=1)
@@ -789,8 +816,15 @@ def test_the_log_payload_says_what_was_used(tmp_path):
     entry = call(plugin, "getLog").get_json()["log"][0]
 
     assert set(entry) == {
-        "id", "taskId", "taskName", "doneAt", "note",
-        "counter", "counterUsed", "secondsUsed", "recurring",
+        "id",
+        "taskId",
+        "taskName",
+        "doneAt",
+        "note",
+        "counter",
+        "counterUsed",
+        "secondsUsed",
+        "recurring",
     }
     assert entry["counter"] == "heater:tool0"
     assert entry["counterUsed"] == 0.0
@@ -866,9 +900,16 @@ def test_the_schedule_has_done_entries_and_open_tasks_with_a_forecast(tmp_path):
 
     assert [entry["note"] for entry in body["done"]] == ["brass"]
     task = body["tasks"][0]
-    assert {"id", "name", "since", "durationMinutes", "state", "forecast", "rate"} <= set(task)
+    assert {"id", "name", "since", "durationMinutes", "state", "forecast", "rate"} <= set(
+        task
+    )
     assert set(task["forecast"]) == {
-        "dueAt", "trigger", "projected", "dueSince", "daysDueAt", "counterDueAt",
+        "dueAt",
+        "trigger",
+        "projected",
+        "dueSince",
+        "daysDueAt",
+        "counterDueAt",
     }
     assert isinstance(body["now"], float)
 
@@ -900,7 +941,9 @@ def used(plugin, seconds):
 
 
 def messages(plugin):
-    return [call.args[1] for call in plugin._plugin_manager.send_plugin_message.call_args_list]
+    return [
+        call.args[1] for call in plugin._plugin_manager.send_plugin_message.call_args_list
+    ]
 
 
 def test_alerts_and_the_print_start_warning_are_off_by_default():
@@ -925,7 +968,13 @@ def test_an_alert_goes_to_the_browsers_and_mqtt_once(tmp_path):
     alertedAt = sent[0]["alerts"][0]["alertedAt"]
     assert sent[0] == {
         "alerts": [
-            {"id": 1, "name": "Nozzle", "status": "due", "previous": "ok", "alertedAt": alertedAt}
+            {
+                "id": 1,
+                "name": "Nozzle",
+                "status": "due",
+                "previous": "ok",
+                "alertedAt": alertedAt,
+            }
         ]
     }
     assert abs(alertedAt - time.time()) < 60
@@ -935,7 +984,9 @@ def test_an_alert_goes_to_the_browsers_and_mqtt_once(tmp_path):
 
     mqtt.publishAlert.assert_called_once()
     alert = mqtt.publishAlert.call_args[0][0]
-    assert {key: alert[key] for key in ("id", "name", "status", "previous", "counter")} == {
+    assert {
+        key: alert[key] for key in ("id", "name", "status", "previous", "counter")
+    } == {
         "id": 1,
         "name": "Nozzle",
         "status": "due",
@@ -1007,7 +1058,9 @@ def test_a_print_start_with_due_tasks_warns_the_browsers(tmp_path):
 
     plugin.on_event(plugin_module.Events.PRINT_STARTED, {})
 
-    assert messages(plugin) == [{"printStartWarning": {"tasks": [{"id": 1, "name": "Nozzle"}]}}]
+    assert messages(plugin) == [
+        {"printStartWarning": {"tasks": [{"id": 1, "name": "Nozzle"}]}}
+    ]
 
 
 def test_no_print_start_warning_when_off_or_nothing_is_due(tmp_path):
@@ -1048,7 +1101,9 @@ def test_a_connect_detects_the_printer_setup():
     plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "serial"})
     plugin.setupService.detectSoon.assert_called_once_with()
 
-    plugin.on_event(plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"})
+    plugin.on_event(
+        plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"}
+    )
     plugin.setupService.apply.assert_called_once_with()
 
 
@@ -1110,13 +1165,17 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     ]
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
-    plugin.trackingService.setActiveCounters.assert_called_once_with(["printTime", "heater:bed"])
+    plugin.trackingService.setActiveCounters.assert_called_once_with(
+        ["printTime", "heater:bed"]
+    )
     assert plugin._countedHeaters() == {"bed"}
 
     plugin.push_counters(VALUES, TRIPS)
     message = plugin._plugin_manager.send_plugin_message.call_args[0][1]
     assert message["active"] == ["printTime", "heater:bed"]
-    assert message["fans"] == [{"id": "fan0", "role": "part", "tool": 0, "assumed": False}]
+    assert message["fans"] == [
+        {"id": "fan0", "role": "part", "tool": 0, "assumed": False}
+    ]
 
 
 def make_setup_plugin(tmp_path):
@@ -1141,7 +1200,9 @@ def make_setup_plugin(tmp_path):
         "heatedChamber": False,
     }
     plugin._plugin_manager.get_plugin_info.return_value = None
-    plugin.setupService = PrinterSetupService(plugin, plugin.taskService.database, plugin._logger)
+    plugin.setupService = PrinterSetupService(
+        plugin, plugin.taskService.database, plugin._logger
+    )
     plugin.on_counters_changed = mock.Mock()
     plugin.setupService.initialize()
     return plugin
@@ -1151,7 +1212,9 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
     from octoprint.access.permissions import Permissions
 
     plugin = make_setup_plugin(tmp_path)
-    call(plugin, "createTask", "POST", {"name": "Z", "counter": "axisZ", "interval": 1000})
+    call(
+        plugin, "createTask", "POST", {"name": "Z", "counter": "axisZ", "interval": 1000}
+    )
 
     monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: False)
     assert call(plugin, "getPrinterSetup").status_code == 403

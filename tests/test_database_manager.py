@@ -14,7 +14,9 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
 )
 
 # The package exports the class under the module's name, so the module comes from here.
-database_module = importlib.import_module("octoprint_MaintenanceManagerProPlus.DatabaseManager")
+database_module = importlib.import_module(
+    "octoprint_MaintenanceManagerProPlus.DatabaseManager"
+)
 
 VALUES = {
     "trackingStarted": datetime(2026, 11, 28, 16, 21, 55, 789217),
@@ -205,7 +207,9 @@ def test_heater_time_of_each_instance_is_kept_apart(tmp_path):
     u1 = open_manager(tmp_path, "U1")
     u1.saveCounters({**VALUES, "heaterTime": {"tool0": 7}})
 
-    assert open_manager(tmp_path, "K9").loadCounters()["heaterTime"] == VALUES["heaterTime"]
+    assert (
+        open_manager(tmp_path, "K9").loadCounters()["heaterTime"] == VALUES["heaterTime"]
+    )
     assert u1.loadCounters()["heaterTime"] == {"tool0": 7}
 
 
@@ -309,7 +313,9 @@ def test_a_task_round_trips(tmp_path):
 
 def test_a_task_on_days_only_has_no_counter(tmp_path):
     manager = open_manager(tmp_path)
-    task = manager.createTask({"name": "Belts", "intervalDays": 30, "since": TASK["since"]})
+    task = manager.createTask(
+        {"name": "Belts", "intervalDays": 30, "since": TASK["since"]}
+    )
 
     assert task["counter"] is None
     assert task["interval"] is None
@@ -450,7 +456,9 @@ def test_the_log_is_newest_first_and_limited(tmp_path):
 
 def test_sql_in_text_fields_is_stored_as_text(tmp_path):
     # Queries are built by peewee with bound parameters, never from strings.
-    payload = "x'); DROP TABLE mmpp_maintenancetaskmodel; DELETE FROM mmpp_countersmodel; --"
+    payload = (
+        "x'); DROP TABLE mmpp_maintenancetaskmodel; DELETE FROM mmpp_countersmodel; --"
+    )
     manager = open_manager(tmp_path)
     manager.saveCounters(VALUES)
     taskId = manager.createTask({**TASK, "name": payload, "notes": payload})["id"]
@@ -481,7 +489,9 @@ def test_the_log_can_be_limited_to_a_span(tmp_path):
 
     notes = [
         entry["note"]
-        for entry in manager.loadLog(start=datetime(2026, 11, 1), end=datetime(2026, 11, 30))
+        for entry in manager.loadLog(
+            start=datetime(2026, 11, 1), end=datetime(2026, 11, 30)
+        )
     ]
     assert notes == ["15", "1"]
 
@@ -558,7 +568,9 @@ def make_scheme_4_database(folder):
 
 
 def task_columns(folder):
-    return [row[1] for row in query(folder, "PRAGMA table_info(mmpp_maintenancetaskmodel)")]
+    return [
+        row[1] for row in query(folder, "PRAGMA table_info(mmpp_maintenancetaskmodel)")
+    ]
 
 
 def test_a_scheme_4_database_gets_the_alert_columns(tmp_path, caplog):
@@ -578,7 +590,8 @@ def test_a_scheme_4_database_gets_the_alert_columns(tmp_path, caplog):
     assert manager.loadCounters() == VALUES
     # The new columns take values like any other.
     updated = manager.updateTask(
-        taskId, {"alerts": False, "alertedStatus": "due", "alertedAt": datetime(2026, 12, 1)}
+        taskId,
+        {"alerts": False, "alertedStatus": "due", "alertedAt": datetime(2026, 12, 1)},
     )
     assert updated["alerts"] is False
     assert open_manager(tmp_path).loadTasks()[0]["alertedStatus"] == "due"
@@ -753,7 +766,8 @@ def test_a_scheme_5_database_gets_the_trip_table(tmp_path, caplog):
         manager = open_manager(tmp_path)
 
     assert (
-        "Upgraded the counter database to scheme version %d" % CURRENT_DATABASE_SCHEME_VERSION
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
         in caplog.text
     )
     assert manager.loadCounters() == VALUES

@@ -1,6 +1,3 @@
-# coding=utf-8
-from __future__ import absolute_import
-
 import logging
 import socket
 
@@ -10,10 +7,15 @@ from octoprint.access import ADMIN_GROUP
 from octoprint.events import Events
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
-from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import MaintenanceManagerProPlusAPI
+from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import (
+    MaintenanceManagerProPlusAPI,
+)
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
-from octoprint_MaintenanceManagerProPlus.services.MqttService import DEFAULT_TOPIC, MqttService
+from octoprint_MaintenanceManagerProPlus.services.MqttService import (
+    DEFAULT_TOPIC,
+    MqttService,
+)
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
 )
@@ -120,7 +122,9 @@ class MaintenanceManagerProPlusPlugin(
         if instanceName:
             return instanceName
 
-        instanceName = self._settings.global_get(["appearance", "name"]) or socket.gethostname()
+        instanceName = (
+            self._settings.global_get(["appearance", "name"]) or socket.gethostname()
+        )
         self._settings.set(["instanceName"], instanceName)
         self._settings.save()
         self._logger.info("Instance name for the counter database: %s", instanceName)
@@ -314,9 +318,7 @@ class MaintenanceManagerProPlusPlugin(
             setupService.noteCapabilities(capabilities)
 
     # eval g-code (comm.sending_thread)
-    def sentGCodeHook(
-        self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs
-    ):
+    def sentGCodeHook(self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs):
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
         if self.fanService is not None:
             self.fanService.noteGCode(cmd)

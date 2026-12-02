@@ -1,20 +1,22 @@
 <div class="mmpp-tab">
     <ul class="nav nav-tabs" id="mmpp_tabs">
         <li class="active">
-            <a href="#mmpp_tab_counters" data-toggle="tab">{{ _('Counters') }}</a>
+            <a href="#mmpp_tab_counters" data-toggle="tab">{{ _("Counters") }}</a>
         </li>
         <li>
-            <a href="#mmpp_tab_schedule" data-toggle="tab">{{ _('Schedule') }}</a>
+            <a href="#mmpp_tab_schedule" data-toggle="tab">{{ _("Schedule") }}</a>
         </li>
         <li>
             <a href="#mmpp_tab_tasks" data-toggle="tab">
-                {{ _('Task list') }}
-                <span class="badge badge-important" data-bind="visible: dueCount() > 0, text: dueCount, attr: {title: dueText}"></span>
-                <span class="badge badge-warning" data-bind="visible: soonCount() > 0, text: soonCount, attr: {title: soonText}"></span>
+                {{ _("Task list") }}
+                <span class="badge badge-important"
+                      data-bind="visible: dueCount() > 0, text: dueCount, attr: {title: dueText}"></span>
+                <span class="badge badge-warning"
+                      data-bind="visible: soonCount() > 0, text: soonCount, attr: {title: soonText}"></span>
             </a>
         </li>
         <li>
-            <a href="#mmpp_tab_history" data-toggle="tab">{{ _('Task history') }}</a>
+            <a href="#mmpp_tab_history" data-toggle="tab">{{ _("Task history") }}</a>
         </li>
     </ul>
 
@@ -26,15 +28,18 @@
                         <tr>
                             <th></th>
                             <!-- ko foreach: counterColumns -->
-                            <th class="mmpp-counter-head" data-bind="css: 'mmpp-counter-head-' + key">
+                            <th class="mmpp-counter-head"
+                                data-bind="css: 'mmpp-counter-head-' + key">
                                 <span class="mmpp-counter-head-title">
                                     <span data-bind="text: title"></span>
-                                    <button type="button" class="btn btn-mini mmpp-trip-reset"
+                                    <button type="button"
+                                            class="btn btn-mini mmpp-trip-reset"
                                             data-bind="visible: resettable && $root.canManage(), click: $root.resetTrip, attr: {title: resetTitle, 'aria-label': resetTitle}">
                                         <i class="fas fa-rotate-left"></i>
                                     </button>
                                 </span>
-                                <span class="mmpp-counter-head-detail muted" data-bind="text: detail, attr: {title: detailTitle}"></span>
+                                <span class="mmpp-counter-head-detail muted"
+                                      data-bind="text: detail, attr: {title: detailTitle}"></span>
                             </th>
                             <!-- /ko -->
                         </tr>
@@ -60,11 +65,21 @@
         <div class="tab-pane" id="mmpp_tab_schedule" data-bind="with: schedule">
             <div class="mmpp-schedule-toolbar">
                 <div class="btn-group">
-                    <button type="button" class="btn btn-small" data-bind="click: previous" title="{{ _('Previous month') }}" aria-label="{{ _('Previous month') }}">
+                    <button type="button"
+                            class="btn btn-small"
+                            data-bind="click: previous"
+                            title="{{ _('Previous month') }}"
+                            aria-label="{{ _('Previous month') }}">
                         <i class="fas fa-chevron-left"></i>
                     </button>
-                    <button type="button" class="btn btn-small" data-bind="click: goToday">{{ _('Today') }}</button>
-                    <button type="button" class="btn btn-small" data-bind="click: next" title="{{ _('Next month') }}" aria-label="{{ _('Next month') }}">
+                    <button type="button"
+                            class="btn btn-small"
+                            data-bind="click: goToday">{{ _("Today") }}</button>
+                    <button type="button"
+                            class="btn btn-small"
+                            data-bind="click: next"
+                            title="{{ _('Next month') }}"
+                            aria-label="{{ _('Next month') }}">
                         <i class="fas fa-chevron-right"></i>
                     </button>
                 </div>
@@ -81,7 +96,9 @@
                         <td data-bind="css: {'mmpp-schedule-out': !inMonth, 'mmpp-schedule-today': isToday}">
                             <span class="mmpp-schedule-day" data-bind="text: day"></span>
                             <!-- ko foreach: entries -->
-                            <button type="button" class="mmpp-schedule-chip" data-bind="css: css, attr: {title: title}, click: $root.showScheduleDetail">
+                            <button type="button"
+                                    class="mmpp-schedule-chip"
+                                    data-bind="css: css, attr: {title: title}, click: $root.showScheduleDetail">
                                 <span class="mmpp-schedule-chip-text"><i data-bind="css: icon"></i> <span data-bind="text: label"></span></span>
                             </button>
                             <!-- /ko -->
@@ -90,30 +107,32 @@
                 </tbody>
             </table>
             <div class="mmpp-schedule-legend">
-                <span class="mmpp-schedule-chip mmpp-schedule-done"><i class="fas fa-check"></i> <span>{{ _('Done') }}</span></span>
-                <span class="mmpp-schedule-chip mmpp-schedule-due"><i class="fas fa-triangle-exclamation"></i> <span>{{ _('Due') }}</span></span>
-                <span class="mmpp-schedule-chip mmpp-schedule-soon"><i class="fas fa-clock"></i> <span>{{ _('Due soon') }}</span></span>
-                <span class="mmpp-schedule-chip mmpp-schedule-ok"><i class="fas fa-calendar-day"></i> <span>{{ _('Planned') }}</span></span>
-                <span class="mmpp-schedule-chip mmpp-schedule-ok mmpp-schedule-projected"><span>≈ {{ _('Projected from use') }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-done"><i class="fas fa-check"></i> <span>{{ _("Done") }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-due"><i class="fas fa-triangle-exclamation"></i> <span>{{ _("Due") }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-soon"><i class="fas fa-clock"></i> <span>{{ _("Due soon") }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-ok"><i class="fas fa-calendar-day"></i> <span>{{ _("Planned") }}</span></span>
+                <span class="mmpp-schedule-chip mmpp-schedule-ok mmpp-schedule-projected"><span>≈ {{ _("Projected from use") }}</span></span>
             </div>
             <p class="muted">
-                {{ _('Done tasks show on the day they were done, open tasks on the day they are due.') }}
-                {{ _('A date marked ≈ is projected from the average use over the last 30 days and moves with it.') }}
-                {{ _('Overdue tasks stay on today until they are done. Click an entry for details.') }}
+                {{ _("Done tasks show on the day they were done, open tasks on the day they are due.") }}
+                {{ _("A date marked ≈ is projected from the average use over the last 30 days and moves with it.") }}
+                {{ _("Overdue tasks stay on today until they are done. Click an entry for details.") }}
             </p>
         </div>
 
         <div class="tab-pane" id="mmpp_tab_tasks">
             <div class="mmpp-tasks-toolbar" data-bind="visible: canManage">
-                <button class="btn btn-small" data-bind="click: function () { showTaskDialog(null); }">
-                    <i class="fas fa-plus"></i> {{ _('Add task') }}
+                <button class="btn btn-small"
+                        data-bind="click: function () { showTaskDialog(null); }">
+                    <i class="fas fa-plus"></i> {{ _("Add task") }}
                 </button>
             </div>
-            <table class="table table-condensed mmpp-task-table" data-bind="visible: taskRows().length > 0">
+            <table class="table table-condensed mmpp-task-table"
+                   data-bind="visible: taskRows().length > 0">
                 <thead>
                     <tr>
-                        <th>{{ _('Task') }}</th>
-                        <th>{{ _('Progress') }}</th>
+                        <th>{{ _("Task") }}</th>
+                        <th>{{ _("Progress") }}</th>
                         <th data-bind="visible: canManage"></th>
                     </tr>
                 </thead>
@@ -121,11 +140,16 @@
                     <tr data-bind="css: 'mmpp-task-' + status">
                         <td class="mmpp-task-name">
                             <span data-bind="text: name"></span>
-                            <span class="label" data-bind="visible: !recurring" title="{{ _('Completed once done, does not start again') }}">{{ _('one-time') }}</span>
-                            <i class="fas fa-bell-slash muted" data-bind="visible: task.alerts === false" title="{{ _('Alerts off') }}"></i>
-                            <i class="fas fa-circle-info muted" data-bind="visible: notes, attr: {title: notes}"></i>
+                            <span class="label"
+                                  data-bind="visible: !recurring"
+                                  title="{{ _('Completed once done, does not start again') }}">{{ _("one-time") }}</span>
+                            <i class="fas fa-bell-slash muted"
+                               data-bind="visible: task.alerts === false"
+                               title="{{ _('Alerts off') }}"></i>
+                            <i class="fas fa-circle-info muted"
+                               data-bind="visible: notes, attr: {title: notes}"></i>
                             <span class="mmpp-task-since muted">
-                                {{ _('Since') }} <span data-bind="text: $root.formatSince(task.since)"></span>
+                                {{ _("Since") }} <span data-bind="text: $root.formatSince(task.since)"></span>
                             </span>
                         </td>
                         <td class="mmpp-task-progress" data-bind="foreach: parts">
@@ -133,24 +157,35 @@
                                 <div class="mmpp-task-part-head">
                                     <span>
                                         <span data-bind="text: label"></span>
-                                        <span class="label mmpp-counter-off" data-bind="visible: off" title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _('Counter off') }}</span>
+                                        <span class="label mmpp-counter-off"
+                                              data-bind="visible: off"
+                                              title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _("Counter off") }}</span>
                                     </span>
-                                    <span class="mmpp-task-part-text" data-bind="text: text"></span>
+                                    <span class="mmpp-task-part-text"
+                                          data-bind="text: text"></span>
                                 </div>
                                 <div class="progress"
                                      data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due', 'progress-off': off}">
-                                    <div class="bar" data-bind="style: {width: percent + '%'}"></div>
+                                    <div class="bar"
+                                         data-bind="style: {width: percent + '%'}"></div>
                                 </div>
                             </div>
                         </td>
-                        <td class="mmpp-task-actions" data-bind="visible: $root.canManage">
-                            <button class="btn btn-mini btn-primary" data-bind="click: $root.showDoneDialog" title="{{ _('Mark as done') }}">
-                                <i class="fas fa-check"></i> {{ _('Done') }}
+                        <td class="mmpp-task-actions"
+                            data-bind="visible: $root.canManage">
+                            <button class="btn btn-mini btn-primary"
+                                    data-bind="click: $root.showDoneDialog"
+                                    title="{{ _('Mark as done') }}">
+                                <i class="fas fa-check"></i> {{ _("Done") }}
                             </button>
-                            <button class="btn btn-mini" data-bind="click: $root.editTask" title="{{ _('Edit') }}">
+                            <button class="btn btn-mini"
+                                    data-bind="click: $root.editTask"
+                                    title="{{ _('Edit') }}">
                                 <i class="fas fa-pencil"></i>
                             </button>
-                            <button class="btn btn-mini btn-danger" data-bind="click: $root.deleteTask" title="{{ _('Delete') }}">
+                            <button class="btn btn-mini btn-danger"
+                                    data-bind="click: $root.deleteTask"
+                                    title="{{ _('Delete') }}">
                                 <i class="fas fa-trash-can"></i>
                             </button>
                         </td>
@@ -158,29 +193,33 @@
                 </tbody>
             </table>
             <p class="muted" data-bind="visible: taskRows().length === 0">
-                {{ _('No open maintenance tasks.') }}
-                <span data-bind="visible: canManage">{{ _('Add one for anything that wears with use or time: nozzle, belts, lubrication, filters.') }}</span>
+                {{ _("No open maintenance tasks.") }}
+                <span data-bind="visible: canManage">{{ _("Add one for anything that wears with use or time: nozzle, belts, lubrication, filters.") }}</span>
             </p>
             <p class="muted">
-                {{ _('A task is due when its counter has run the interval since it was last done, or after the given days, whichever comes first.') }}
-                {{ _('Done starts a recurring task again; a one-time task leaves this list and can be repeated from the task history.') }}
-                {{ _('Axis travel and extrusion are only counted for printers on the serial connection.') }}
+                {{ _("A task is due when its counter has run the interval since it was last done, or after the given days, whichever comes first.") }}
+                {{ _("Done starts a recurring task again; a one-time task leaves this list and can be repeated from the task history.") }}
+                {{ _("Axis travel and extrusion are only counted for printers on the serial connection.") }}
             </p>
         </div>
 
         <div class="tab-pane" id="mmpp_tab_history">
-            <div class="mmpp-history-toolbar" data-bind="visible: history().length > 0">
-                <label for="mmpp_history_filter">{{ _('Task') }}</label>
-                <select id="mmpp_history_filter" class="input-large"
-                        data-bind="options: historyFilterOptions, optionsText: 'text', optionsValue: 'value', value: historyFilter"></select>
+            <div class="mmpp-history-toolbar"
+                 data-bind="visible: history().length > 0">
+                <label for="mmpp_history_filter">{{ _("Task") }}</label>
+                <select id="mmpp_history_filter"
+                        class="input-large"
+                        data-bind="options: historyFilterOptions, optionsText: 'text', optionsValue: 'value', value: historyFilter">
+                </select>
             </div>
-            <table class="table table-condensed mmpp-history-table" data-bind="visible: historyRows().length > 0">
+            <table class="table table-condensed mmpp-history-table"
+                   data-bind="visible: historyRows().length > 0">
                 <thead>
                     <tr>
-                        <th>{{ _('Date') }}</th>
-                        <th>{{ _('Task') }}</th>
-                        <th>{{ _('Used since last time') }}</th>
-                        <th>{{ _('Note') }}</th>
+                        <th>{{ _("Date") }}</th>
+                        <th>{{ _("Task") }}</th>
+                        <th>{{ _("Used since last time") }}</th>
+                        <th>{{ _("Note") }}</th>
                         <th data-bind="visible: canManage"></th>
                     </tr>
                 </thead>
@@ -189,132 +228,192 @@
                         <td class="mmpp-history-date" data-bind="text: date"></td>
                         <td>
                             <span data-bind="text: taskName"></span>
-                            <span class="label" data-bind="visible: !recurring">{{ _('one-time') }}</span>
+                            <span class="label"
+                                  data-bind="visible: !recurring">{{ _("one-time") }}</span>
                         </td>
                         <td class="mmpp-history-used" data-bind="text: used"></td>
                         <td data-bind="text: note"></td>
-                        <td class="mmpp-task-actions" data-bind="visible: $root.canManage">
-                            <button class="btn btn-mini" data-bind="visible: canRepeat, click: $root.repeatTask" title="{{ _('Add this one-time task again; it counts from now') }}">
-                                <i class="fas fa-rotate-right"></i> {{ _('Repeat') }}
+                        <td class="mmpp-task-actions"
+                            data-bind="visible: $root.canManage">
+                            <button class="btn btn-mini"
+                                    data-bind="visible: canRepeat, click: $root.repeatTask"
+                                    title="{{ _('Add this one-time task again; it counts from now') }}">
+                                <i class="fas fa-rotate-right"></i> {{ _("Repeat") }}
                             </button>
                         </td>
                     </tr>
                 </tbody>
             </table>
-            <p class="muted" data-bind="visible: history().length === 0">{{ _('Nothing done yet.') }}</p>
+            <p class="muted"
+               data-bind="visible: history().length === 0">{{ _("Nothing done yet.") }}</p>
             <p class="muted" data-bind="visible: history().length > 0">
-                {{ _('Used since last time: what the task used since it was last done, or since it was added: its counter and the days.') }}
-                {{ _('Repeat adds a completed one-time task again.') }}
+                {{ _("Used since last time: what the task used since it was last done, or since it was added: its counter and the days.") }}
+                {{ _("Repeat adds a completed one-time task again.") }}
             </p>
         </div>
     </div>
 
-    <div id="mmpp_task_dialog" class="modal hide fade" tabindex="-1" role="dialog" data-bind="with: editor">
+    <div id="mmpp_task_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: editor">
         <div class="modal-header">
-            <a href="javascript:void(0)" class="close" data-dismiss="modal" aria-hidden="true">&times;</a>
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
             <h3 data-bind="text: title"></h3>
         </div>
         <div class="modal-body">
             <form class="form-horizontal" data-bind="submit: $root.saveTask">
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_task_name">{{ _('Name') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_name">{{ _("Name") }}</label>
                     <div class="controls">
-                        <input type="text" id="mmpp_task_name" class="input-xlarge" maxlength="100" data-bind="value: name">
+                        <input type="text"
+                               id="mmpp_task_name"
+                               class="input-xlarge"
+                               maxlength="100"
+                               data-bind="value: name">
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_task_counter">{{ _('Counter') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_counter">{{ _("Counter") }}</label>
                     <div class="controls">
-                        <select id="mmpp_task_counter" data-bind="options: counterOptions, optionsText: 'text', optionsValue: 'value', value: counter"></select>
+                        <select id="mmpp_task_counter"
+                                data-bind="options: counterOptions, optionsText: 'text', optionsValue: 'value', value: counter">
+                        </select>
                     </div>
                 </div>
                 <div class="control-group" data-bind="visible: counter">
-                    <label class="control-label" for="mmpp_task_interval">{{ _('Every') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_interval">{{ _("Every") }}</label>
                     <div class="controls">
                         <div class="input-append">
-                            <input type="text" id="mmpp_task_interval" class="input-small" inputmode="decimal" data-bind="value: interval">
+                            <input type="text"
+                                   id="mmpp_task_interval"
+                                   class="input-small"
+                                   inputmode="decimal"
+                                   data-bind="value: interval">
                             <span class="add-on" data-bind="text: unit"></span>
                         </div>
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_task_days">{{ _('Or every') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_days">{{ _("Or every") }}</label>
                     <div class="controls">
                         <div class="input-append">
-                            <input type="text" id="mmpp_task_days" class="input-small" inputmode="numeric" data-bind="value: intervalDays">
-                            <span class="add-on">{{ _('days') }}</span>
+                            <input type="text"
+                                   id="mmpp_task_days"
+                                   class="input-small"
+                                   inputmode="numeric"
+                                   data-bind="value: intervalDays">
+                            <span class="add-on">{{ _("days") }}</span>
                         </div>
-                        <span class="help-block">{{ _('Optional; due on whichever comes first.') }}</span>
+                        <span class="help-block">{{ _("Optional; due on whichever comes first.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">
                     <div class="controls">
                         <label class="checkbox">
-                            <input type="checkbox" data-bind="checked: recurring"> {{ _('Recurring') }}
+                            <input type="checkbox" data-bind="checked: recurring">
+                            {{ _("Recurring") }}
                         </label>
-                        <span class="help-block">{{ _('Off: a one-time task, completed once it is done.') }}</span>
+                        <span class="help-block">{{ _("Off: a one-time task, completed once it is done.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">
                     <div class="controls">
                         <label class="checkbox">
-                            <input type="checkbox" data-bind="checked: alerts"> {{ _('Alerts') }}
+                            <input type="checkbox" data-bind="checked: alerts">
+                            {{ _("Alerts") }}
                         </label>
-                        <span class="help-block">{{ _('Off: no notice and no print start warning for this task; it still shows when it is due.') }}</span>
+                        <span class="help-block">{{ _("Off: no notice and no print start warning for this task; it still shows when it is due.") }}</span>
                     </div>
                 </div>
                 <div class="control-group" data-bind="visible: isNew">
-                    <label class="control-label" for="mmpp_task_last_done">{{ _('Last done on') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_last_done">{{ _("Last done on") }}</label>
                     <div class="controls">
-                        <input type="date" id="mmpp_task_last_done" class="input-medium" data-bind="value: lastDone">
-                        <span class="help-block">{{ _('Optional; moves the days back. The counter starts at its current value.') }}</span>
+                        <input type="date"
+                               id="mmpp_task_last_done"
+                               class="input-medium"
+                               data-bind="value: lastDone">
+                        <span class="help-block">{{ _("Optional; moves the days back. The counter starts at its current value.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_task_duration">{{ _('Takes about') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_duration">{{ _("Takes about") }}</label>
                     <div class="controls">
                         <div class="input-append">
-                            <input type="text" id="mmpp_task_duration" class="input-small" inputmode="numeric" data-bind="value: durationMinutes">
-                            <span class="add-on">{{ _('min') }}</span>
+                            <input type="text"
+                                   id="mmpp_task_duration"
+                                   class="input-small"
+                                   inputmode="numeric"
+                                   data-bind="value: durationMinutes">
+                            <span class="add-on">{{ _("min") }}</span>
                         </div>
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_task_notes">{{ _('Notes') }}</label>
+                    <label class="control-label"
+                           for="mmpp_task_notes">{{ _("Notes") }}</label>
                     <div class="controls">
-                        <textarea id="mmpp_task_notes" class="input-xlarge" rows="3" maxlength="2000" data-bind="value: notes"></textarea>
+                        <textarea id="mmpp_task_notes"
+                                  class="input-xlarge"
+                                  rows="3"
+                                  maxlength="2000"
+                                  data-bind="value: notes"></textarea>
                     </div>
                 </div>
                 <button type="submit" class="hide"></button>
             </form>
             <div class="alert alert-error" data-bind="visible: errors().length > 0">
-                <ul data-bind="foreach: errors"><li data-bind="text: $data"></li></ul>
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
             </div>
         </div>
         <div class="modal-footer">
-            <button class="btn" data-dismiss="modal" aria-hidden="true">{{ _('Cancel') }}</button>
-            <button class="btn btn-primary" data-bind="click: $root.saveTask, enable: !saving()">
-                <i class="fas fa-spinner fa-spin" data-bind="visible: saving"></i> {{ _('Save') }}
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.saveTask, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Save") }}
             </button>
         </div>
     </div>
 
-    <div id="mmpp_schedule_dialog" class="modal hide fade" tabindex="-1" role="dialog">
+    <div id="mmpp_schedule_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog">
         <!-- ko with: scheduleDetail -->
         <div class="modal-header">
-            <a href="javascript:void(0)" class="close" data-dismiss="modal" aria-hidden="true">&times;</a>
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
             <h3>
                 <span data-bind="text: name"></span>
-                <span class="mmpp-schedule-status" data-bind="text: statusText, css: 'mmpp-schedule-' + status"></span>
+                <span class="mmpp-schedule-status"
+                      data-bind="text: statusText, css: 'mmpp-schedule-' + status"></span>
             </h3>
         </div>
         <div class="modal-body">
             <dl class="dl-horizontal mmpp-schedule-detail">
                 <!-- ko if: kind === 'task' -->
-                <dt>{{ _('Due') }}</dt>
+                <dt>{{ _("Due") }}</dt>
                 <dd>
                     <strong data-bind="text: due, css: 'mmpp-status-' + status"></strong>
-                    <span class="help-block" data-bind="visible: dueHelp, text: dueHelp"></span>
+                    <span class="help-block"
+                          data-bind="visible: dueHelp, text: dueHelp"></span>
                 </dd>
                 <!-- ko foreach: parts -->
                 <dt data-bind="text: label"></dt>
@@ -322,7 +421,9 @@
                     <div class="mmpp-task-part-head">
                         <span>
                             <span data-bind="text: hint"></span>
-                            <span class="label mmpp-counter-off" data-bind="visible: off" title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _('Counter off') }}</span>
+                            <span class="label mmpp-counter-off"
+                                  data-bind="visible: off"
+                                  title="{{ _('Switched off in the printer setup; the task waits on its days only.') }}">{{ _("Counter off") }}</span>
                         </span>
                         <span class="mmpp-task-part-text" data-bind="text: text"></span>
                     </div>
@@ -332,80 +433,112 @@
                     </div>
                 </dd>
                 <!-- /ko -->
-                <dt>{{ _('Since') }}</dt>
-                <dd data-bind="text: since"></dd>
+                <dt>{{ _("Since") }}</dt>
+                <dd data-bind="text: since">
+                </dd>
                 <!-- ko if: duration -->
-                <dt>{{ _('Takes about') }}</dt>
-                <dd data-bind="text: duration"></dd>
+                <dt>{{ _("Takes about") }}</dt>
+                <dd data-bind="text: duration">
+                </dd>
                 <!-- /ko -->
                 <!-- ko if: notes -->
-                <dt>{{ _('Notes') }}</dt>
-                <dd class="mmpp-schedule-notes" data-bind="text: notes"></dd>
+                <dt>{{ _("Notes") }}</dt>
+                <dd class="mmpp-schedule-notes" data-bind="text: notes">
+                </dd>
                 <!-- /ko -->
-                <dt>{{ _('Repeats') }}</dt>
-                <dd data-bind="text: repeats"></dd>
+                <dt>{{ _("Repeats") }}</dt>
+                <dd data-bind="text: repeats">
+                </dd>
                 <!-- /ko -->
                 <!-- ko if: kind === 'done' -->
-                <dt>{{ _('Done on') }}</dt>
-                <dd data-bind="text: date"></dd>
-                <dt>{{ _('Used') }}</dt>
-                <dd data-bind="text: used"></dd>
+                <dt>{{ _("Done on") }}</dt>
+                <dd data-bind="text: date">
+                </dd>
+                <dt>{{ _("Used") }}</dt>
+                <dd data-bind="text: used">
+                </dd>
                 <!-- ko if: note -->
-                <dt>{{ _('Note') }}</dt>
-                <dd class="mmpp-schedule-notes" data-bind="text: note"></dd>
+                <dt>{{ _("Note") }}</dt>
+                <dd class="mmpp-schedule-notes" data-bind="text: note">
+                </dd>
                 <!-- /ko -->
                 <!-- ko if: next -->
-                <dt>{{ _('Next') }}</dt>
-                <dd data-bind="text: next"></dd>
+                <dt>{{ _("Next") }}</dt>
+                <dd data-bind="text: next">
+                </dd>
                 <!-- /ko -->
                 <!-- /ko -->
             </dl>
         </div>
         <div class="modal-footer">
-            <button class="btn" data-dismiss="modal" aria-hidden="true">{{ _('Close') }}</button>
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Close") }}</button>
             <!-- ko if: kind === 'task' && $root.canManage() -->
             <button class="btn" data-bind="click: $root.scheduleEdit">
-                <i class="fas fa-pencil"></i> {{ _('Edit') }}
+                <i class="fas fa-pencil"></i> {{ _("Edit") }}
             </button>
             <button class="btn btn-primary" data-bind="click: $root.scheduleDone">
-                <i class="fas fa-check"></i> {{ _('Done') }}
+                <i class="fas fa-check"></i> {{ _("Done") }}
             </button>
             <!-- /ko -->
         </div>
         <!-- /ko -->
     </div>
 
-    <div id="mmpp_done_dialog" class="modal hide fade" tabindex="-1" role="dialog" data-bind="with: done">
+    <div id="mmpp_done_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: done">
         <div class="modal-header">
-            <a href="javascript:void(0)" class="close" data-dismiss="modal" aria-hidden="true">&times;</a>
-            <h3>{{ _('Mark as done') }}: <span data-bind="text: name"></span></h3>
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
+            <h3>{{ _("Mark as done") }}: <span data-bind="text: name"></span></h3>
         </div>
         <div class="modal-body">
             <form class="form-horizontal" data-bind="submit: $root.saveDone">
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_done_date">{{ _('Done on') }}</label>
+                    <label class="control-label"
+                           for="mmpp_done_date">{{ _("Done on") }}</label>
                     <div class="controls">
-                        <input type="date" id="mmpp_done_date" class="input-medium" data-bind="value: date, attr: {max: today}">
-                        <span class="help-block" data-bind="visible: recurring">{{ _('The task starts again: its counter from the current value, its days from this date.') }}</span>
-                        <span class="help-block" data-bind="visible: !recurring()">{{ _('A one-time task: it leaves the list of open tasks; Repeat in the task history brings it back.') }}</span>
+                        <input type="date"
+                               id="mmpp_done_date"
+                               class="input-medium"
+                               data-bind="value: date, attr: {max: today}">
+                        <span class="help-block" data-bind="visible: recurring">{{ _("The task starts again: its counter from the current value, its days from this date.") }}</span>
+                        <span class="help-block" data-bind="visible: !recurring()">{{ _("A one-time task: it leaves the list of open tasks; Repeat in the task history brings it back.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label" for="mmpp_done_note">{{ _('Note') }}</label>
+                    <label class="control-label"
+                           for="mmpp_done_note">{{ _("Note") }}</label>
                     <div class="controls">
-                        <textarea id="mmpp_done_note" class="input-xlarge" rows="3" maxlength="2000" data-bind="value: note"></textarea>
+                        <textarea id="mmpp_done_note"
+                                  class="input-xlarge"
+                                  rows="3"
+                                  maxlength="2000"
+                                  data-bind="value: note"></textarea>
                     </div>
                 </div>
                 <button type="submit" class="hide"></button>
             </form>
             <div class="alert alert-error" data-bind="visible: errors().length > 0">
-                <ul data-bind="foreach: errors"><li data-bind="text: $data"></li></ul>
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
             </div>
         </div>
         <div class="modal-footer">
-            <button class="btn" data-dismiss="modal" aria-hidden="true">{{ _('Cancel') }}</button>
-            <button class="btn btn-primary" data-bind="click: $root.saveDone, enable: !saving()">
-                <i class="fas fa-spinner fa-spin" data-bind="visible: saving"></i> {{ _('Done') }}
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.saveDone, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Done") }}
             </button>
         </div>
     </div>

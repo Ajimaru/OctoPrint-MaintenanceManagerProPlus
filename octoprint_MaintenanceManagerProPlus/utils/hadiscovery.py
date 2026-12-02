@@ -147,7 +147,8 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
                 "state",
                 _counter(
                     name,
-                    "{{ value_json.fan_on_time.get('%s') }}" % str(fanId).replace("'", ""),
+                    "{{ value_json.fan_on_time.get('%s') }}"
+                    % str(fanId).replace("'", ""),
                     "duration",
                     "s",
                     "mdi:fan",
@@ -235,7 +236,9 @@ def buildConfigs(identity, heaters, tasks, alerts, version, active=None, fans=No
     device = identity.device(PRODUCT, MODEL, version)
     origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
     configs = {}
-    for component, objectId, kind, fields in entities(heaters, tasks, alerts, active, fans):
+    for component, objectId, kind, fields in entities(
+        heaters, tasks, alerts, active, fans
+    ):
         config = {
             **fields,
             "unique_id": "%s_%s" % (identity.deviceId, objectId),

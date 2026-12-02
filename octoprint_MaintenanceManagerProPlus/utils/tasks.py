@@ -38,9 +38,9 @@ def counterValue(counters, key):
     if not counters or not key:
         return None
     if key.startswith(HEATER_PREFIX):
-        value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX):])
+        value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX) :])
     elif key.startswith(FAN_PREFIX):
-        value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX):])
+        value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
     elif key == "extrusion":
         extrusion = counters.get("extrusion") or []
         value = extrusion[0] if extrusion else None
@@ -118,7 +118,11 @@ def validateTask(data, available, now=None, current=None):
 
     intervalDays = data.get("intervalDays")
     if intervalDays is not None:
-        if not isNumber(intervalDays) or intervalDays < 1 or intervalDays != int(intervalDays):
+        if (
+            not isNumber(intervalDays)
+            or intervalDays < 1
+            or intervalDays != int(intervalDays)
+        ):
             errors.append("The interval in days must be a whole number of at least 1")
             intervalDays = None
         else:

@@ -454,7 +454,7 @@ class MaintenanceManagerProPlusPlugin(
 # can be overwritten via __plugin_xyz__ control properties. See the documentation for that.
 __plugin_name__ = "MaintenanceManagerProPlus"
 
-__plugin_pythoncompat__ = ">=3.11,<3.15"
+__plugin_pythoncompat__ = ">=3.9,<3.16"
 
 # OctoPrint only gates the Python version on its own. __plugin_check__ runs before the
 # plugin is loaded and refuses the load on OctoPrint 1.x; ">=2.0.0" also accepts the

@@ -70,29 +70,15 @@ This fork is maintained by [Ajimaru](https://github.com/Ajimaru).
 > use the original MaintenanceManager plugin, read
 > [Migrating from MaintenanceManager](#migrating-from-maintenancemanager) first.
 
-This URL always installs the **latest version**, and updates an existing installation
-in place:
+In OctoPrint, open **Settings → Plugin Manager → Get More…**, paste this URL
+under **… from URL**, click **Install** and restart OctoPrint:
 
 ```text
-https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/master.zip
+https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases/latest/download/OctoPrint-MaintenanceManagerProPlus-latest.zip
 ```
 
-### Via OctoPrint's Plugin Manager
-
-*Settings* → *Plugin Manager* → *Get More…* → *… from URL*, paste the URL and
-click *Install*, then restart OctoPrint.
-
-### Via pip
-
-Use the pip of the Python environment OctoPrint runs under, then restart OctoPrint:
-
-```bash
-pip install --upgrade https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/master.zip
-```
-
-### Installing a specific version
-
-All released versions are listed on the
+The link always installs the newest stable release; updates then arrive through
+OctoPrint's Software Update. Pre-releases and older versions are on the
 [releases page](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases).
 
 ## Features

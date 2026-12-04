@@ -1,6 +1,7 @@
-/*
+/**
  * Settings tab "Printer setup": the detected parts, the counter each one feeds and
- * the switches. The view builders are pure, so they also run under Node for the tests.
+ * the switches. The view builders are pure, so they also run under Node for the tests;
+ * exported as `MaintenanceManagerProPlusSetup` in the browser and as a CommonJS module.
  *
  * Author: Ajimaru
  * License: AGPLv3
@@ -21,7 +22,13 @@
         return text;
     }
 
-    // Fills "%(name)s" and "%(name)d" placeholders.
+    /**
+     * Fills "%(name)s" and "%(name)d" placeholders.
+     *
+     * @param {string} template - Text with placeholders.
+     * @param {Object} values - Values by name.
+     * @returns {string} Filled text.
+     */
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -66,7 +73,13 @@
         };
     }
 
-    // The value in use: the one set here, else the detected one (null if unknown).
+    /**
+     * The value in use: the one set here, else the detected one (null if unknown).
+     *
+     * @param {Object} detected - Detected property with its value.
+     * @param {string} override - Setting, `auto` for the detected value.
+     * @returns {{value: *, manual: boolean}} Value in use and whether it was set here.
+     */
     function effectiveValue(detected, override) {
         if (override && override !== AUTO) {
             return {value: override, manual: true};
@@ -102,7 +115,13 @@
         return text;
     }
 
-    // One row per property: the choices with "Auto (detected: ...)" first.
+    /**
+     * One row per property: the choices with "Auto (detected: ...)" first.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Object} options - Overrides, labels and texts.
+     * @returns {Object[]} Rows.
+     */
     function propertyRows(data, options) {
         var t = (options && options.t) || identity;
         var labels = valueLabels(t);
@@ -176,8 +195,15 @@
         };
     }
 
-    // One row per part: the counted ones from the server (the fans last), then the
-    // parts the properties add.
+    /**
+     * One row per part: the counted ones from the server (the fans last), then the
+     * parts the properties add.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Object} state - Switched counters and overrides.
+     * @param {Object} options - `t` (gettext) and `counterLabel`.
+     * @returns {Object[]} Rows.
+     */
     function partRows(data, state, options) {
         if (!data) {
             return [];
@@ -314,7 +340,13 @@
         return rows;
     }
 
-    // Where the printer reports other parts than the printer profile declares.
+    /**
+     * Where the printer reports other parts than the printer profile declares.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {function(string): string} t - gettext.
+     * @returns {string[]} Warnings.
+     */
     function warningTexts(data, t) {
         t = t || identity;
         return ((data && data.warnings) || []).map(function (warning) {
@@ -345,7 +377,13 @@
         });
     }
 
-    // The status line: connection, model, printer profile and when it was detected.
+    /**
+     * The status line: connection, model, printer profile and when it was detected.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Object} options - Date formatter and texts.
+     * @returns {Object} Fields of the status line.
+     */
     function statusView(data, options) {
         var t = (options && options.t) || identity;
         var formatDate = (options && options.formatDate) || String;
@@ -380,11 +418,14 @@
         };
     }
 
-    /*
+    /**
      * The knockout side of the tab.
-     * options.settings(): the plugin's settings (observables) or null
-     * options.fetch() / options.detect(): promises of the /printersetup payload
-     * options.counterLabel(key), options.formatDate(timestamp), options.gettext
+     *
+     * @param {Object} ko - Knockout.
+     * @param {Object} options - settings() gives the plugin's settings (observables) or
+     *     null; fetch() and detect() return promises of the /printersetup payload; also
+     *     counterLabel(key), formatDate(timestamp) and gettext.
+     * @returns {Object} Observables and actions bound by the settings tab.
      */
     function createSettings(ko, options) {
         var t = options.gettext || identity;
@@ -425,8 +466,14 @@
             }
         }
 
-        // A counter on by default is kept in disabledCounters while off, one off by
-        // default in enabledCounters while on.
+        /**
+         * A counter on by default is kept in disabledCounters while off, one off by
+         * default in enabledCounters while on.
+         *
+         * @param {string} key - Counter key.
+         * @param {boolean} on - Switched on.
+         * @param {boolean} defaultOn - Whether the counter is on by default.
+         */
         self.setCounter = function (key, on, defaultOn) {
             var name = defaultOn === false ? "enabledCounters" : "disabledCounters";
             var observable = setting(name);
@@ -513,10 +560,12 @@
             );
         }
 
+        /** Loads the printer setup from the server. */
         self.refresh = function () {
             load(options.fetch);
         };
 
+        /** Reads the connected printer again. */
         self.detect = function () {
             load(options.detect);
         };

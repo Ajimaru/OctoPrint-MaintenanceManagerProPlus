@@ -1,0 +1,268 @@
+# Development Guide
+
+How MaintenanceManagerProPlus is built and how to work on it. Function-level documentation
+generated from the docstrings and JSDoc comments is on the [Code Reference][code-reference]
+page.
+
+## Setup
+
+```bash
+git clone https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus.git
+cd OctoPrint-MaintenanceManagerProPlus
+python -m venv .venv && source .venv/bin/activate
+pip install "OctoPrint>=2,<3" -e .
+pip install pytest pre-commit
+pre-commit install               # lint and format hooks, the same ones CI runs
+
+pytest -q                        # Python unit tests
+node --test tests/js/*.test.js   # JavaScript unit tests (format, MQTT tab, printer setup)
+pre-commit run --all-files
+```
+
+The plugin needs OctoPrint 2.x: `__plugin_check__` refuses to load on 1.x. OctoPrint is
+deliberately not a package requirement, so pip never upgrades a 1.x install. The only
+runtime dependency is `peewee`. CI runs the tests on every supported Python version
+(3.9–3.15) and builds and loads the plugin.
+
+## Project layout
+
+| Path | Responsibility |
+| --- | --- |
+| `octoprint_MaintenanceManagerProPlus/__init__.py` | Plugin class: mixins, settings, events, G-code and capability hooks, permission, pushes to browsers and MQTT. |
+| `api/MaintenanceManagerProPlusAPI.py` | Blueprint routes and the JSON payloads (counters, trips, tasks, alerts). |
+| `DatabaseManager.py`, `models/` | SQLite storage with peewee; tables `mmpp_<model>`. |
+| `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
+| `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
+| `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
+| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state. |
+| `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
+| `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
+| `utils/odometer.py` | Axis and extruder travel from `G0`–`G3` (derived from OctoPrint's G-code interpreter). |
+| `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
+| `utils/heatertime.py`, `utils/fantime.py`, `utils/trips.py` | Heater, fan and trip bookkeeping. |
+| `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
+| `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
+| `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
+| `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
+| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, shared MQTT tab. |
+| `tests/`, `tests/js/` | pytest and `node --test` suites. |
+| `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph octoprint["OctoPrint"]
+        gcode["G-code sent hook"]
+        temps["Temperature callback"]
+        events["Events<br/>print started / paused / done"]
+        caps["M115 capability report"]
+    end
+    gcode --> tracking["TrackingService<br/>counters · job · trips"]
+    gcode --> fans["FanService"]
+    temps --> tracking
+    temps --> fans
+    fans --> tracking
+    events --> tracking
+    caps --> setup["PrinterSetupService"]
+    setup -->|"active counters"| tracking
+    tracking -->|"1 s tick"| db[("SQLite<br/>at most once a minute")]
+    tracking -->|"1 s tick"| tasks["TaskService<br/>states · alerts"]
+    tasks --> db
+    tracking -->|"plugin message"| ui["Browser<br/>navbar · tab · popup"]
+    tasks -->|"plugin message"| ui
+    tracking --> mqtt["MqttService"]
+    tasks --> mqtt
+    mqtt --> broker["OctoPrint-MQTT<br/>→ broker / Home Assistant"]
+    ui -->|"REST"| api["Blueprint API"]
+    api --> tasks
+    api --> setup
+```
+
+- **One timer:** `TrackingService` runs a `RepeatedTimer` every second. Each tick saves
+  changed counters (at most once a minute, at once on pause, end and shutdown), publishes
+  via MQTT within the minimum interval, pushes changed counters to the browsers and lets
+  `TaskService` check task states and alerts, since the day intervals move with the time.
+- **Counters by key:** `printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
+  `heater:<name>`, `fan:<id>`. The printer setup decides which keys are active; inactive
+  counters keep their value.
+- **Status thresholds:** `utils/tasks.py` marks a task `soon` from 90 % (`SOON`) and `due`
+  from 100 %; a task's progress is the higher of its counter and day triggers.
+- **Robust storage:** an unreadable database is renamed to `.damaged-<date>` and a new one
+  started; while the stored counters cannot be read, nothing is written.
+
+## Hooks and events
+
+| Hook or event | Used for |
+| --- | --- |
+| `octoprint.comm.protocol.gcode.sent` | travel (odometer) and serial fan states |
+| `octoprint.comm.protocol.firmware.capability_report` | extruder count and chamber heater from `M115` |
+| `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
+| `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
+| `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling |
+| `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking and the print start warning |
+
+## REST API
+
+All routes are under `/plugin/MaintenanceManagerProPlus`.
+
+`GET /plugin/MaintenanceManagerProPlus/counters` (logged-in users) returns the raw counters
+in seconds and millimetres, the tracking start as a Unix timestamp:
+
+```json
+{
+  "counters": {
+    "trackingStarted": 1764347000.0,
+    "printTime": 3600,
+    "axisX": 1110.0,
+    "axisY": 670.0,
+    "axisZ": 12.4,
+    "extrusion": [152.3],
+    "heaterTime": {"bed": 5400, "tool0": 4000},
+    "fanTime": {"fan0": 3000, "hotend0": 4100}
+  },
+  "trips": {
+    "job": {"startedAt": 1764421320.0, "endedAt": 1764421920.0, "running": false, "counters": {"printTime": 600, "...": "..."}},
+    "a": {"startedAt": 1764403200.0, "counters": {"printTime": 1200, "...": "..."}},
+    "b": {"startedAt": 1764347000.0, "counters": {"printTime": 3600, "...": "..."}}
+  },
+  "active": ["printTime", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed", "fan:fan0", "fan:hotend0"],
+  "fans": [
+    {"id": "fan0", "role": "part", "tool": 0, "assumed": false},
+    {"id": "hotend0", "role": "hotend", "tool": 0, "assumed": true}
+  ]
+}
+```
+
+`trips` holds the job (`null` before the first print) and the trips `a` and `b`, each with
+the counters as above but without `trackingStarted`. `active` lists the counted keys of the
+[printer setup](Configuration.md#printer-setup) (`printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
+`heater:<name>`, `fan:<id>`); the UI leaves the others out. `fans` lists every fan of the
+printer setup with its role (`part`, `hotend`, `aux`, `chamber` or `other`) and tool head,
+which name the fans in the UI. Changes reach the browser as plugin messages with the same
+`counters`, `trips`, `active` and `fans`, at most once a second. With the
+*Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
+answers with the new `trips`; an unknown trip gives `404`.
+
+`GET /plugin/MaintenanceManagerProPlus/tasks` returns the maintenance tasks with their state,
+the counters a task can use and whether the user may manage tasks. A completed one-time task
+has a `completed` timestamp and no `state`. Intervals are in the
+counter's unit (seconds or millimetres), `since` is a Unix timestamp; `progress` is the share
+of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 90 %) or `due`:
+
+```json
+{
+  "tasks": [
+    {
+      "id": 1,
+      "name": "Nozzle",
+      "counter": "heater:tool0",
+      "interval": 1800000.0,
+      "intervalDays": 180,
+      "since": 1764400000.0,
+      "durationMinutes": 15,
+      "notes": "",
+      "recurring": true,
+      "completed": null,
+      "alerts": true,
+      "alertedAt": null,
+      "state": {
+        "counter": {"used": 1123200.0, "interval": 1800000.0, "progress": 0.624, "status": "ok"},
+        "days": {"used": 3542400.0, "interval": 180, "progress": 0.228, "status": "ok"},
+        "progress": 0.624,
+        "status": "ok"
+      }
+    }
+  ],
+  "availableCounters": ["printTime", "axisX", "axisY", "axisZ", "extrusion", "heater:bed", "heater:tool0"],
+  "canManage": true
+}
+```
+
+With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `counter`
+or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` and `alerts`
+(both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
+`POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and
+`POST /tasks/<id>/repeat` brings back a completed one-time task. Each answers with the new
+task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
+latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
+used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
+list. `alertedAt` is when the task last became due soon or due. Alerts arrive as an
+`alerts` list (`id`, `name`, `status`, `previous`, `alertedAt`), a print started elsewhere
+while tasks are due as `printStartWarning` with the due `tasks`.
+
+`GET /schedule?start=<ts>&end=<ts>` (Unix timestamps, at most 62 days apart) returns the
+history entries done in that span (`done`, as in `/log`) and every open task (`tasks`, as in
+`/tasks`) with when it falls due and the average use of its counter:
+
+```json
+{
+  "forecast": {
+    "dueAt": 1764806400.0,
+    "trigger": "counter",
+    "projected": true,
+    "dueSince": null,
+    "daysDueAt": 1768694400.0,
+    "counterDueAt": 1764806400.0
+  },
+  "rate": {"perDay": 5760.0, "days": 30.5, "basis": "recent"}
+}
+```
+
+`dueAt` is the earlier of `daysDueAt` (exact) and `counterDueAt` (projected from `rate`, in
+the counter's unit per day; `basis` is `recent` for the daily values, `lifetime` for the
+average since the tracking start). For a due task `dueSince` gives the day date if that has
+passed.
+
+`GET /mqtt/status` (settings permission) returns what the status line of the *MQTT*
+settings tab shows: `status` with `pluginInstalled`, `enabled`, `connected` (`null` until
+the first message), `lastPublishAge` in seconds, `discovery`, `entities` and `topic`, and
+`instancePlaceholder`, the name used while the instance name is empty.
+
+`GET /printersetup` (settings permission) returns what the *Printer setup* settings tab
+shows: the connection (`connected`, `connector`, `connectorName`, `firmware`), `model`,
+`profile`, `detectedAt`, the detected `properties` (value, source and detail of
+`kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `fans`, the
+`parts` with their counters (`key`, `available`, `reason`, `defaultOn`, `enabled`, `tasks`;
+fans also `assumed`) and
+`warnings` where printer and printer profile differ. `POST /printersetup/detect` reads the
+connected printer again and returns the same.
+
+### Plugin messages
+
+The server pushes to the browsers with `send_plugin_message`:
+
+| Key | When | Content |
+| --- | --- | --- |
+| `counters`, `trips`, `active`, `fans` | counters changed (at most once a second) | as in `GET /counters` |
+| `tasks` | task states changed | as in `GET /tasks` |
+| `alerts` | a task became due soon or due | `id`, `name`, `status`, `previous`, `alertedAt` |
+| `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |
+
+## Translations
+
+UI strings are marked with `_()` in the templates and `gettext()` in the JavaScript. The
+plugin ships no catalogs yet; `translations/README.txt` has the Babel commands to extract
+and add them.
+
+## Releases
+
+The version lives in `setup.py` (`plugin_version`). Pushing a tag `vX.Y.Z` that matches it
+runs `release.yaml`, which builds wheel, sdist and the plugin zip and creates a draft
+release; publish it by hand. Tags with `a`, `b`, `rc` or `dev` become pre-releases.
+
+## Documentation and wiki sync
+
+`docs/` is the source of this wiki: every `docs/*.md` file is a wiki page and the filename is
+the page name. The `wiki-sync` workflow copies them to the wiki on every push to the release
+or the development branch that touches the docs, the screenshots or the code, and regenerates
+the [Code Reference][code-reference] from the docstrings. Edits made directly in the wiki are
+overwritten by the next sync; change the file under `docs/` instead, and link another page as
+`Page.md`: the sync turns that into a wiki link. `Home`, `_Sidebar` and `_Footer` live only
+in the wiki. Preview the generated pages locally with:
+
+```bash
+python .github/scripts/build_wiki.py /tmp/wiki-preview
+```
+
+[code-reference]: https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/Code-Reference

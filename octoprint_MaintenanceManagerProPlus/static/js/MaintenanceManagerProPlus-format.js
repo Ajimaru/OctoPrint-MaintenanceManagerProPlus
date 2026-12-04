@@ -1,6 +1,7 @@
-/*
+/**
  * Display formatting for MaintenanceManagerProPlus, shared by navbar, tab and popup.
- * Pure functions, so they also run under Node for the tests.
+ * Pure functions, so they also run under Node for the tests; exported as
+ * `MaintenanceManagerProPlusFormat` in the browser and as a CommonJS module.
  *
  * Author: Ajimaru
  * License: AGPLv3
@@ -33,8 +34,10 @@
         return (value < 10 ? "0" : "") + value;
     }
 
-    // Whole millimetres below 1 m, then metres or kilometres with three decimals.
-    // The unit is picked on the rounded value, so 999.6 mm reads 1.000 m.
+    /**
+     * Whole millimetres below 1 m, then metres or kilometres with three decimals.
+     * The unit is picked on the rounded value, so 999.6 mm reads 1.000 m.
+     */
     function formatDistance(mm, locale) {
         if (!isNumber(mm)) {
             return "-";
@@ -48,8 +51,10 @@
         return numberFormat(locale, 3).format(mm / 1000000) + " km";
     }
 
-    // "dhms": 1d 04h 05m 09s, units after the first one zero-padded.
-    // "hms": 28:05:09, the hours keep counting past a day.
+    /**
+     * "dhms": 1d 04h 05m 09s, units after the first one zero-padded.
+     * "hms": 28:05:09, the hours keep counting past a day.
+     */
     function formatPrintTime(seconds, format) {
         if (!isNumber(seconds) || seconds < 0) {
             return "-";
@@ -77,7 +82,7 @@
         return s + "s";
     }
 
-    // One extruder is just "Extruder", several are numbered from 1.
+    /** One extruder is just "Extruder", several are numbered from 1. */
     function extruderLabels(count, label) {
         if (count <= 1) {
             return [label];
@@ -101,7 +106,7 @@
 
     var FAN_PREFIX = "fan:";
 
-    // The number of tools the fans belong to.
+    /** The number of tools the fans belong to. */
     function fanToolCount(fans) {
         var tools = {};
         (fans || []).forEach(function (fan) {
@@ -112,7 +117,7 @@
         return Object.keys(tools).length;
     }
 
-    // Names a fan of the printer setup; tool fans are numbered when there are several.
+    /** Names a fan of the printer setup; tool fans are numbered when there are several. */
     function fanLabel(fan, labels, tools) {
         var number = "";
         if (typeof fan.tool === "number" && (tools > 1 || fan.tool > 0)) {
@@ -293,7 +298,7 @@
         return formatDistance(value, options.locale);
     }
 
-    // The rows shown in navbar and popup: the lifetime counters.
+    /** The rows shown in navbar and popup: the lifetime counters. */
     function counterRows(counters, options) {
         if (!counters) {
             return [];
@@ -312,9 +317,11 @@
     // The order of the columns after the lifetime counters.
     var TRIP_COLUMNS = ["job", "a", "b"];
 
-    // The rows of the counter table: lifetime, job, trip A and trip B per counter.
-    // The rows follow the lifetime counters; a counter a job or trip lacks (a heater
-    // reported later) shows 0, and "-" stands for no job yet. Only here fans show.
+    /**
+     * The rows of the counter table: lifetime, job, trip A and trip B per counter.
+     * The rows follow the lifetime counters; a counter a job or trip lacks (a heater
+     * reported later) shows 0, and "-" stands for no job yet. Only here fans show.
+     */
     function counterTable(counters, trips, options) {
         if (!counters) {
             return [];
@@ -341,10 +348,12 @@
         );
     }
 
-    // The heads of the counter table: lifetime, job, trip A and trip B, each with its
-    // title, since when (the date, the full time as tooltip) and whether it can be reset.
-    // Every column has every field, as the bindings read them all. options holds the
-    // texts, sprintf and the date formatters (Unix timestamp -> text).
+    /**
+     * The heads of the counter table: lifetime, job, trip A and trip B, each with its
+     * title, since when (the date, the full time as tooltip) and whether it can be reset.
+     * Every column has every field, as the bindings read them all. options holds the
+     * texts, sprintf and the date formatters (Unix timestamp -> text).
+     */
     function counterColumns(counters, trips, options) {
         var texts = options.texts;
         // text names the date with %(date)s; without a timestamp it stands alone or is "".
@@ -406,7 +415,7 @@
     var HEATER_PREFIX = "heater:";
     var STATUS_ORDER = {ok: 0, soon: 1, due: 2};
 
-    // Trigger counters are times (seconds) or distances (millimetres).
+    /** Trigger counters are times (seconds) or distances (millimetres). */
     function counterKind(key) {
         if (
             key === "printTime" ||
@@ -418,8 +427,10 @@
         return "distance";
     }
 
-    // Names a trigger counter like the counter rows; tools counts the tool heaters,
-    // labels.fans lists the fans of the printer setup.
+    /**
+     * Names a trigger counter like the counter rows; tools counts the tool heaters,
+     * labels.fans lists the fans of the printer setup.
+     */
     function counterLabel(key, labels, tools) {
         var fixed = {
             printTime: labels.printTime,
@@ -458,13 +469,19 @@
         return String(key);
     }
 
+    /**
+     * Counts the tool heaters among counter keys.
+     *
+     * @param {string[]} keys - Counter keys.
+     * @returns {number} Number of `heater:tool<n>` keys.
+     */
     function toolHeaterCount(keys) {
         return (keys || []).filter(function (key) {
             return String(key).indexOf(HEATER_PREFIX + "tool") === 0;
         }).length;
     }
 
-    // Intervals are entered and shown in hours, metres and days.
+    /** Intervals are entered and shown in hours, metres and days. */
     function toDialogUnits(key, value) {
         if (!isNumber(value)) {
             return null;
@@ -472,6 +489,13 @@
         return counterKind(key) === "time" ? value / 3600 : value / 1000;
     }
 
+    /**
+     * Converts a dialog value (hours or metres, comma allowed) back to seconds or millimetres.
+     *
+     * @param {string} key - Counter key.
+     * @param {(string|number)} value - Value as entered.
+     * @returns {?number} Value in the counter's unit, null when not a number.
+     */
     function fromDialogUnits(key, value) {
         var number =
             typeof value === "string" ? parseFloat(value.replace(",", ".")) : value;
@@ -481,6 +505,12 @@
         return counterKind(key) === "time" ? number * 3600 : number * 1000;
     }
 
+    /**
+     * Unit shown in the task dialog for a counter.
+     *
+     * @param {string} key - Counter key.
+     * @returns {string} `h` for times, `m` for distances.
+     */
     function dialogUnit(key) {
         return counterKind(key) === "time" ? "h" : "m";
     }
@@ -515,7 +545,7 @@
         return numberFormat(locale, digits).format(rounded) + " " + unit;
     }
 
-    // "312 h / 500 h", "2.5 d / 180 d"; an unknown counter reads "- / 500 h".
+    /** "312 h / 500 h", "2.5 d / 180 d"; an unknown counter reads "- / 500 h". */
     function partText(kind, part, locale) {
         var used;
         var interval;
@@ -540,6 +570,12 @@
         );
     }
 
+    /**
+     * Progress as a whole percentage for a progress bar, clamped to 0–100.
+     *
+     * @param {?number} progress - Share of the interval used.
+     * @returns {number} Percentage.
+     */
     function progressPercent(progress) {
         if (!isNumber(progress)) {
             return 0;
@@ -547,6 +583,12 @@
         return Math.max(0, Math.min(100, Math.round(progress * 100)));
     }
 
+    /**
+     * The most urgent status among tasks.
+     *
+     * @param {Object[]} tasks - Tasks with their state.
+     * @returns {string} `ok`, `soon` or `due`.
+     */
     function worstStatus(tasks) {
         var worst = "ok";
         (tasks || []).forEach(function (task) {
@@ -558,6 +600,13 @@
         return worst;
     }
 
+    /**
+     * Counts the tasks with a given status.
+     *
+     * @param {Object[]} tasks - Tasks with their state.
+     * @param {string} status - `ok`, `soon` or `due`.
+     * @returns {number} Number of tasks.
+     */
     function countStatus(tasks, status) {
         return (tasks || []).filter(function (task) {
             return task.state && task.state.status === status;
@@ -582,9 +631,11 @@
         return String(a.name).localeCompare(String(b.name));
     }
 
-    // Tasks this browser has not been told about: alerted after lastSeen (a Unix
-    // timestamp). Without lastSeen, on a browser's first visit, every task that is due
-    // soon or due counts.
+    /**
+     * Tasks this browser has not been told about: alerted after lastSeen (a Unix
+     * timestamp). Without lastSeen, on a browser's first visit, every task that is due
+     * soon or due counts.
+     */
     function pendingAlerts(tasks, lastSeen) {
         return (tasks || [])
             .filter(function (task) {
@@ -606,7 +657,7 @@
             });
     }
 
-    // Adds new alerts to the shown ones; a task that climbs again replaces its entry.
+    /** Adds new alerts to the shown ones; a task that climbs again replaces its entry. */
     function mergeAlerts(shown, incoming) {
         var merged = {};
         (shown || []).concat(incoming || []).forEach(function (entry) {
@@ -619,7 +670,7 @@
             .sort(byName);
     }
 
-    // Keeps the shown alerts whose task is still due soon or due, with its current state.
+    /** Keeps the shown alerts whose task is still due soon or due, with its current state. */
     function currentAlerts(shown, tasks) {
         var byId = {};
         (tasks || []).forEach(function (task) {
@@ -640,7 +691,7 @@
             });
     }
 
-    // What the notice shows: due tasks first; seen is what the browser keeps once it is closed.
+    /** What the notice shows: due tasks first; seen is what the browser keeps once it is closed. */
     function alertSummary(entries) {
         var due = [];
         var soon = [];
@@ -659,7 +710,7 @@
         };
     }
 
-    // Open tasks with alerts on that are due now, for the print start warning.
+    /** Open tasks with alerts on that are due now, for the print start warning. */
     function dueForPrintStart(tasks) {
         return (tasks || [])
             .filter(function (task) {
@@ -668,7 +719,7 @@
             .sort(byName);
     }
 
-    // What a task used between two completions: "312 h Hotend heater · 41 d".
+    /** What a task used between two completions: "312 h Hotend heater · 41 d". */
     function usedText(entry, options) {
         var parts = [];
         if (entry.counter && isNumber(entry.counterUsed)) {
@@ -694,15 +745,17 @@
         return parts.length ? parts.join(" · ") : "-";
     }
 
-    // Key of a task in the history; deleted tasks keep theirs by id.
+    /** Key of a task in the history; deleted tasks keep theirs by id. */
     function historyKey(entry) {
         return entry.taskId !== null && entry.taskId !== undefined
             ? "id:" + entry.taskId
             : "name:" + entry.taskName;
     }
 
-    // History rows (entries newest first), optionally only those of one task (a historyKey).
-    // The newest entry of a completed one-time task can repeat it; options.tasks are the tasks.
+    /**
+     * History rows (entries newest first), optionally only those of one task (a historyKey).
+     * The newest entry of a completed one-time task can repeat it; options.tasks are the tasks.
+     */
     function historyRows(entries, options, filter) {
         var completed = {};
         (options.tasks || []).forEach(function (task) {
@@ -738,7 +791,7 @@
             });
     }
 
-    // One filter option per task in the history, by name; the newest name wins.
+    /** One filter option per task in the history, by name; the newest name wins. */
     function historyFilterOptions(entries) {
         var seen = {};
         var options = [];
@@ -754,8 +807,10 @@
         });
     }
 
-    // The rows of the task table: one progress bar per trigger, the further one first.
-    // Completed one-time tasks are left out.
+    /**
+     * The rows of the task table: one progress bar per trigger, the further one first.
+     * Completed one-time tasks are left out.
+     */
     function taskRows(tasks, options) {
         var labels = options.labels;
         var tools = toolHeaterCount(options.counters);
@@ -813,7 +868,7 @@
             });
     }
 
-    // Value of an <input type="date"> for the local day of a Date.
+    /** Value of an <input type="date"> for the local day of a Date. */
     function dateInputValue(date) {
         return (
             date.getFullYear() +
@@ -824,8 +879,10 @@
         );
     }
 
-    // Unix timestamp of the local start of an <input type="date"> day.
-    // Empty or today gives null, so the server takes the current time.
+    /**
+     * Unix timestamp of the local start of an <input type="date"> day.
+     * Empty or today gives null, so the server takes the current time.
+     */
     function dateInputToTimestamp(value, now) {
         var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").trim());
         if (!match) {
@@ -847,7 +904,7 @@
     var KIND_ORDER = {due: 0, soon: 1, ok: 2, done: 3};
     var DAY_MS = 86400000;
 
-    // Fills "%(name)s" placeholders like _.sprintf, which the tests do not have.
+    /** Fills "%(name)s" placeholders like _.sprintf, which the tests do not have. */
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -856,7 +913,7 @@
         });
     }
 
-    // 0 = Sunday ... 6 = Saturday; "locale" takes the first day of the language.
+    /** 0 = Sunday ... 6 = Saturday; "locale" takes the first day of the language. */
     function firstDayOfWeek(setting, localeFirstDay) {
         if (setting === "monday") {
             return 1;
@@ -869,13 +926,15 @@
             : 1;
     }
 
-    // Weekday names given Sunday first (as moment has them), starting at firstDay.
+    /** Weekday names given Sunday first (as moment has them), starting at firstDay. */
     function rotateWeekdays(names, firstDay) {
         return names.slice(firstDay).concat(names.slice(0, firstDay));
     }
 
-    // The whole weeks a month (0-11) touches; each day with its key and day number,
-    // and whether it lies in the month and is today.
+    /**
+     * The whole weeks a month (0-11) touches; each day with its key and day number,
+     * and whether it lies in the month and is today.
+     */
     function scheduleWeeks(year, month, firstDay, today) {
         var offset = (new Date(year, month, 1).getDay() - firstDay + 7) % 7;
         var length = new Date(year, month + 1, 0).getDate();
@@ -900,7 +959,7 @@
         return weeks;
     }
 
-    // Unix timestamps from the first shown day to the end of the last one.
+    /** Unix timestamps from the first shown day to the end of the last one. */
     function scheduleRange(weeks) {
         var first = weeks[0][0].date;
         var last = weeks[weeks.length - 1][6].date;
@@ -908,8 +967,10 @@
         return {start: first.getTime() / 1000, end: end.getTime() / 1000};
     }
 
-    // Entries by day key: log entries on the day they were done, open tasks on the
-    // day they fall due; a due task stays on today. Most urgent first.
+    /**
+     * Entries by day key: log entries on the day they were done, open tasks on the
+     * day they fall due; a due task stays on today. Most urgent first.
+     */
     function scheduleEntries(data, today) {
         var days = {};
         var todayKey = dateInputValue(today);
@@ -965,7 +1026,7 @@
         return formatAmount(value / 1000, "m", locale, false);
     }
 
-    // "Ø 1.6 h per day, last 30 days"; options.labels has the two templates.
+    /** "Ø 1.6 h per day, last 30 days"; options.labels has the two templates. */
     function rateText(rate, key, options) {
         if (!rate || !isNumber(rate.perDay) || !key) {
             return "";
@@ -981,7 +1042,7 @@
         });
     }
 
-    // What the counter trigger of a task has left: "8 h left".
+    /** What the counter trigger of a task has left: "8 h left". */
     function leftText(task, options) {
         var part = task && task.state && task.state.counter;
         if (
@@ -1005,7 +1066,7 @@
         });
     }
 
-    // Calendar days from today to the local day of a Unix timestamp.
+    /** Calendar days from today to the local day of a Unix timestamp. */
     function dayDifference(timestamp, today) {
         var date = new Date(timestamp * 1000);
         var day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
@@ -1013,7 +1074,7 @@
         return Math.round((day - base) / DAY_MS);
     }
 
-    // The date part of a moment date and time format: "YYYY-MM-DD HH:mm" -> "YYYY-MM-DD".
+    /** The date part of a moment date and time format: "YYYY-MM-DD HH:mm" -> "YYYY-MM-DD". */
     function dateOnlyFormat(format) {
         var date = String(format || "")
             .replace(/[\s,T]*[Hhk]{1,2}[:.]mm.*$/, "")

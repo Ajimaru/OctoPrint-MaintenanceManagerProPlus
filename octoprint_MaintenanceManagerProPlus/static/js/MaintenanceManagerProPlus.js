@@ -1,11 +1,18 @@
-/*
+/**
  * View model for MaintenanceManagerProPlus: navbar menu, tab with the counters, the
- * schedule and the maintenance tasks, and the optional popup.
+ * schedule and the maintenance tasks, the alerts and the optional popup; plus the
+ * settings view model that binds the printer setup and MQTT tabs.
  *
  * Author: Ajimaru, based on work of OllisGit
  * License: AGPLv3
  */
 $(function () {
+    /**
+     * Navbar menu, Maintenance tab, dialogs, alerts and popup.
+     *
+     * @constructor
+     * @param {Array} parameters - settingsViewModel and loginStateViewModel.
+     */
     function MaintenanceManagerProPlusViewModel(parameters) {
         var PLUGIN_ID = "MaintenanceManagerProPlus"; // from setup.py plugin_identifier
         var TAB_ID = "#tab_plugin_" + PLUGIN_ID;
@@ -123,6 +130,11 @@ $(function () {
             });
         });
 
+        /**
+         * Asks, then starts a trip from zero (permission Manage maintenance).
+         *
+         * @param {Object} column - Trip column of the counter table.
+         */
         self.resetTrip = function (column) {
             showConfirmationDialog({
                 title: gettext("Reset trip counter"),
@@ -223,6 +235,12 @@ $(function () {
                 });
         });
 
+        /**
+         * Date and time of a Unix timestamp, `-` without one.
+         *
+         * @param {?number} timestamp - Unix timestamp.
+         * @returns {string} Text.
+         */
         self.formatSince = function (timestamp) {
             return timestamp ? formatDate(timestamp) : "-";
         };
@@ -242,6 +260,7 @@ $(function () {
             }
         };
 
+        /** Loads the tasks and shows alerts this browser has not seen yet. */
         self.loadTasks = function () {
             self.apiClient.callTasks().done(function (data) {
                 self._applyTasks(data);
@@ -249,6 +268,7 @@ $(function () {
             });
         };
 
+        /** Loads the latest task history entries. */
         self.loadHistory = function () {
             self.apiClient.callLog(self.HISTORY_LIMIT).done(function (data) {
                 if (data && data.log) {
@@ -325,6 +345,11 @@ $(function () {
             return isFinite(number) ? number : text;
         };
 
+        /**
+         * Opens the task dialog, empty for a new task.
+         *
+         * @param {Object} [task] - Task to edit.
+         */
         self.showTaskDialog = function (task) {
             var editor = self.editor;
             editor.taskId(task ? task.id : null);
@@ -352,10 +377,16 @@ $(function () {
             $(self.TASK_DIALOG).modal("show");
         };
 
+        /**
+         * Opens the task dialog for a row of the task list.
+         *
+         * @param {Object} row - Task row.
+         */
         self.editTask = function (row) {
             self.showTaskDialog(row.task);
         };
 
+        /** Validates the task dialog and creates or updates the task. */
         self.saveTask = function () {
             var editor = self.editor;
             var counter = editor.counter() || null;
@@ -400,7 +431,11 @@ $(function () {
                 });
         };
 
-        // A completed one-time task (a history row) comes back and counts from now.
+        /**
+         * A completed one-time task (a history row) comes back and counts from now.
+         *
+         * @param {Object} row - History row.
+         */
         self.repeatTask = function (row) {
             self.apiClient
                 .repeatTask(row.taskId)
@@ -410,6 +445,11 @@ $(function () {
                 });
         };
 
+        /**
+         * Asks, then deletes a task; its history stays.
+         *
+         * @param {Object} row - Task row.
+         */
         self.deleteTask = function (row) {
             showConfirmationDialog({
                 title: gettext("Delete maintenance task"),
@@ -454,6 +494,11 @@ $(function () {
             saving: ko.observable(false)
         };
 
+        /**
+         * Opens the done dialog with today's date.
+         *
+         * @param {Object} row - Task row or task with `id`, `name` and `recurring`.
+         */
         self.showDoneDialog = function (row) {
             var today = format.dateInputValue(new Date());
             self.done.taskId(row.id);
@@ -467,6 +512,7 @@ $(function () {
             $(self.DONE_DIALOG).modal("show");
         };
 
+        /** Marks the task of the done dialog as done. */
         self.saveDone = function () {
             var done = self.done;
             done.saving(true);
@@ -620,6 +666,7 @@ $(function () {
 
         // Answers to an earlier request are dropped, so a fast month change shows the last one.
         self._scheduleRequest = 0;
+        /** Loads the done entries and open tasks of the shown month. */
         self.loadSchedule = function () {
             if (!self.loginState.loggedIn()) {
                 return;
@@ -754,6 +801,11 @@ $(function () {
             };
         };
 
+        /**
+         * Opens the details of a schedule entry.
+         *
+         * @param {Object} chip - Schedule entry as bound in the calendar.
+         */
         self.showScheduleDetail = function (chip) {
             var entry = chip.entry;
             self.scheduleDetail(
@@ -769,6 +821,7 @@ $(function () {
             $(self.SCHEDULE_DIALOG).one("hidden", action).modal("hide");
         };
 
+        /** Opens the done dialog for the task shown in the schedule details. */
         self.scheduleDone = function () {
             var task = self.scheduleDetail().task;
             self._afterScheduleDialog(function () {
@@ -780,6 +833,7 @@ $(function () {
             });
         };
 
+        /** Opens the task dialog for the task shown in the schedule details. */
         self.scheduleEdit = function () {
             var task = self.scheduleDetail().task;
             self._afterScheduleDialog(function () {
@@ -787,6 +841,7 @@ $(function () {
             });
         };
 
+        /** Loads the counters, trips, active counters and fans. */
         self.loadCounters = function () {
             self.apiClient.callCounters(function (data) {
                 if (data && data.counters) {
@@ -798,10 +853,12 @@ $(function () {
             });
         };
 
+        /** Shows the Maintenance tab. */
         self.openTab = function () {
             $('#tabs a[href="' + TAB_ID + '"]').tab("show");
         };
 
+        /** Shows the task list of the Maintenance tab. */
         self.openTasks = function () {
             self.openTab();
             $('#mmpp_tabs a[href="' + TASKS_TAB + '"]').tab("show");
@@ -835,6 +892,7 @@ $(function () {
             return html;
         });
 
+        /** Shows the counter popup in the lower right corner. */
         self.showPopup = function () {
             if (self.popup) {
                 return;
@@ -856,6 +914,7 @@ $(function () {
             });
         };
 
+        /** Removes the counter popup. */
         self.hidePopup = function () {
             if (!self.popup) {
                 return;
@@ -865,6 +924,7 @@ $(function () {
             popup.remove();
         };
 
+        /** Shows or hides the popup as the setting and the login say. */
         self.applyPopupSetting = function () {
             var settings = self._pluginSettings();
             if (settings && settings.showPopup() && self.loginState.loggedIn()) {
@@ -1089,8 +1149,13 @@ $(function () {
             );
         };
 
-        // Called by OctoPrint before a print starts from its UI; false holds the start
-        // back until the dialog calls callback.
+        /**
+         * Called by OctoPrint before a print starts from its UI; false holds the start
+         * back until the dialog calls callback.
+         *
+         * @param {function()} callback - Starts the print.
+         * @returns {(boolean|undefined)} false while the dialog asks.
+         */
         self.onBeforePrintStart = function (callback) {
             if (
                 !self.loginState.loggedIn() ||
@@ -1155,6 +1220,7 @@ $(function () {
 
         // ~~ OctoPrint hooks
 
+        /** Follows the popup and week start settings once they are loaded. */
         self.onBeforeBinding = function () {
             var settings = self._pluginSettings();
             if (settings) {
@@ -1165,8 +1231,10 @@ $(function () {
             self.schedule.firstDay.subscribe(self._reloadScheduleIfShown);
         };
 
-        // Bootstrap modals inside the tab pane would sit in its stacking context;
-        // moved nodes keep their bindings.
+        /**
+         * Bootstrap modals inside the tab pane would sit in its stacking context;
+         * moved nodes keep their bindings.
+         */
         self.onAfterBinding = function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
@@ -1188,6 +1256,7 @@ $(function () {
             self.loadHistory();
         };
 
+        /** Loads counters, tasks and history once the UI is up. */
         self.onStartupComplete = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
@@ -1195,7 +1264,7 @@ $(function () {
             self.applyPopupSetting();
         };
 
-        // Also reloads the manage permission of the new user.
+        /** Also reloads the manage permission of the new user. */
         self.onUserLoggedIn = function () {
             self._loadAll();
             self.applyPopupSetting();
@@ -1204,6 +1273,7 @@ $(function () {
             }
         };
 
+        /** Clears everything user-specific and closes popup and notices. */
         self.onUserLoggedOut = function () {
             self.counters(null);
             self.tasks([]);
@@ -1214,8 +1284,10 @@ $(function () {
             self._closeAlertNotice(false);
         };
 
-        // Turning alerts on shows what this browser has not seen yet; the printer setup
-        // may offer other counters to the tasks now.
+        /**
+         * Turning alerts on shows what this browser has not seen yet; the printer setup
+         * may offer other counters to the tasks now.
+         */
         self.onSettingsSaved = function () {
             if (self.loginState.loggedIn()) {
                 self.loadTasks();
@@ -1227,7 +1299,7 @@ $(function () {
             }
         };
 
-        // After an OctoPrint restart the counters may have moved on.
+        /** After an OctoPrint restart the counters may have moved on. */
         self.onServerReconnect = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
@@ -1237,6 +1309,7 @@ $(function () {
             }
         };
 
+        /** Reloads the history or the schedule when their sub-tab is shown. */
         self.onAfterTabChange = function () {
             if (self._historyShown() && self.loginState.loggedIn()) {
                 self.loadHistory();
@@ -1246,6 +1319,12 @@ $(function () {
             }
         };
 
+        /**
+         * Applies pushed counters and tasks and shows alerts and print start warnings.
+         *
+         * @param {string} plugin - Plugin identifier.
+         * @param {Object} data - Message payload.
+         */
         self.onDataUpdaterPluginMessage = function (plugin, data) {
             if (plugin !== PLUGIN_ID || !data) {
                 return;
@@ -1283,7 +1362,12 @@ $(function () {
         ]
     });
 
-    // The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
+    /**
+     * The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
+     *
+     * @constructor
+     * @param {Array} parameters - settingsViewModel.
+     */
     function MaintenanceManagerProPlusSettingsViewModel(parameters) {
         var PLUGIN_ID = "MaintenanceManagerProPlus";
         var self = this;
@@ -1388,10 +1472,12 @@ $(function () {
             gettext: gettext
         });
 
+        /** Binds the plugin's settings once they are loaded. */
         self.onBeforeBinding = function () {
             self.settings = self.settingsViewModel.settings;
         };
 
+        /** Refreshes the MQTT status line and the printer setup. */
         self.onSettingsShown = function () {
             self.mqtt.refresh();
             self.setup.refresh();

@@ -1,0 +1,255 @@
+# User Guide
+
+MaintenanceManagerProPlus works like an odometer for the printer: it adds up the print
+time, how long the heaters and fans were on and the travel of every axis and the extruder,
+and tells you when maintenance such as tightening belts, greasing rails or replacing a
+nozzle is due.
+
+> [!CAUTION]
+> This is a personal project in an early development stage. It has not been fully tested;
+> use it at your own risk.
+
+## Requirements
+
+- **OctoPrint 2.0.0 or newer**, tested with 2.0.2. The plugin declines to load on a 1.x
+  core.
+- Travel is counted for printers on OctoPrint's serial connection. Print time and heater
+  time come from OctoPrint itself and work with every connector that passes on
+  temperatures.
+- Optional: [OctoPrint-MQTT](https://plugins.octoprint.org/plugins/mqtt/) to publish the
+  counters and tasks, see [MQTT](MQTT.md).
+
+## What is counted
+
+Counted from the plugin's first start, kept across restarts and never reset automatically:
+
+| Counter | What it adds up |
+| --- | --- |
+| Print time | all prints from start to end or cancel; pauses are not counted |
+| Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
+| Fan run time | how long each fan ran at any speed above zero, printing or not |
+| Axis travel | the distance moved on X, Y and Z, each axis on its own (a diagonal move adds to both X and Y) |
+| Extruder travel | the distance the extruder motor moved, retractions included, so not the filament used |
+| Tracking start | when counting began |
+
+Heaters are those of the printer profile (*Heated bed*, *Heated chamber*, the number of
+extruders, one for a shared nozzle). The Bambu connector reports only the active nozzle and
+the Moonraker connector only the first extruder; with further heaters the Moonraker
+connector currently passes on no temperatures at all
+([MoonrakerConnector #2](https://github.com/OctoPrint/OctoPrint-MoonrakerConnector/issues/2)).
+A chamber heater OctoPrint does not know as a heater, such as a Panda Breath, is not
+counted.
+
+Fans come from the connection:
+
+- Klipper (Moonraker): every fan in Klipper's configuration, read every five seconds.
+- Bambu: the part cooling and heatbreak fan, and on enclosed models the auxiliary and
+  chamber fan.
+- Serial: fans switched by `M106`/`M107` that OctoPrint sends (`P0` is the part cooling
+  fan). A hotend fan the firmware runs by itself never shows in the G-code; it is assumed
+  to run while its hotend is at 50 °C or more, as Marlin does by default.
+
+Which counters run is set in the [printer setup](Configuration.md#printer-setup).
+
+### Travel
+
+Travel is calculated from the moves (`G0`/`G1`) and arcs (`G2`/`G3`) OctoPrint sends to the
+printer. Arcs are measured along the curve, so arc fitting in the slicer or ArcWelder makes
+no difference. Moves from OctoPrint's *Control* tab count as well. Not counted:
+
+- homing, and moves started on the printer's own display
+- prints running from the printer's SD card (their print time is counted)
+- extruders other than the first
+
+On printers that are not on the serial connection, such as Bambu or Klipper/Moonraker
+printers, axis and extruder travel stay at zero; use print time, heater time or days there.
+
+## Navbar menu
+
+![Navbar menu with due tasks and the lifetime counters](../assets/img/navbar-menu.png)
+
+The gauge icon in the navbar takes the colour of the most urgent task. Its menu says how many
+tasks are due or due soon (a click opens the task list) and lists the lifetime counters; fan
+times are left out. **Details…** opens the Maintenance tab.
+
+## Maintenance tab
+
+The tab has four sub-tabs: *Counters*, *Schedule*, *Task list* and *Task history*. Values
+update live while printing.
+
+### Counters
+
+![Counters sub-tab: lifetime, last job, Trip A and Trip B](../assets/img/counters.png)
+
+| Column | Counts |
+| --- | --- |
+| Lifetime | from the plugin's first start; never reset |
+| Last job | the running print, or the last one until the next print starts |
+| Trip A, Trip B | since their last reset, like the trip meters in a car |
+
+A print cut off by a restart or power cut ends with the counters last saved. Until the
+first reset a trip equals the lifetime counters. The reset button next to a trip's name asks
+first and needs the permission *Manage maintenance*.
+
+The lifetime counters cannot be reset: the tasks and the schedule count with them, so a
+reset would move every task. To track a part, add a task for it or use a trip.
+
+Distances show in millimetres below one metre and as metres or kilometres with three
+decimals above (`54.729 m`, `1.234 km`), with the decimal separator of OctoPrint's UI
+language. Times read `1d 04h 05m 09s`, or `28:05:09` (see [Display](Configuration.md#display)).
+
+### Task list
+
+![Task list sub-tab: one task due, one due soon, the others in time](../assets/img/task-list.png)
+
+The list shows the maintenance tasks, most urgent first, each with a progress bar per
+trigger:
+
+- **Counter**: print time, a heater, a fan, an axis or the extruder, every so many hours or
+  metres since the task was last done.
+- **Days**: every so many days.
+- **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
+  hours or every 180 days".
+
+A task turns orange from 90 % and red when it is due. The sub-tab shows the counts as
+badges, and the navbar icon takes the colour of the most urgent task.
+
+**Add task** and the pencil button open the task dialog:
+
+![Dialog to edit a one-time maintenance task](../assets/img/task-dialog.png)
+
+| Field | Meaning |
+| --- | --- |
+| Name | shown everywhere, also in MQTT and Home Assistant |
+| Counter | the counter the interval runs on, or none for days only |
+| Every | the interval in the counter's unit (hours or metres) |
+| Or every … days | optional; due on whichever comes first |
+| Last done on | new tasks only: when it was last done, for the days |
+| Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
+| Alerts | off: no notice and no print start warning for this task; it still shows when due |
+| Takes about | how long the work takes, in minutes |
+| Notes | free text |
+
+A new task counts from now; for the days you can enter when it was last done.
+
+**Done** asks for the day (today or earlier) and an optional note:
+
+![Done dialog of a recurring task](../assets/img/done-dialog.png)
+
+- A **recurring** task starts again, its counter from the current value and its days from
+  the done date.
+- A **one-time** task, such as replacing a PTFE tube once, is completed: it leaves the task
+  list, and its history entry gets a **Repeat** button that brings it back, counting from
+  then.
+
+### Task history
+
+![Task history sub-tab](../assets/img/task-history.png)
+
+Every *Done* goes to the history with what the task used since it was last done (or
+added), such as `312 h Hotend heater · 41 d`. The history can be narrowed to one task and
+keeps its entries when the task is deleted.
+
+### Schedule
+
+![Schedule sub-tab with a done, a due, a due-soon and a planned task](../assets/img/schedule.png)
+
+The schedule shows a month at a time: every *Done* on the day it was done, and every open
+task on the day it falls due.
+
+- A task on days has an exact date.
+- For a counter the date is projected from how much that counter was used per day over the
+  last 30 days, marked `≈`, so it moves with how much the printer is used. Until the plugin
+  has kept a week of daily values, the average since the tracking start is taken.
+- A due task stays on today until it is done.
+
+Clicking an entry opens its details: when the task is due and why, both triggers, how long
+it takes and its notes, with *Done* and *Edit* for users who may manage tasks. A done entry
+shows what the task used and when it is due next.
+
+![Details of a task due soon in the schedule](../assets/img/schedule-task.png)
+
+![Details of a done entry in the schedule](../assets/img/schedule-done.png)
+
+## How a task falls due
+
+```mermaid
+flowchart TD
+    added["Task added or done<br/>(counter value and date noted)"] --> tick["Every second:<br/>counter used and days passed"]
+    tick --> progress{"Progress<br/>(the higher of both triggers)"}
+    progress -->|"below 90 %"| ok["ok"]
+    progress -->|"90 % or more"| soon["due soon (orange)"]
+    progress -->|"100 % or more"| due["due (red)"]
+    ok --> tick
+    soon -->|"first time"| alert["Alert: notice + MQTT<br/>(if alerts are on)"]
+    due -->|"first time"| alert
+    due --> done{"Done"}
+    soon --> done
+    ok --> done
+    done -->|"recurring"| added
+    done -->|"one-time"| completed["completed<br/>(Repeat in the history)"]
+```
+
+## Maintenance alerts
+
+Both switches are in the [Alerts settings](Configuration.md#alerts) and off by default.
+
+**Maintenance alerts**: when a task becomes due soon (90 %) or due, every open browser shows
+a notice with a link to the task list, and an MQTT message goes out. Each change is alerted
+once, and a restart doesn't repeat it. A browser that was closed at the time shows what it
+missed the next time it is opened, until its notice is closed.
+
+![Alert notice: one task due, one due soon](../assets/img/alert-notice.png)
+
+**Warn at print start**: a print started in OctoPrint while tasks are due asks first. A
+print started elsewhere (on the printer's display, in another interface or through the API)
+can't be held back; open browsers get a notice once it runs.
+
+![Print start warning listing the due task](../assets/img/print-start-warning.png)
+
+Only what use and time bring about is alerted. Your own changes, such as adding a task that
+is already due or making an interval shorter, are not. *Done* starts the alerts of a
+recurring task again. A task with *Alerts* turned off raises neither alerts nor a print
+start warning, but it still shows when it is due.
+
+## Counter popup
+
+![Counter popup in the lower right corner](../assets/img/popup.png)
+
+As in the original plugin, the lifetime counters can also show in a popup in the lower
+right corner. It is off by default and switched on in [Display](Configuration.md#display).
+
+## Storage and safety
+
+The counters are saved at most once a minute while they change, and at once when a print
+is paused or ends and when OctoPrint shuts down, so a crash or power cut loses at most the
+last minute. An unreadable database is renamed to
+`maintenanceManagerProPlus.db.damaged-<date>` and a new one is started.
+
+## Migrating from MaintenanceManager
+
+This plugin uses its own identifier, so OctoPrint treats it as a separate plugin: it starts
+with empty counters and default settings, and nothing is taken over automatically. The
+original plugin kept its counters in `data/MaintenanceManager/trackingValues.json`; this
+plugin does not read that file.
+
+- **Uninstall or disable the original MaintenanceManager**: with both active, both count
+  and the original keeps showing its popup.
+- MQTT is off by default and the topics carry the instance name, see [MQTT](MQTT.md).
+  Versions before 1.0.0.dev18 published to `octoPrint/plugin/MaintenanceManagerProPlus`;
+  their retained messages are cleared on the first start, and the old topic setting is
+  dropped.
+
+Reports and per-part tracking, planned in the original project, are not implemented yet.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Axis and extruder travel stay at zero | the printer is not on the serial connection, or the counters are off in the printer setup; use print time, heater time or days |
+| A heater is not counted | it is not in the printer profile, or the connector passes on no temperature for it |
+| A fan is missing | only part cooling and hotend fans count from the start; switch the others on in the printer setup |
+| Task shows *Counter off* | its counter is switched off in the printer setup; the task waits on its days only |
+| No alerts | *Maintenance alerts* is off, or the task has *Alerts* off |
+| Both plugins count | the original MaintenanceManager is still active; disable it |
+| MQTT shows nothing | OctoPrint-MQTT is missing or *Publish via MQTT* is off; see the status line in the MQTT tab |

@@ -47,6 +47,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, shared MQTT tab. |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
+| `translations/`          | Babel catalogs (see `translations/README.txt`).           |
 
 ## Architecture
 
@@ -241,9 +242,24 @@ The server pushes to the browsers with `send_plugin_message`:
 
 ## Translations
 
-UI strings are marked with `_()` in the templates and `gettext()` in the JavaScript. The
-plugin ships no catalogs yet; `translations/README.txt` has the Babel commands to extract
-and add them.
+English and German are included; the interface follows OctoPrint's language setting.
+
+- Templates mark text with `{{ _("…") }}`, the JavaScript with `gettext()`. Sentences with
+  values use placeholders, `_.sprintf(gettext("… %(name)s …"), {name: …})`, never concatenated
+  pieces. In templates a literal `%` is written `%%`.
+- `gettext` only exists once OctoPrint has started: call it inside functions or getters, never
+  while a script loads.
+- The setup and MQTT modules receive gettext as `t()`; `babel.cfg` extracts it as a keyword.
+- Messages the server sends (API errors) stay English, as do the MQTT and Home Assistant names.
+- Strings OctoPrint itself translates (Save, Cancel, …) take OctoPrint's German wording. All
+  catalogs are merged at runtime, so a different translation would also change OctoPrint's own
+  interface.
+- The catalogs are `translations/messages.pot` and
+  `translations/<locale>/LC_MESSAGES/messages.po` with its compiled `.mo`. Both files are copied
+  to `octoprint_MaintenanceManagerProPlus/translations/`: templates read the `.mo`, the
+  JavaScript strings come from the `.po`. `translations/README.txt` has the pybabel commands.
+- The Translations job of the CI workflow fails when `messages.pot` or a catalog no longer
+  matches the sources.
 
 ## Releases
 

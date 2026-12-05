@@ -17,3 +17,4 @@
 ## Checklist
 
 - [ ] DB schema changed: schema version bumped and a migration added
+- [ ] New UI strings translated (de)

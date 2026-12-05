@@ -5,6 +5,8 @@ time, how long the heaters and fans were on and the travel of every axis and the
 and tells you when maintenance such as tightening belts, greasing rails or replacing a
 nozzle is due.
 
+The interface follows OctoPrint's language setting; English and German are included.
+
 > [!CAUTION]
 > This is a personal project in an early development stage. It has not been fully tested;
 > use it at your own risk.

@@ -8,7 +8,11 @@ from octoprint.util import RepeatedTimer
 from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
-from octoprint_MaintenanceManagerProPlus.utils.printersetup import GCODE_COUNTERS
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    FILAMENT_CHANGES,
+    extrusionKey,
+    toolChangesKey,
+)
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS, core, tripStates
 
 
@@ -38,12 +42,18 @@ class TrackingService:
         self.totalDuration = 0
         self.axisTraveling = None
         self.extrusionTraveling = None
+        self.toolChanges = None
+        self.filamentChanges = 0
+        # Tool heads and filament changer, see Odometer.setTools().
+        self._tools = (1, False)
         self.heaterTime = HeaterTime()
         self.fanTime = FanTime()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
         self.trips = {}
         # Counted keys (printer setup); None counts everything.
         self._active = None
+        # Keys the odometer feeds that are switched off; they get their value back.
+        self._odometerOff = ()
 
         self._isInitiallized = False
         self._logger = logging.getLogger(__name__)
@@ -77,6 +87,8 @@ class TrackingService:
         self.odometer = Odometer(
             totalAxisTraveling=self.axisTraveling,
             totalExtrusionTraveleing=self.extrusionTraveling,
+            toolChanges=self.toolChanges,
+            filamentChanges=self.filamentChanges,
         )
         if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
@@ -114,6 +126,8 @@ class TrackingService:
                 return
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
             self.startTime = now() if self.counts("printTime") else None
+            # A print selects its first tool itself; that is no change.
+            self.odometer.forgetTool()
             self._startJob()
         self._logger.info("Tracking started")
 
@@ -176,6 +190,7 @@ class TrackingService:
             countedTime = self.counts("printTime")
             self._active = None if keys is None else frozenset(keys)
             countsTime = self.counts("printTime")
+            self._odometerOff = self._switchedOffOdometerKeys()
             if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
                 if countedTime and not countsTime and self.startTime is not None:
                     self.totalDuration = self._calcTotalDuration()
@@ -185,31 +200,87 @@ class TrackingService:
         self._pushPending = True
         self.republish()
 
+    def setTools(self, tools, filamentChanger=False):
+        """The printer's tool heads and whether its one nozzle has a filament changer."""
+        with self._lock:
+            config = (max(1, int(tools or 1)), bool(filamentChanger))
+            if config == self._tools:
+                return
+            self._tools = config
+            self.odometer.setTools(*config)
+            self._odometerOff = self._switchedOffOdometerKeys()
+        self._pushPending = True
+
+    def toolConfig(self):
+        """(tool heads, filament changer) as set by setTools()."""
+        return self._tools
+
+    def _odometerKeys(self):
+        """The counters the odometer can change with the current tool setup."""
+        tools, changer = self._tools
+        keys = ["axisX", "axisY", "axisZ"]
+        keys += [extrusionKey(index) for index in range(tools)]
+        if tools > 1:
+            keys += [toolChangesKey(index) for index in range(tools)]
+        if changer and tools == 1:
+            keys.append(FILAMENT_CHANGES)
+        return keys
+
+    def _switchedOffOdometerKeys(self):
+        active = self._active
+        if active is None:
+            return ()
+        return tuple(key for key in self._odometerKeys() if key not in active)
+
     def processGCodeLine(self, gcodeLine: str):
         # Counted in every state, so jog moves from the Control tab add up as well.
-        active = self._active
-        if active is None or all(key in active for key in GCODE_COUNTERS):
+        off = self._odometerOff
+        if not off:
             self.odometer.processGCodeLine(gcodeLine)
             return
         # The odometer follows every move, so the position stays right; switched
         # off counters get their value back.
-        axis = self.odometer.getTotalAxisTraveling()
-        before = (axis.x, axis.y, axis.z)
-        extrusion = list(self.odometer.getTotalExtrusionTraveling())
+        before = [self._odometerValue(key) for key in off]
         self.odometer.processGCodeLine(gcodeLine)
-        axis = self.odometer.getTotalAxisTraveling()
-        if "axisX" not in active:
-            axis.x = before[0]
-        if "axisY" not in active:
-            axis.y = before[1]
-        if "axisZ" not in active:
-            axis.z = before[2]
-        if "extrusion" not in active:
-            self.odometer.totalExtrusionTraveleing = extrusion
+        for key, value in zip(off, before):
+            self._setOdometerValue(key, value)
 
-    def addTravel(self, x, y, z, extrusion):
-        """Adds axis and extruder travel (mm) worked out elsewhere, such as from the
-        print file; switched off counters keep their value."""
+    def _odometerValue(self, key):
+        odometer = self.odometer
+        if key == FILAMENT_CHANGES:
+            return odometer.filamentChanges
+        if key.startswith("axis"):
+            return getattr(odometer.getTotalAxisTraveling(), key[-1].lower())
+        values, index = self._odometerList(key)
+        return values[index] if index < len(values) else None
+
+    def _setOdometerValue(self, key, value):
+        if value is None:
+            return
+        odometer = self.odometer
+        if key == FILAMENT_CHANGES:
+            odometer.filamentChanges = value
+        elif key.startswith("axis"):
+            setattr(odometer.getTotalAxisTraveling(), key[-1].lower(), value)
+        else:
+            values, index = self._odometerList(key)
+            if index < len(values):
+                values[index] = value
+
+    def _odometerList(self, key):
+        """The odometer list of a per-head key and the head's index in it."""
+        tools = max(self._tools[0], len(self.odometer.totalExtrusionTraveleing))
+        for index in range(tools):
+            if key == extrusionKey(index):
+                return self.odometer.totalExtrusionTraveleing, index
+            if key == toolChangesKey(index):
+                return self.odometer.toolChanges, index
+        return [], 0
+
+    def addTravel(self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0):
+        """Adds what was worked out elsewhere, such as from the print file: axis
+        travel and extrusion per tool head (mm), tool changes per head and filament
+        changes; switched off counters keep their value."""
         with self._lock:
             axis = self.odometer.getTotalAxisTraveling()
             if self.counts("axisX"):
@@ -218,9 +289,18 @@ class TrackingService:
                 axis.y += y
             if self.counts("axisZ"):
                 axis.z += z
-            if self.counts("extrusion") and extrusion:
-                totals = self.odometer.totalExtrusionTraveleing
-                totals[0] = totals[0] + extrusion
+            totals = self.odometer.totalExtrusionTraveleing
+            for index, mm in enumerate(extrusion or ()):
+                if mm and self.counts(extrusionKey(index)):
+                    totals.extend([0.0] * (index + 1 - len(totals)))
+                    totals[index] += mm
+            changes = self.odometer.toolChanges
+            for index, count in enumerate(toolChanges or ()):
+                if count and self.counts(toolChangesKey(index)):
+                    changes.extend([0] * (index + 1 - len(changes)))
+                    changes[index] += count
+            if filamentChanges and self.counts(FILAMENT_CHANGES):
+                self.odometer.filamentChanges += filamentChanges
 
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""
@@ -311,6 +391,8 @@ class TrackingService:
             "axisY": axis.y,
             "axisZ": axis.z,
             "extrusion": list(self.getExtrusionTraveling()),
+            "toolChanges": list(self.odometer.getToolChanges()),
+            "filamentChanges": self.odometer.getFilamentChanges(),
             # Whole seconds, so a push or save follows a visible change only.
             "heaterTime": {
                 name: int(seconds) for name, seconds in self.heaterTime.totals().items()
@@ -437,6 +519,8 @@ class TrackingService:
         self.totalDuration = values["printTime"]
         self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
         self.extrusionTraveling = list(values["extrusion"])
+        self.toolChanges = list(values.get("toolChanges") or [])
+        self.filamentChanges = values.get("filamentChanges") or 0
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
 

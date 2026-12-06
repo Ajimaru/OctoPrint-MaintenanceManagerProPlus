@@ -8,7 +8,7 @@ KEYS = (JOB,) + TRIPS
 
 def core(snapshot):
     """The counters of a snapshot without its tracking start, as kept for a job or trip."""
-    return {
+    result = {
         "printTime": snapshot["printTime"],
         "axisX": snapshot["axisX"],
         "axisY": snapshot["axisY"],
@@ -17,27 +17,29 @@ def core(snapshot):
         "heaterTime": dict(snapshot["heaterTime"]),
         "fanTime": dict(snapshot.get("fanTime") or {}),
     }
+    if "toolChanges" in snapshot:
+        result["toolChanges"] = list(snapshot["toolChanges"])
+    if "filamentChanges" in snapshot:
+        result["filamentChanges"] = snapshot["filamentChanges"]
+    return result
 
 
 def difference(current, baseline):
     """What current counted since baseline, in the same form; nothing goes below zero.
 
-    A counter that baseline lacks (a heater, fan or extruder reported later) counts
+    A counter that baseline lacks (a heater, fan or tool head reported later) counts
     from zero; one that current lacks (stored before it was counted) is left out.
     """
     baseline = baseline or {}
-    baseExtrusion = baseline.get("extrusion") or []
+    baseExtrusion = baseline.get("extrusion")
     baseHeaters = baseline.get("heaterTime") or {}
     baseFans = baseline.get("fanTime") or {}
-    return {
+    result = {
         "printTime": _minus(current["printTime"], baseline.get("printTime")),
         "axisX": _minus(current["axisX"], baseline.get("axisX")),
         "axisY": _minus(current["axisY"], baseline.get("axisY")),
         "axisZ": _minus(current["axisZ"], baseline.get("axisZ")),
-        "extrusion": [
-            _minus(mm, baseExtrusion[index] if index < len(baseExtrusion) else None)
-            for index, mm in enumerate(current["extrusion"])
-        ],
+        "extrusion": _listDifference(current["extrusion"], baseExtrusion),
         "heaterTime": {
             name: _minus(seconds, baseHeaters.get(name))
             for name, seconds in current["heaterTime"].items()
@@ -47,6 +49,15 @@ def difference(current, baseline):
             for name, seconds in (current.get("fanTime") or {}).items()
         },
     }
+    if "toolChanges" in current:
+        result["toolChanges"] = _listDifference(
+            current["toolChanges"], baseline.get("toolChanges")
+        )
+    if "filamentChanges" in current:
+        result["filamentChanges"] = _minus(
+            current["filamentChanges"], baseline.get("filamentChanges")
+        )
+    return result
 
 
 def tripState(key, entry, current, trackingStarted):
@@ -83,3 +94,12 @@ def tripStates(trips, current, trackingStarted):
 
 def _minus(value, base):
     return max(value - (base or 0), 0)
+
+
+def _listDifference(values, base):
+    """Per tool head; a head the base lacks counts from zero."""
+    base = base or []
+    return [
+        _minus(value, base[index] if index < len(base) else None)
+        for index, value in enumerate(values)
+    ]

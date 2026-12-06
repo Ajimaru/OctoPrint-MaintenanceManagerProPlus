@@ -68,16 +68,6 @@ test("print time as HH:MM:SS keeps counting past a day", () => {
     assert.equal(format.formatPrintTime(360000, "hms"), "100:00:00");
 });
 
-test("extruder labels are numbered only for several extruders", () => {
-    assert.deepEqual(format.extruderLabels(0, "Extruder"), ["Extruder"]);
-    assert.deepEqual(format.extruderLabels(1, "Extruder"), ["Extruder"]);
-    assert.deepEqual(format.extruderLabels(3, "Extruder"), [
-        "Extruder 1",
-        "Extruder 2",
-        "Extruder 3"
-    ]);
-});
-
 const LABELS = {
     printTime: "Print time",
     bedHeater: "Bed heater",
@@ -86,7 +76,9 @@ const LABELS = {
     axisX: "X axis",
     axisY: "Y axis",
     axisZ: "Z axis",
-    extruder: "Extruder"
+    extruder: "Extruder",
+    toolChanges: "Tool changes",
+    filamentChanges: "Filament changes"
 };
 
 function rows(counters, timeFormat) {
@@ -307,6 +299,110 @@ test("several extruders get a row each in every column", () => {
     assert.deepEqual(extruders[1].cells, ["20 mm", "0 mm", "2 mm", "0 mm"]);
 });
 
+// ~~ tool heads
+
+const U1_COUNTERS = {
+    ...COUNTERS,
+    extrusion: [152.3, 20, 0, 4],
+    toolChanges: [3, 4, 0, 1200],
+    filamentChanges: 0
+};
+const U1_ACTIVE = [
+    "extrusion",
+    "toolChanges:tool0",
+    "extrusion:tool1",
+    "toolChanges:tool1",
+    "extrusion:tool3",
+    "toolChanges:tool3"
+];
+
+function headTable(counters, trips, active) {
+    return format.counterTable(counters, trips, {
+        labels: LABELS,
+        locale: "en",
+        timeFormat: "dhms",
+        active: active
+    });
+}
+
+test("one extruder is just the extruder, several are numbered", () => {
+    assert.deepEqual(
+        rows(COUNTERS)
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("Extruder") === 0),
+        ["Extruder"]
+    );
+    assert.deepEqual(
+        rows({...COUNTERS, extrusion: [1, 2, 3]})
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("Extruder") === 0),
+        ["Extruder 1", "Extruder 2", "Extruder 3"]
+    );
+});
+
+test("each counted tool head has its extruder and tool change rows", () => {
+    const trips = {
+        ...TRIPS,
+        job: {...TRIPS.job, counters: {...JOB_COUNTERS, toolChanges: [1, 2]}}
+    };
+    const shown = headTable(U1_COUNTERS, trips, U1_ACTIVE);
+    assert.deepEqual(
+        shown.map((row) => row.label),
+        [
+            "Extruder 1",
+            "Extruder 2",
+            "Extruder 4",
+            "Tool changes 1",
+            "Tool changes 2",
+            "Tool changes 4"
+        ]
+    );
+    // Trip B counted before the other heads were there.
+    assert.deepEqual(shown[2].cells, ["4 mm", "0 mm", "0 mm", "0 mm"]);
+    assert.deepEqual(shown[4].cells, ["4", "2", "0", "0"]);
+    assert.deepEqual(shown[5].cells[0], "1,200");
+});
+
+test("the navbar leaves the tool and filament changes to the tab", () => {
+    const shown = format.counterRows(U1_COUNTERS, {
+        labels: LABELS,
+        locale: "en",
+        timeFormat: "dhms",
+        active: U1_ACTIVE.concat(["filamentChanges"])
+    });
+    assert.deepEqual(
+        shown.map((row) => row.label),
+        ["Extruder 1", "Extruder 2", "Extruder 4"]
+    );
+});
+
+test("tool changes show without a printer setup only for several heads", () => {
+    const labels = (counters) =>
+        headTable(counters, TRIPS)
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("changes") !== -1);
+    assert.deepEqual(labels({...COUNTERS, toolChanges: [0]}), []);
+    assert.deepEqual(labels({...COUNTERS, extrusion: [1, 2], toolChanges: [1, 2]}), [
+        "Tool changes 1",
+        "Tool changes 2"
+    ]);
+    assert.deepEqual(labels({...COUNTERS, filamentChanges: 3}), ["Filament changes"]);
+});
+
+test("a filament changer has its own row", () => {
+    const shown = headTable({...COUNTERS, filamentChanges: 12}, TRIPS, [
+        "extrusion",
+        "filamentChanges"
+    ]);
+    assert.deepEqual(
+        shown.map((row) => [row.label, row.cells[0]]),
+        [
+            ["Extruder", "152 mm"],
+            ["Filament changes", "12"]
+        ]
+    );
+});
+
 // ~~ maintenance tasks
 
 const TASK_LABELS = {
@@ -318,6 +414,8 @@ const TASK_LABELS = {
     axisY: "Y axis",
     axisZ: "Z axis",
     extruder: "Extruder",
+    toolChanges: "Tool changes",
+    filamentChanges: "Filament changes",
     days: "Days"
 };
 
@@ -327,6 +425,41 @@ test("trigger counters are times or distances", () => {
     assert.equal(format.counterKind("fan:e1_fan"), "time");
     assert.equal(format.counterKind("axisX"), "distance");
     assert.equal(format.counterKind("extrusion"), "distance");
+});
+
+test("tool and filament changes are counts", () => {
+    assert.equal(format.counterKind("toolChanges:tool2"), "count");
+    assert.equal(format.counterKind("filamentChanges"), "count");
+    assert.equal(format.counterKind("extrusion:tool2"), "distance");
+    assert.equal(format.toDialogUnits("toolChanges:tool0", 500), 500);
+    assert.equal(format.fromDialogUnits("filamentChanges", "250"), 250);
+    assert.equal(format.dialogUnit("toolChanges:tool1"), "×");
+    assert.equal(
+        format.partText("count", {used: 312, interval: 500}, "en"),
+        "312 × / 500 ×"
+    );
+});
+
+test("tool head counters are named and numbered like the counter rows", () => {
+    assert.equal(format.counterLabel("extrusion", TASK_LABELS, 4), "Extruder 1");
+    assert.equal(format.counterLabel("extrusion:tool2", TASK_LABELS, 4), "Extruder 3");
+    assert.equal(format.counterLabel("extrusion:tool1", TASK_LABELS, 1), "Extruder 2");
+    assert.equal(
+        format.counterLabel("toolChanges:tool0", TASK_LABELS, 4),
+        "Tool changes 1"
+    );
+    assert.equal(
+        format.counterLabel("filamentChanges", TASK_LABELS, 1),
+        "Filament changes"
+    );
+    assert.equal(
+        format.counterLabel("extrusion:tool0", TASK_LABELS, 4),
+        "extrusion:tool0"
+    );
+    assert.equal(
+        format.toolHeaterCount(["extrusion", "extrusion:tool1", "toolChanges:tool2"]),
+        3
+    );
 });
 
 test("trigger counters are named like the counter rows", () => {
@@ -837,6 +970,32 @@ test("the rate says how much is used per day and over what time", () => {
         "Ø 12 m per day since tracking started"
     );
     assert.equal(format.rateText(null, "printTime", options), "");
+});
+
+test("counts read as they are in the history, the rate and what is left", () => {
+    const options = {labels: {...TASK_LABELS, ...SCHEDULE_LABELS}, locale: "en"};
+    assert.equal(
+        format.usedText(
+            {counter: "toolChanges:tool1", counterUsed: 42, secondsUsed: null},
+            {...options, counters: ["toolChanges:tool0", "toolChanges:tool1"]}
+        ),
+        "42 × Tool changes 2"
+    );
+    assert.equal(
+        format.rateText(
+            {perDay: 2.5, days: 30, basis: "recent"},
+            "filamentChanges",
+            options
+        ),
+        "Ø 2.5 × per day, last 30 days"
+    );
+    assert.equal(
+        format.leftText(
+            {counter: "filamentChanges", interval: 500, state: {counter: {used: 380}}},
+            options
+        ),
+        "120 × left"
+    );
 });
 
 test("the counter trigger says what is left", () => {

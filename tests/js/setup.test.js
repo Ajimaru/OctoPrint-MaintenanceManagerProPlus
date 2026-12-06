@@ -363,6 +363,57 @@ test("overrides add and remove the parts without counters", () => {
     );
 });
 
+test("the filament changer row carries its counter", () => {
+    const data = {
+        connector: "bambu",
+        properties: {
+            filamentChanger: {value: "ams", source: "printer", detail: "AMS lite"}
+        },
+        profile: {tools: 1},
+        parts: [
+            {key: "tool0", index: 0, source: "profile", counters: [counter("extrusion")]},
+            {
+                key: "filamentChanger",
+                source: "printer",
+                counters: [counter("filamentChanges", {note: "printFile"})]
+            }
+        ]
+    };
+    const rows = setup.partRows(data, {}, options);
+
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        ["tool0", "filamentChanger"]
+    );
+    const changer = rows[1];
+    assert.equal(changer.detail, "Bambu AMS: AMS lite");
+    assert.deepEqual(
+        changer.counters.map((row) => row.key),
+        ["filamentChanges"]
+    );
+    assert.equal(changer.counters[0].on, true);
+    assert.equal(changer.note, "");
+});
+
+test("a filament changer chosen by hand counts once saved, not on several heads", () => {
+    const single = {
+        connector: "serial",
+        properties: {},
+        profile: {tools: 1},
+        parts: [{key: "tool0", index: 0, source: "profile", counters: []}]
+    };
+    const chosen = setup
+        .partRows(single, {overrides: {filamentChanger: "mmu"}}, options)
+        .find((row) => row.key === "filamentChanger");
+    assert.deepEqual(chosen.counters, []);
+    assert.equal(chosen.note, "Counted once saved");
+
+    const several = setup
+        .partRows(U1, {overrides: {filamentChanger: "mmu"}}, options)
+        .find((row) => row.key === "filamentChanger");
+    assert.equal(several.note, "Not counted with several tool heads");
+});
+
 test("an assumed kinematics says so until it is set by hand", () => {
     const data = {
         properties: {kinematics: {value: "cartesian", source: "profile", assumed: true}},

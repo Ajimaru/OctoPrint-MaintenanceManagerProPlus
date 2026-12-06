@@ -235,7 +235,15 @@
             return "";
         };
 
-        var parts = data.parts || [];
+        // The filament changer's counter joins its property row below.
+        var changerPart = null;
+        var parts = (data.parts || []).filter(function (part) {
+            if (part.key === "filamentChanger") {
+                changerPart = part;
+                return false;
+            }
+            return true;
+        });
         var tools = parts.filter(function (part) {
             return TOOL.test(part.key);
         }).length;
@@ -310,8 +318,18 @@
                     .filter(Boolean)
                     .join(": "),
                 source: sourceOf("filamentChanger", changer),
-                counters: [],
-                note: t("No counter yet")
+                counters: changerPart
+                    ? (changerPart.counters || []).map(function (counter) {
+                          return counterRow(counter, switches, options);
+                      })
+                    : [],
+                // Several heads take their filament themselves; otherwise a changer
+                // chosen by hand counts once the settings are saved.
+                note: changerPart
+                    ? ""
+                    : tools > 1 && data.connector !== "bambu"
+                      ? t("Not counted with several tool heads")
+                      : t("Counted once saved")
             });
         }
         if (heater.value && heater.value !== "none") {

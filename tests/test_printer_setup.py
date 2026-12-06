@@ -334,9 +334,16 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
         "axisZ",
         "heater:tool0",
         "extrusion",
+        "toolChanges:tool0",
         "heater:tool1",
+        "extrusion:tool1",
+        "toolChanges:tool1",
         "heater:tool2",
+        "extrusion:tool2",
+        "toolChanges:tool2",
         "heater:tool3",
+        "extrusion:tool3",
+        "toolChanges:tool3",
         "heater:bed",
         "heater:chamber",
         "fan:fan",
@@ -367,6 +374,68 @@ def test_a_shared_nozzle_is_one_tool_head():
 
     assert [part["key"] for part in parts if part["key"].startswith("tool")] == ["tool0"]
     assert setup.profileWarnings(profile, {"tools": 1}) == []
+
+
+def test_each_tool_head_counts_its_extrusion_and_changes_from_the_print_file():
+    entries = counters(setup.buildParts(U1_PROFILE, {"connector": "moonraker"}))
+    for key in ("extrusion:tool3", "toolChanges:tool0", "toolChanges:tool3"):
+        assert entries[key]["enabled"] is True
+        assert entries[key]["note"] == "printFile"
+    assert "filamentChanges" not in entries
+    assert setup.toolConfig(U1_PROFILE, {"connector": "moonraker"}) == (4, False)
+
+
+def test_one_tool_head_has_no_tool_changes():
+    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    assert [key for key in entries if "tool" in key and "heater" not in key] == []
+    assert "filamentChanges" not in entries
+
+
+def test_a_shared_nozzle_counts_filament_changes():
+    profile = {**K9_PROFILE, "extruder": {"count": 4, "sharedNozzle": True}}
+    facts = {"connector": "serial", **setup.fromProfile(profile)}
+    parts = setup.buildParts(profile, facts)
+
+    changer = [part for part in parts if part["key"] == "filamentChanger"]
+    assert [entry["key"] for entry in changer[0]["counters"]] == ["filamentChanges"]
+    assert changer[0]["counters"][0]["note"] is None
+    assert "filamentChanges" in setup.activeCounters(profile, facts)
+    assert setup.toolConfig(profile, facts) == (1, True)
+
+
+def test_the_filament_changer_follows_the_override():
+    facts = {"connector": "serial", **setup.fromProfile(K9_PROFILE)}
+    added = {"filamentChanger": "mmu"}
+    assert "filamentChanges" not in setup.activeCounters(K9_PROFILE, facts)
+    assert "filamentChanges" in setup.activeCounters(K9_PROFILE, facts, overrides=added)
+    assert setup.toolConfig(K9_PROFILE, facts, added) == (1, True)
+
+    ams = {"connector": "bambu", **setup.fromBambu("a1_mini", amsModels=["ams_lite"])}
+    removed = {"filamentChanger": "none"}
+    assert "filamentChanges" in setup.activeCounters(A1MINI_PROFILE, ams)
+    assert "filamentChanges" not in setup.activeCounters(
+        A1MINI_PROFILE, ams, overrides=removed
+    )
+
+
+def test_bambu_counts_filament_changes_but_no_tool_heads():
+    two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+    facts = {"connector": "bambu", **setup.fromBambu("h2d", amsModels=["ams_2_pro"])}
+    entries = counters(setup.buildParts(two, facts))
+
+    assert entries["extrusion"]["enabled"] is True
+    for key in ("extrusion:tool1", "toolChanges:tool0", "toolChanges:tool1"):
+        assert entries[key]["available"] is False
+        assert entries[key]["reason"] == "connector"
+    assert entries["filamentChanges"]["enabled"] is True
+    assert entries["filamentChanges"]["note"] == "printFile"
+
+
+def test_other_connectors_cannot_count_changes():
+    profile = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+    entries = counters(setup.buildParts(profile, {"connector": "prusalink"}))
+    assert entries["toolChanges:tool1"]["available"] is False
+    assert entries["extrusion:tool1"]["available"] is False
 
 
 def test_warnings_where_printer_and_profile_differ():

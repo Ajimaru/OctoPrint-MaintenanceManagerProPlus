@@ -14,6 +14,7 @@ import time
 from octoprint.util import RepeatedTimer
 
 from octoprint_MaintenanceManagerProPlus.utils import gcodefile, moonraker
+from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import (
     CONNECTOR_BAMBU,
     CONNECTOR_MOONRAKER,
@@ -161,9 +162,11 @@ class JobTravelService:
             cursor.advanceToEnd()
         else:
             cursor.advanceTo(self._target(job, job.marks))
-        x, y, z, extrusion = cursor.take()
-        if x or y or z or extrusion:
-            self._trackingService.addTravel(x, y, z, extrusion)
+        x, y, z, extrusion, toolChanges, filamentChanges = cursor.take()
+        if x or y or z or any(extrusion) or any(toolChanges) or filamentChanges:
+            self._trackingService.addTravel(
+                x, y, z, extrusion, toolChanges, filamentChanges
+            )
 
     def _target(self, job, marks):
         """The byte offset the printer has reached."""
@@ -239,7 +242,7 @@ class JobTravelService:
                     "this print are not counted"
                 )
             else:
-                job.cursor = gcodefile.GCodeCursor(path)
+                job.cursor = gcodefile.GCodeCursor(path, self._odometer(job))
                 if job.connector == CONNECTOR_BAMBU:
                     job.layers = gcodefile.layerOffsets(path)
                 self._logger.info(
@@ -309,6 +312,14 @@ class JobTravelService:
             local = self._plugin._file_manager.path_on_disk(storage, path)
         shutil.copyfile(local, target)
         return plate
+
+    def _odometer(self, job):
+        """A fresh odometer with the printer's tool heads; on Bambu T<n> always
+        selects a filament slot, even on a printer with two nozzles."""
+        tools, changer = self._trackingService.toolConfig()
+        if job.connector == CONNECTOR_BAMBU:
+            tools = 1
+        return Odometer(tools=tools, filamentChanger=changer)
 
     # ~~ helpers
 

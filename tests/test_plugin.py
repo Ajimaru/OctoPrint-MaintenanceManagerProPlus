@@ -20,6 +20,8 @@ VALUES = {
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan0": 3000},
 }
@@ -30,6 +32,8 @@ JOB_COUNTERS = {
     "axisY": 70.0,
     "axisZ": 2.4,
     "extrusion": [52.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
     "heaterTime": {"bed": 700, "tool0": 650},
     "fanTime": {"fan0": 500},
 }
@@ -355,6 +359,8 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "axisY": 670.0,
         "axisZ": 12.4,
         "extrusion": [152.3],
+        "toolChanges": [0],
+        "filamentChanges": 0,
         "heaterTime": {"bed": 5400, "tool0": 4000},
         "fanTime": {"fan0": 3000},
     }
@@ -1097,6 +1103,7 @@ def test_printer_setup_settings_defaults():
 def test_a_connect_detects_the_printer_setup():
     plugin = make_plugin()
     plugin.setupService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=None)
 
     plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "serial"})
     plugin.setupService.detectSoon.assert_called_once_with()
@@ -1105,6 +1112,19 @@ def test_a_connect_detects_the_printer_setup():
         plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"}
     )
     plugin.setupService.apply.assert_called_once_with()
+    plugin.setupService.detectSoon.assert_called_once_with()
+
+
+def test_a_changed_profile_reads_a_connected_printer_again():
+    plugin = make_plugin()
+    plugin.setupService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=mock.Mock(connector="serial"))
+
+    plugin.on_event(
+        plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"}
+    )
+    plugin.setupService.apply.assert_called_once_with()
+    plugin.setupService.detectSoon.assert_called_once_with()
 
 
 def test_startup_detects_a_printer_that_is_already_connected():
@@ -1160,11 +1180,13 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.setupService = mock.Mock()
     plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
     plugin.setupService.countedHeaters.return_value = {"bed"}
+    plugin.setupService.toolConfig.return_value = (2, False)
     plugin.setupService.fans.return_value = [
         {"id": "fan0", "role": "part", "tool": 0, "source": "M106 P0", "assumed": False}
     ]
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
+    plugin.trackingService.setTools.assert_called_once_with(2, False)
     plugin.trackingService.setActiveCounters.assert_called_once_with(
         ["printTime", "heater:bed"]
     )

@@ -74,6 +74,28 @@ def test_a_heater_or_extruder_reported_later_counts_from_zero():
     assert result["heaterTime"]["chamber"] == 300
 
 
+def test_tool_and_filament_changes_count_per_head_since_the_baseline():
+    base = {**BASE, "toolChanges": [1, 2], "filamentChanges": 3}
+    current = {**NOW, "toolChanges": [4, 2, 1], "filamentChanges": 5}
+
+    result = difference(current, base)
+
+    assert result["toolChanges"] == [3, 0, 1]
+    assert result["filamentChanges"] == 2
+    assert core(current)["toolChanges"] == [4, 2, 1]
+    assert core(current)["filamentChanges"] == 5
+
+
+def test_counters_stored_before_tool_changes_were_counted():
+    current = {**NOW, "toolChanges": [4, 2], "filamentChanges": 5}
+
+    result = difference(current, BASE)
+    assert result["toolChanges"] == [4, 2]
+    assert result["filamentChanges"] == 5
+    # A final stored by an earlier version leaves them out.
+    assert "toolChanges" not in difference(NOW, BASE)
+
+
 def test_counters_stored_before_fans_were_counted():
     # A job or trip saved by an earlier version has no fan times.
     old = {key: value for key, value in BASE.items() if key != "fanTime"}

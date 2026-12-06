@@ -144,3 +144,113 @@ def test_invalid_arc_is_ignored_like_the_firmware_does(line):
     assert axes(odometer) == (0, 0, 0)
     assert position(odometer) == (0, 0, 0)
     assert extrusion(odometer) == 0
+
+
+# ~~ tool heads and filament changes
+
+
+def run_tools(tools, changer, *lines):
+    odometer = Odometer(tools=tools, filamentChanger=changer)
+    for line in lines:
+        odometer.processGCodeLine(line)
+    return odometer
+
+
+def heads(odometer):
+    return pytest.approx(odometer.getTotalExtrusionTraveling(), abs=1e-9)
+
+
+def test_one_head_without_a_changer_ignores_tool_commands():
+    odometer = run_tools(1, False, "M83", "T0", "G1 E1", "T1", "G1 E2", "T0")
+    assert heads(odometer) == [3]
+    assert odometer.getToolChanges() == [0]
+    assert odometer.getFilamentChanges() == 0
+
+
+def test_each_head_gets_its_own_extrusion():
+    odometer = run_tools(
+        4, False, "M83", "T0", "G1 E1", "T1", "G1 E2", "T3", "G1 E4", "T0", "G1 E0.5"
+    )
+    assert heads(odometer) == [1.5, 2, 0, 4]
+
+
+def test_only_a_real_change_counts_and_the_first_tool_just_sets_the_head():
+    odometer = run_tools(4, False, "T2", "T1", "T1", "T0", "T1")
+    assert odometer.getToolChanges() == [1, 2, 0, 0]
+
+
+def test_extrusion_before_the_first_tool_command_goes_to_the_first_head():
+    odometer = run_tools(2, False, "M83", "G1 E1", "T1", "G1 E2")
+    assert heads(odometer) == [1, 2]
+    assert odometer.getToolChanges() == [0, 0]
+
+
+def test_a_tool_the_printer_does_not_have_is_ignored():
+    odometer = run_tools(2, False, "M83", "T0", "T5", "G1 E1", "T255")
+    assert heads(odometer) == [1, 0]
+    assert odometer.getToolChanges() == [0, 0]
+
+
+def test_forgetting_the_tool_makes_the_next_command_set_it_only():
+    odometer = run_tools(2, False, "T0", "T1")
+    odometer.forgetTool()
+    for line in ("T0", "T1"):
+        odometer.processGCodeLine(line)
+    assert odometer.getToolChanges() == [0, 2]
+
+
+def test_absolute_extrusion_is_kept_per_head():
+    odometer = run_tools(2, False, "M82", "T0", "G1 E5", "T1", "G1 E3", "T0", "G1 E6")
+    assert heads(odometer) == [6, 3]
+
+
+def test_klipper_activate_extruder_picks_up_a_head():
+    odometer = run_tools(
+        3,
+        False,
+        "M83",
+        "ACTIVATE_EXTRUDER EXTRUDER=extruder",
+        "G1 E1",
+        "ACTIVATE_EXTRUDER EXTRUDER=extruder2",
+        "G1 E2",
+        "ACTIVATE_EXTRUDER EXTRUDER=extruder_stepper",
+        "G1 E3",
+    )
+    assert heads(odometer) == [1, 0, 5]
+    assert odometer.getToolChanges() == [0, 0, 1]
+
+
+def test_a_filament_changer_counts_slot_changes_on_the_one_head():
+    odometer = run_tools(
+        1, True, "M83", "T0", "G1 E1", "T1", "G1 E2", "T1", "T1000", "T255", "T3"
+    )
+    assert heads(odometer) == [3]
+    assert odometer.getFilamentChanges() == 2
+    assert odometer.getToolChanges() == [0]
+
+
+def test_several_heads_never_count_filament_changes():
+    odometer = run_tools(2, True, "T0", "T1")
+    assert odometer.getFilamentChanges() == 0
+    assert odometer.getToolChanges() == [0, 1]
+
+
+def test_stored_totals_go_on_and_grow_to_the_heads():
+    odometer = Odometer(
+        totalExtrusionTraveleing=[10.0],
+        toolChanges=[3],
+        filamentChanges=4,
+        tools=2,
+    )
+    for line in ("M83", "T0", "T1", "G1 E1"):
+        odometer.processGCodeLine(line)
+    assert heads(odometer) == [10, 1]
+    assert odometer.getToolChanges() == [3, 1]
+    assert odometer.getFilamentChanges() == 4
+
+
+def test_fewer_heads_move_the_extrusion_back_to_the_first():
+    odometer = run_tools(3, False, "M83", "T2")
+    odometer.setTools(1)
+    odometer.processGCodeLine("G1 E1")
+    assert heads(odometer) == [1, 0, 0]

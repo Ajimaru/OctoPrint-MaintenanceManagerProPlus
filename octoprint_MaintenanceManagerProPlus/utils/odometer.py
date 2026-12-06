@@ -119,6 +119,14 @@ regex_command = re.compile(
 )
 """Regex for a GCODE command."""
 
+# Klipper's own tool selection, as some print files use it instead of T<n>.
+regex_activate_extruder = re.compile(
+    r"^\s*ACTIVATE_EXTRUDER\b.*\bEXTRUDER=extruder(?P<tool>\d*)\b", re.IGNORECASE
+)
+
+# Higher tool numbers select no filament slot but firmware functions (Bambu T255, T1000).
+MAX_FILAMENT_SLOT = 254
+
 # Arc planes as in Marlin: first axis, second axis, linear axis and the offset codes
 # of the first and second axis.
 ARC_PLANES = {
@@ -159,10 +167,13 @@ class Odometer:
         extrusionChangedListener=None,
         totalAxisTraveling=None,
         totalExtrusionTraveleing=None,
+        toolChanges=None,
+        filamentChanges=0,
+        tools=1,
+        filamentChanger=False,
     ):
         # self._logger = logging.getLogger(__name__)
         self.extrusionChangedListener = extrusionChangedListener
-        self.max_extruders = 10
         self.g90_extruder = False
 
         self.scale = 1.0  # mm or inch
@@ -174,7 +185,30 @@ class Odometer:
             self.totalExtrusionTraveleing = [0.0]
         else:
             self.totalExtrusionTraveleing = totalExtrusionTraveleing
+        # How often each tool head was picked up, and filament changes on one nozzle.
+        self.toolChanges = list(toolChanges) if toolChanges else [0]
+        self.filamentChanges = filamentChanges or 0
+        self.tools = 1
+        self.filamentChanger = False
         self.reset()
+        self.setTools(tools, filamentChanger)
+
+    def setTools(self, tools=1, filamentChanger=False):
+        """Sets the tool heads and whether one nozzle takes filament from a changer.
+
+        With several heads T<n> picks up head n; with one head and a changer it
+        selects a filament slot; otherwise it is ignored.
+        """
+        self.tools = max(1, int(tools or 1))
+        self.filamentChanger = bool(filamentChanger) and self.tools == 1
+        self._ensureTools(self.tools)
+        if self.currentExtruder >= self.tools:
+            self.currentExtruder = 0
+        self.forgetTool()
+
+    def forgetTool(self):
+        """The selected head or slot is unknown again: the next T<n> only sets it."""
+        self.activeTool = None
 
     def set_g90_extruder(self, flag=False):
         self.g90_extruder = flag
@@ -184,7 +218,9 @@ class Odometer:
         self.totalExtrusion = [0.0]
         self.lastTotalExtrusion = [0.0]
         self.maxExtrusion = [0.0]
-        self.currentExtruder = 0  # Tool Id
+        self.currentExtruder = 0  # Tool head the extrusion is booked on
+        # Selected head or filament slot, None while unknown.
+        self.activeTool = None
         self.relativeE = False
         self.relativeMode = False
         self.duplicationMode = False
@@ -192,6 +228,7 @@ class Odometer:
         self.arcPlane = "G17"
         self.lastPos = Vector3D(0.0, 0.0, 0.0)
         self.pos = Vector3D(0.0, 0.0, 0.0)
+        self._ensureTools(self.tools)
         # self.totalAxisTraveling = Vector3D(0.0, 0.0, 0.0)
         # self.totalExtrusionTraveleing = [0.0]
         # self._fireExtrusionChangedEvent()
@@ -204,6 +241,34 @@ class Odometer:
         # 	self.totalExtrusion[toolIndex] = 0.0
         # yes, it it changed, but the UI should present last used value self._fireExtrusionChangedEvent()
         pass
+
+    def _ensureTools(self, count):
+        """Makes every per-head list at least count long."""
+        for values in (
+            self.currentE,
+            self.totalExtrusion,
+            self.lastTotalExtrusion,
+            self.maxExtrusion,
+            self.totalExtrusionTraveleing,
+        ):
+            values.extend([0.0] * (count - len(values)))
+        self.toolChanges.extend([0] * (count - len(self.toolChanges)))
+
+    def _selectTool(self, number):
+        """T<n>: picks up head n or selects filament slot n; counts a real change."""
+        if self.tools > 1:
+            if number >= self.tools:
+                return
+            if self.activeTool is not None and number != self.activeTool:
+                self.toolChanges[number] += 1
+            self.activeTool = number
+            self.currentExtruder = number
+        elif self.filamentChanger:
+            if number > MAX_FILAMENT_SLOT:
+                return
+            if self.activeTool is not None and number != self.activeTool:
+                self.filamentChanges += 1
+            self.activeTool = number
 
     def processGCodeLine(self, line):
 
@@ -223,7 +288,13 @@ class Odometer:
                 gcode = values["codeT"]
 
         # G codes
-        if gcode in ("G0", "G1"):  # Move
+        if gcode == "T":  # Tool change
+            self._selectTool(int(values["tool"]))
+        elif gcode is None and self.tools > 1:
+            activate = regex_activate_extruder.search(line)
+            if activate:
+                self._selectTool(int(activate.group("tool") or 0))
+        elif gcode in ("G0", "G1"):  # Move
             x = self._getCodeFloat(line, "X")
             y = self._getCodeFloat(line, "Y")
             z = self._getCodeFloat(line, "Z")
@@ -414,6 +485,12 @@ class Odometer:
     def getTotalExtrusionTraveling(self):
         return self.totalExtrusionTraveleing
 
+    def getToolChanges(self):
+        return self.toolChanges
+
+    def getFilamentChanges(self):
+        return self.filamentChanges
+
     def _fireExtrusionChangedEvent(self):
         if self.extrusionChangedListener != None:
             self.extrusionChangedListener(self.getExtrusionAmount())
@@ -422,18 +499,22 @@ class Odometer:
         result = []
         for toolIndex in range(len(totalExtrusion)):
             total = totalExtrusion[toolIndex]
-            last = lastTotalExtrusion[toolIndex]
+            last = (
+                lastTotalExtrusion[toolIndex]
+                if toolIndex < len(lastTotalExtrusion)
+                else 0.0
+            )
             result.append(abs(last - total))
         return result
 
     def _calcTotalExtrusionTraveling(
         self, currentExtrusionTraveling, totalExtrusionTraveleing
     ):
-        result = []
-        for toolIndex in range(len(currentExtrusionTraveling)):
-            currentTravel = currentExtrusionTraveling[toolIndex]
-            totalTravel = totalExtrusionTraveleing[toolIndex]
-            result.append(totalTravel + currentTravel)
+        # Heads beyond either list keep their total or count from zero.
+        result = list(totalExtrusionTraveleing)
+        result.extend([0.0] * (len(currentExtrusionTraveling) - len(result)))
+        for toolIndex, currentTravel in enumerate(currentExtrusionTraveling):
+            result[toolIndex] += currentTravel
         return result
 
     def _getCodeInt(self, line, code):

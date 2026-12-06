@@ -5,6 +5,7 @@ import zipfile
 import pytest
 
 from octoprint_MaintenanceManagerProPlus.utils import gcodefile
+from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
 
 LINES = [
     "; header with X99 Y99 in a comment\n",
@@ -31,14 +32,20 @@ def travel(values):
     return pytest.approx(values, abs=1e-9)
 
 
+def axes(taken):
+    """x, y, z and the extrusion of all heads from a take()."""
+    x, y, z, extrusion, _changes, _filament = taken
+    return (x, y, z, sum(extrusion))
+
+
 # ~~ cursor
 
 
 def test_the_whole_file_counts_every_move_and_skips_comments(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, LINES)))
     cursor.advanceToEnd()
-    assert cursor.take() == travel((10, 10, 0.4, 3))
-    assert cursor.take() == travel((0, 0, 0, 0))
+    assert axes(cursor.take()) == travel((10, 10, 0.4, 3))
+    assert axes(cursor.take()) == travel((0, 0, 0, 0))
     cursor.close()
 
 
@@ -46,44 +53,44 @@ def test_only_lines_that_end_before_the_offset_count(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, LINES)))
     # Ends in the middle of the second move.
     cursor.advanceTo(offsetAfter(LINES, 4) + 5)
-    assert cursor.take() == travel((10, 0, 0, 1))
+    assert axes(cursor.take()) == travel((10, 0, 0, 1))
     assert cursor.offset == offsetAfter(LINES, 4)
 
     cursor.advanceTo(offsetAfter(LINES, 5))
-    assert cursor.take() == travel((0, 10, 0, 2))
+    assert axes(cursor.take()) == travel((0, 10, 0, 2))
     cursor.close()
 
 
 def test_the_offset_never_goes_back(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, LINES)))
     cursor.advanceTo(offsetAfter(LINES, 5))
-    cursor.take()
+    axes(cursor.take())
     cursor.advanceTo(offsetAfter(LINES, 2))
-    assert cursor.take() == travel((0, 0, 0, 0))
+    assert axes(cursor.take()) == travel((0, 0, 0, 0))
     cursor.close()
 
 
 def test_skip_follows_the_position_without_counting(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, LINES)))
     cursor.skipTo(offsetAfter(LINES, 4))
-    assert cursor.take() == travel((0, 0, 0, 0))
+    assert axes(cursor.take()) == travel((0, 0, 0, 0))
     cursor.advanceToEnd()
     # From X10 Y0 on, as if the first move had been seen.
-    assert cursor.take() == travel((0, 10, 0.4, 2))
+    assert axes(cursor.take()) == travel((0, 10, 0.4, 2))
     cursor.close()
 
 
 def test_arcs_count_along_the_curve(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, ["G2 X20 Y0 I10 J0\n"])))
     cursor.advanceToEnd()
-    assert cursor.take() == travel((20, 20, 0, 0))
+    assert axes(cursor.take()) == travel((20, 20, 0, 0))
     cursor.close()
 
 
 def test_a_last_line_without_newline_counts_at_the_end(tmp_path):
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, ["G1 X5\n", "G1 X8"])))
     cursor.advanceToEnd()
-    assert cursor.take() == travel((8, 0, 0, 0))
+    assert axes(cursor.take()) == travel((8, 0, 0, 0))
     cursor.close()
 
 
@@ -165,3 +172,12 @@ def test_a_plain_gcode_file_is_copied(tmp_path):
     target = str(tmp_path / "out.gcode")
     gcodefile.extractGcode(source, 1, target)
     assert (tmp_path / "out.gcode").read_text() == "".join(LINES)
+
+
+def test_take_hands_out_extrusion_and_changes_per_tool_head(tmp_path):
+    lines = ["M83\n", "T0\n", "G1 E1\n", "T1\n", "G1 E2\n", "T0\n"]
+    cursor = gcodefile.GCodeCursor(str(write(tmp_path, lines)), Odometer(tools=2))
+    cursor.advanceTo(offsetAfter(lines, 5))
+    assert cursor.take() == (0, 0, 0, [1, 2], [0, 1], 0)
+    cursor.advanceToEnd()
+    assert cursor.take() == (0, 0, 0, [0, 0], [1, 0], 0)

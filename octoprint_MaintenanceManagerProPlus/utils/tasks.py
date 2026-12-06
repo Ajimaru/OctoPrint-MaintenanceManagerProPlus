@@ -13,10 +13,16 @@ STATUS_DUE = "due"
 STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
 # Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>",
-# fans as "fan:<id>".
+# fans as "fan:<id>". "extrusion" is the first tool head, the others follow as
+# "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
+EXTRUSION = "extrusion"
+EXTRUSION_PREFIX = "extrusion:"
+TOOL_CHANGES_PREFIX = "toolChanges:"
+FILAMENT_CHANGES = "filamentChanges"
+TOOL_PREFIX = "tool"
 
 NAME_MAX_LENGTH = 100
 NOTES_MAX_LENGTH = 2000
@@ -33,6 +39,43 @@ class TaskValidationError(ValueError):
         self.messages = list(messages)
 
 
+def extrusionKey(index):
+    """The extrusion counter of a tool head; the first one is plain "extrusion"."""
+    return EXTRUSION if index == 0 else "%s%s%d" % (EXTRUSION_PREFIX, TOOL_PREFIX, index)
+
+
+def toolChangesKey(index):
+    """The counter of how often a tool head was picked up."""
+    return "%s%s%d" % (TOOL_CHANGES_PREFIX, TOOL_PREFIX, index)
+
+
+def toolIndex(key, prefix):
+    """The head number of a key like "<prefix>tool<n>", or None."""
+    if not isinstance(key, str) or not key.startswith(prefix + TOOL_PREFIX):
+        return None
+    digits = key[len(prefix) + len(TOOL_PREFIX) :]
+    if not digits.isdigit() or (len(digits) > 1 and digits[0] == "0"):
+        return None
+    return int(digits)
+
+
+def extrusionIndex(key):
+    """The head number of an extrusion counter, or None."""
+    if key == EXTRUSION:
+        return 0
+    index = toolIndex(key, EXTRUSION_PREFIX)
+    return index if index else None
+
+
+def toolChangesIndex(key):
+    return toolIndex(key, TOOL_CHANGES_PREFIX)
+
+
+def _listValue(values, index):
+    values = values or []
+    return values[index] if index is not None and index < len(values) else None
+
+
 def counterValue(counters, key):
     """The current value of a trigger counter, or None if the snapshot lacks it."""
     if not counters or not key:
@@ -41,10 +84,11 @@ def counterValue(counters, key):
         value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX) :])
     elif key.startswith(FAN_PREFIX):
         value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
-    elif key == "extrusion":
-        extrusion = counters.get("extrusion") or []
-        value = extrusion[0] if extrusion else None
-    elif key in FIXED_COUNTERS:
+    elif key == EXTRUSION or key.startswith(EXTRUSION_PREFIX):
+        value = _listValue(counters.get("extrusion"), extrusionIndex(key))
+    elif key.startswith(TOOL_CHANGES_PREFIX):
+        value = _listValue(counters.get("toolChanges"), toolChangesIndex(key))
+    elif key == FILAMENT_CHANGES or key in FIXED_COUNTERS:
         value = counters.get(key)
     else:
         value = None
@@ -53,16 +97,26 @@ def counterValue(counters, key):
 
 def availableCounters(counters, active=None):
     """The counters a task can use: the counted ones (active, printer setup), or
-    without a setup the fixed ones and every heater and fan counted so far."""
+    without a setup the fixed ones and every heater, fan and tool head counted so far."""
     if active is not None:
         return list(active)
-    heaters = sorted((counters or {}).get("heaterTime") or {})
-    fans = sorted((counters or {}).get("fanTime") or {})
-    return (
+    counters = counters or {}
+    heaters = sorted(counters.get("heaterTime") or {})
+    fans = sorted(counters.get("fanTime") or {})
+    heads = len(counters.get("extrusion") or [])
+    changes = len(counters.get("toolChanges") or [])
+    keys = (
         list(FIXED_COUNTERS)
+        + [extrusionKey(index) for index in range(1, heads)]
         + [HEATER_PREFIX + name for name in heaters]
         + [FAN_PREFIX + name for name in fans]
     )
+    # Changes count only between several heads.
+    if changes > 1:
+        keys += [toolChangesKey(index) for index in range(changes)]
+    if counters.get(FILAMENT_CHANGES):
+        keys.append(FILAMENT_CHANGES)
+    return keys
 
 
 def triggerValues(counters):

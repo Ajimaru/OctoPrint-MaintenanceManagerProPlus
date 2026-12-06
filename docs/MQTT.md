@@ -24,7 +24,7 @@ without the instance name:
 
 ## Payloads
 
-Counters in seconds and millimetres, heater times by OctoPrint's heater name, fan times by
+Counters in seconds, millimetres and counts, heater times by OctoPrint's heater name, fan times by
 the fan's id in the printer setup (the Klipper name, `part`/`aux`/`chamber`/`heatbreak` on
 Bambu printers, `fan<P>` and `hotend<n>` on serial ones), dates in ISO 8601 with the local
 offset:
@@ -36,6 +36,8 @@ offset:
   "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
   "heater_on_time": {"bed": 5400, "tool0": 4000},
   "fan_on_time": {"fan0": 3000, "hotend0": 4100},
+  "extrusion": {"tool1": 20.5},
+  "tool_changes": {"tool0": 3, "tool1": 4},
   "job": {
     "started": "2026-11-29T14:02:00+01:00",
     "ended": "2026-11-29T14:12:00+01:00",
@@ -50,6 +52,10 @@ offset:
   "_timestamp": 1764347000.5
 }
 ```
+
+`axis_movement.e` is the first tool head; further heads follow in `extrusion`, the tool
+changes per head in `tool_changes` (only with several heads) and the filament changes of a
+single nozzle in `filament_changes`. Counters that are switched off are left out.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
 job, with `since` for the last reset. A reset is published at once.
@@ -106,9 +112,10 @@ with its own broker it never sees the messages.
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
-- sensors for the print time, the X, Y and Z axis, the extruder, the on-time of every
+- sensors for the print time, the X, Y and Z axis, each extruder, the on-time of every
   heater and the run time of every counted fan (seconds and millimetres; Home Assistant can
-  show them in hours or metres), and the tracking start
+  show them in hours or metres), the tool changes per head and the filament changes, and
+  the tracking start
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date

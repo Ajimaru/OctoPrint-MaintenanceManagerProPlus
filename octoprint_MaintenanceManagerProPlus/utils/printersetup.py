@@ -9,7 +9,15 @@ import re
 
 from octoprint_MaintenanceManagerProPlus.utils import fantime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
-from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    EXTRUSION_PREFIX,
+    FAN_PREFIX,
+    FILAMENT_CHANGES,
+    HEATER_PREFIX,
+    TOOL_CHANGES_PREFIX,
+    extrusionKey,
+    toolChangesKey,
+)
 
 AUTO = "auto"
 
@@ -28,7 +36,8 @@ CONNECTOR_BAMBU = "bambu"
 CONNECTOR_MOONRAKER = "moonraker"
 
 # Fed by OctoPrint's G-code sent hook, which only the serial connector calls; on
-# Bambu and Moonraker worked out from the print file instead.
+# Bambu and Moonraker worked out from the print file instead. Extrusion and tool
+# changes of the other heads and filament changes come the same way.
 GCODE_COUNTERS = ("axisX", "axisY", "axisZ", "extrusion")
 GCODE_CONNECTORS = (CONNECTOR_SERIAL, CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
 FILE_CONNECTORS = (CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
@@ -348,18 +357,52 @@ def fanList(facts, profile=None):
     return [fan for _, fan in sorted(enumerate(fans), key=order)]
 
 
+def isGcodeCounter(key):
+    """Whether the counter is worked out from G-code, sent or in the print file."""
+    return (
+        key in GCODE_COUNTERS
+        or key == FILAMENT_CHANGES
+        or key.startswith(EXTRUSION_PREFIX)
+        or key.startswith(TOOL_CHANGES_PREFIX)
+    )
+
+
 def counterAvailable(key, connector):
     """Whether this connection can feed the counter; an unknown one feeds all."""
-    if key in GCODE_COUNTERS and connector and connector not in GCODE_CONNECTORS:
+    if not isGcodeCounter(key):
+        return True
+    if connector and connector not in GCODE_CONNECTORS:
+        return False
+    # A Bambu file names filament slots only, never the nozzle.
+    if connector == CONNECTOR_BAMBU and (
+        key.startswith(EXTRUSION_PREFIX) or key.startswith(TOOL_CHANGES_PREFIX)
+    ):
         return False
     return True
 
 
 def counterNote(key, connector):
     """What to know about where the counter comes from on this connection, or None."""
-    if key in GCODE_COUNTERS and connector in FILE_CONNECTORS:
+    if isGcodeCounter(key) and connector in FILE_CONNECTORS:
         return NOTE_PRINT_FILE
     return None
+
+
+def effectiveProperty(facts, overrides, name):
+    """A property's value: the user's choice, else as detected (see propertiesPayload)."""
+    value = cleanOverrides(overrides).get(name, AUTO)
+    if value != AUTO:
+        return value
+    return propertiesPayload(facts)[name]["value"]
+
+
+def hasFilamentChanger(facts, overrides=None):
+    return effectiveProperty(facts, overrides, "filamentChanger") not in (None, "none")
+
+
+def toolConfig(profile, facts, overrides=None):
+    """(tool heads, filament changer) for the odometer, see Odometer.setTools()."""
+    return profileTools(profile), hasFilamentChanger(facts, overrides)
 
 
 def profileTools(profile):
@@ -371,7 +414,7 @@ def profileTools(profile):
     return 1 if extruder.get("sharedNozzle") else count
 
 
-def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
+def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), overrides=None):
     """The counted parts with their counters, in display order.
 
     Each counter: key, available (the connection feeds it), reason when not,
@@ -414,13 +457,16 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
             "counters": [counter("axisX"), counter("axisY"), counter("axisZ")],
         },
     ]
-    for index in range(profileTools(profile)):
+    tools = profileTools(profile)
+    for index in range(tools):
         counters = []
         name = "tool%d" % index
         if name in heaters:
             counters.append(counter(HEATER_PREFIX + name))
-        if index == 0:
-            counters.append(counter("extrusion"))
+        counters.append(counter(extrusionKey(index)))
+        # A head is picked up only where there are several.
+        if tools > 1:
+            counters.append(counter(toolChangesKey(index)))
         parts.append(
             {
                 "key": name,
@@ -450,6 +496,19 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
                 "counters": [counter(HEATER_PREFIX + "chamber")],
             }
         )
+    # Bambu selects filament slots on every nozzle; elsewhere only one nozzle takes
+    # filament from a changer.
+    if hasFilamentChanger(facts, overrides) and (
+        tools == 1 or connector == CONNECTOR_BAMBU
+    ):
+        parts.append(
+            {
+                "key": "filamentChanger",
+                "source": SOURCE_PRINTER,
+                "detail": None,
+                "counters": [counter(FILAMENT_CHANGES)],
+            }
+        )
     fans = fanList(facts, profile)
     if fans:
         parts.append(
@@ -470,11 +529,13 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
     return parts
 
 
-def activeCounters(profile, facts, disabled=(), enabled=()):
+def activeCounters(profile, facts, disabled=(), enabled=(), overrides=None):
     """The keys of every counter that is counted, shown and published."""
     return [
         entry["key"]
-        for part in buildParts(profile, facts, disabled, enabled=enabled)
+        for part in buildParts(
+            profile, facts, disabled, enabled=enabled, overrides=overrides
+        )
         for entry in part["counters"]
         if entry["enabled"]
     ]

@@ -7,6 +7,9 @@ import os
 import sqlite3
 from datetime import datetime
 
+import pytest
+from peewee import OperationalError
+
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     CURRENT_DATABASE_SCHEME_VERSION,
     DATABASE_FILE_NAME,
@@ -25,6 +28,8 @@ VALUES = {
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan": 1200, "e0_nozzle_fan": 3000},
 }
@@ -815,7 +820,11 @@ def test_a_scheme_6_database_gets_the_printer_setup_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 8" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert manager.loadPrinterSetup() is None
     manager.savePrinterSetup({"connector": "serial"}, datetime(2026, 11, 30))
@@ -861,7 +870,112 @@ def test_a_scheme_7_database_gets_the_fan_time_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 8" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == {**VALUES, "fanTime": {}}
     manager.saveCounters(VALUES)
     assert manager.loadCounters() == VALUES
+
+
+# ~~ tool heads and scheme 9
+
+
+def counter_columns(folder):
+    return [row[1] for row in query(folder, "PRAGMA table_info(mmpp_countersmodel)")]
+
+
+def make_scheme_8_database(
+    folder, extrusion=152.3, instances=("K9",), keepNewParts=False
+):
+    """A database as scheme version 8 left it: extrusion of T0 in a counter column."""
+    for instance in instances:
+        manager = open_manager(folder, instance)
+        manager.saveCounters(VALUES)
+        manager.close()
+    connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
+    with connection:
+        if not keepNewParts:
+            connection.execute("DROP TABLE mmpp_toolcountersmodel")
+            connection.execute(
+                "ALTER TABLE mmpp_countersmodel DROP COLUMN filamentChanges"
+            )
+        connection.execute(
+            "ALTER TABLE mmpp_countersmodel ADD COLUMN extrusionT0 REAL NOT NULL DEFAULT 0"
+        )
+        connection.execute("UPDATE mmpp_countersmodel SET extrusionT0 = ?", (extrusion,))
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='8' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+
+def test_a_fresh_database_keeps_extrusion_per_tool_head(tmp_path):
+    manager = open_manager(tmp_path)
+    assert "extrusionT0" not in counter_columns(tmp_path)
+    assert "filamentChanges" in counter_columns(tmp_path)
+
+    values = {
+        **VALUES,
+        "extrusion": [152.3, 20.5, 0.0, 4.0],
+        "toolChanges": [3, 4, 0, 1],
+        "filamentChanges": 7,
+    }
+    manager.saveCounters(values)
+    assert manager.loadCounters() == values
+    assert query(
+        tmp_path,
+        "SELECT tool, extrusion, toolChanges FROM mmpp_toolcountersmodel ORDER BY tool",
+    ) == [(0, 152.3, 3), (1, 20.5, 4), (2, 0.0, 0), (3, 4.0, 1)]
+
+
+def test_tool_heads_of_each_instance_are_kept_apart(tmp_path):
+    open_manager(tmp_path, "K9").saveCounters(VALUES)
+    u1 = open_manager(tmp_path, "U1")
+    u1.saveCounters({**VALUES, "extrusion": [1.0, 2.0], "toolChanges": [0, 1]})
+
+    assert open_manager(tmp_path, "K9").loadCounters()["extrusion"] == [152.3]
+    assert u1.loadCounters()["toolChanges"] == [0, 1]
+
+
+def test_a_scheme_8_database_moves_the_extrusion_to_the_tool_heads(tmp_path, caplog):
+    make_scheme_8_database(tmp_path, instances=("K9", "U1"))
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 9" in caplog.text
+    assert "extrusionT0" not in counter_columns(tmp_path)
+    assert manager.loadCounters() == VALUES
+    assert open_manager(tmp_path, "U1").loadCounters()["extrusion"] == [152.3]
+    assert query(
+        tmp_path,
+        "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
+    ) == [("9",)]
+
+
+def test_the_scheme_9_upgrade_keeps_tool_heads_already_there(tmp_path):
+    # Tool head rows and the filament change column left by an earlier attempt.
+    make_scheme_8_database(tmp_path, extrusion=1.0, keepNewParts=True)
+
+    manager = open_manager(tmp_path)
+
+    assert "extrusionT0" not in counter_columns(tmp_path)
+    assert manager.loadCounters() == VALUES
+
+
+def test_a_failed_scheme_9_upgrade_leaves_the_counters_unreadable(tmp_path, monkeypatch):
+    make_scheme_8_database(tmp_path)
+
+    def broken(self):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(DatabaseManager, "_upgradeFrom8To9", broken)
+    manager = open_manager(tmp_path)
+
+    # TrackingService then writes nothing, so the old extrusion stays.
+    with pytest.raises(OperationalError):
+        manager.loadCounters()
+    assert query(tmp_path, "SELECT extrusionT0 FROM mmpp_countersmodel") == [(152.3,)]

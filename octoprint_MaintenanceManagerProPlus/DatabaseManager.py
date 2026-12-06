@@ -23,6 +23,9 @@ from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
 from octoprint_MaintenanceManagerProPlus.models.PrinterSetupModel import (
     PrinterSetupModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.ToolCountersModel import (
+    ToolCountersModel,
+)
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
 from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
@@ -30,7 +33,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 8
+CURRENT_DATABASE_SCHEME_VERSION = 9
 
 MODELS = [
     PluginMetaDataModel,
@@ -42,6 +45,7 @@ MODELS = [
     TripModel,
     PrinterSetupModel,
     FanTimeModel,
+    ToolCountersModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -61,6 +65,8 @@ TASK_FIELDS = (
 )
 # Task columns added by scheme 5.
 SCHEME_5_TASK_COLUMNS = ("alerts", "alertedStatus", "alertedAt")
+# Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
+LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = ("doneAt", "note", "counter", "counterUsed", "secondsUsed")
 # Journal files belong to their database and move with it.
@@ -118,13 +124,26 @@ class DatabaseManager:
                 FanTimeModel.instanceName == self.instanceName
             )
             fanTime = {fan.fan: fan.seconds for fan in fans}
+            tools = ToolCountersModel.select().where(
+                ToolCountersModel.instanceName == self.instanceName
+            )
+            heads = {tool.tool: tool for tool in tools}
+        count = max(heads) + 1 if heads else 1
         return {
             "trackingStarted": row.trackingStarted,
             "printTime": row.printTime,
             "axisX": row.axisX,
             "axisY": row.axisY,
             "axisZ": row.axisZ,
-            "extrusion": [row.extrusionT0],
+            "extrusion": [
+                heads[index].extrusion if index in heads else 0.0
+                for index in range(count)
+            ],
+            "toolChanges": [
+                heads[index].toolChanges if index in heads else 0
+                for index in range(count)
+            ],
+            "filamentChanges": row.filamentChanges,
             "heaterTime": heaterTime,
             "fanTime": fanTime,
         }
@@ -137,9 +156,11 @@ class DatabaseManager:
             "axisX": values["axisX"],
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
-            "extrusionT0": values["extrusion"][0],
+            "filamentChanges": values.get("filamentChanges") or 0,
             "updated": datetime.now(),
         }
+        extrusion = list(values.get("extrusion") or [])
+        toolChanges = list(values.get("toolChanges") or [])
         with self._database.connection_context():
             with self._database.atomic():
                 # Update, else insert: works the same on every database backend.
@@ -154,6 +175,13 @@ class DatabaseManager:
                     self._saveHeaterTime(heater, seconds, fields["updated"])
                 for fan, seconds in values.get("fanTime", {}).items():
                     self._saveFanTime(fan, seconds, fields["updated"])
+                for tool in range(max(len(extrusion), len(toolChanges))):
+                    self._saveToolCounters(
+                        tool,
+                        extrusion[tool] if tool < len(extrusion) else 0.0,
+                        toolChanges[tool] if tool < len(toolChanges) else 0,
+                        fields["updated"],
+                    )
                 self._saveUsageDay(values, fields["updated"])
 
     def loadCountersUpdated(self):
@@ -195,6 +223,26 @@ class DatabaseManager:
                 instanceName=self.instanceName,
                 fan=fan,
                 seconds=seconds,
+                updated=updated,
+            )
+
+    def _saveToolCounters(self, tool, extrusion, toolChanges, updated):
+        changed = (
+            ToolCountersModel.update(
+                extrusion=extrusion, toolChanges=toolChanges, updated=updated
+            )
+            .where(
+                (ToolCountersModel.instanceName == self.instanceName)
+                & (ToolCountersModel.tool == tool)
+            )
+            .execute()
+        )
+        if changed == 0:
+            ToolCountersModel.create(
+                instanceName=self.instanceName,
+                tool=tool,
+                extrusion=extrusion,
+                toolChanges=toolChanges,
                 updated=updated,
             )
 
@@ -456,6 +504,7 @@ class DatabaseManager:
             5: self._upgradeFrom5To6,
             6: self._upgradeFrom6To7,
             7: self._upgradeFrom7To8,
+            8: self._upgradeFrom8To9,
         }
         version = fromVersion
         try:
@@ -513,6 +562,35 @@ class DatabaseManager:
     def _upgradeFrom7To8(self):
         # The fan time table is new; create_tables has already made it.
         pass
+
+    def _upgradeFrom8To9(self):
+        # Extrusion moves to the new tool head table (made by create_tables), the
+        # filament change counter is a new column. Each part runs only if needed.
+        table = CountersModel._meta.table_name
+        existing = {column.name for column in self._database.get_columns(table)}
+        migrator = SchemaMigrator.from_database(self._database)
+        field = CountersModel._meta.fields["filamentChanges"]
+        if field.column_name not in existing:
+            migrate(migrator.add_column(table, field.column_name, field))
+        if LEGACY_EXTRUSION_COLUMN not in existing:
+            return
+        rows = self._database.execute_sql(
+            'SELECT "instanceName", "{}", "updated" FROM "{}"'.format(
+                LEGACY_EXTRUSION_COLUMN, table
+            )
+        ).fetchall()
+        for instanceName, extrusion, updated in rows:
+            own = (ToolCountersModel.instanceName == instanceName) & (
+                ToolCountersModel.tool == 0
+            )
+            if not ToolCountersModel.select().where(own).exists():
+                ToolCountersModel.create(
+                    instanceName=instanceName,
+                    tool=0,
+                    extrusion=extrusion or 0.0,
+                    updated=updated or datetime.now(),
+                )
+        migrate(migrator.drop_column(table, LEGACY_EXTRUSION_COLUMN))
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

@@ -26,6 +26,8 @@ class PrinterSetupService:
         self._detectedAt = None
         self._active = None
         self._toolConfig = None
+        # Motor model for the odometer (utils/kinematics.py), None for axes only.
+        self._motorModel = None
         # The serial firmware's capability report, by capability; None until it came.
         self._capabilities = None
         # A newer connect stops the reads of an older one.
@@ -84,6 +86,11 @@ class PrinterSetupService:
         with self._lock:
             return self._toolConfig or (1, False)
 
+    def motorModel(self):
+        """The motor model as last applied; None counts the axes only."""
+        with self._lock:
+            return self._motorModel
+
     def countedHeaters(self):
         """The OctoPrint heater names whose on-time is counted."""
         active = self.activeCounters() or []
@@ -109,10 +116,16 @@ class PrinterSetupService:
             profile, facts, self.disabled(), self.enabled(), overrides
         )
         tools = setup.toolConfig(profile, facts, overrides)
+        motorModel = setup.motorModel(facts, overrides)
         with self._lock:
-            changed = active != self._active or tools != self._toolConfig
+            changed = (
+                active != self._active
+                or tools != self._toolConfig
+                or motorModel != self._motorModel
+            )
             self._active = active
             self._toolConfig = tools
+            self._motorModel = motorModel
         if changed:
             self._logger.info("Counted: %s", ", ".join(active) or "nothing")
             self._plugin.on_counters_changed(active)

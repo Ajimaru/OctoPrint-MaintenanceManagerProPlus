@@ -7,13 +7,14 @@ changer, air filter, fans) and decides which counters it can feed at all.
 
 import re
 
-from octoprint_MaintenanceManagerProPlus.utils import fantime
+from octoprint_MaintenanceManagerProPlus.utils import fantime, kinematics
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     EXTRUSION_PREFIX,
     FAN_PREFIX,
     FILAMENT_CHANGES,
     HEATER_PREFIX,
+    MOTOR_PREFIX,
     TOOL_CHANGES_PREFIX,
     extrusionKey,
     toolChangesKey,
@@ -367,6 +368,7 @@ def isGcodeCounter(key):
     return (
         key in GCODE_COUNTERS
         or key == FILAMENT_CHANGES
+        or key.startswith(MOTOR_PREFIX)
         or key.startswith(EXTRUSION_PREFIX)
         or key.startswith(TOOL_CHANGES_PREFIX)
     )
@@ -410,6 +412,20 @@ def hasFilamentChanger(facts, overrides=None):
     return effectiveProperty(facts, overrides, "filamentChanger") not in (None, "none")
 
 
+def motorModel(facts, overrides=None):
+    """The motor model for the odometer (utils/kinematics.py), None for axes only.
+
+    Klipper's own kinematics name tells CoreXZ and hybrid kinematics apart from
+    CoreXY; it is used as long as the kinematics in use is the detected one.
+    """
+    detected = propertiesPayload(facts)["kinematics"]
+    value = effectiveProperty(facts, overrides, "kinematics")
+    detail = None
+    if value == detected["value"] and detected["source"] == SOURCE_PRINTER:
+        detail = detected["detail"]
+    return kinematics.modelOf(value, detail)
+
+
 def toolConfig(profile, facts, overrides=None):
     """(tool heads, filament changer) for the odometer, see Odometer.setTools()."""
     return profileTools(profile), hasFilamentChanger(facts, overrides)
@@ -429,8 +445,9 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), override
 
     Each counter: key, available (the connection feeds it), reason when not,
     note on where a counter comes from on this connection, defaultOn, enabled (available and switched on) and the number of open tasks
-    on it. A counter that is on by default is switched on unless in disabled, one
-    that is off by default only when in enabled.
+    on it; a motor counter also has the axes it follows (formula). A counter that is
+    on by default is switched on unless in disabled, one that is off by default only
+    when in enabled.
     """
     facts = facts or {}
     disabled = cleanDisabled(disabled)
@@ -453,6 +470,11 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), override
             **extra,
         }
 
+    motion = [counter("axisX"), counter("axisY"), counter("axisZ")]
+    for motor, coefficients in kinematics.motors(motorModel(facts, overrides)):
+        motion.append(
+            counter(MOTOR_PREFIX + motor, formula=kinematics.formula(coefficients))
+        )
     parts = [
         {
             "key": "printer",
@@ -464,7 +486,7 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), override
             "key": "motion",
             "source": SOURCE_PROFILE,
             "detail": None,
-            "counters": [counter("axisX"), counter("axisY"), counter("axisZ")],
+            "counters": motion,
         },
     ]
     tools = profileTools(profile)

@@ -5,6 +5,7 @@ import re
 
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
+    MOTOR_PREFIX,
     extrusionIndex,
     toolChangesIndex,
 )
@@ -122,6 +123,23 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
             )
         )
     keys = list(active or [])
+    for motor in sorted(
+        key[len(MOTOR_PREFIX) :] for key in keys if key.startswith(MOTOR_PREFIX)
+    ):
+        result.append(
+            (
+                "sensor",
+                "motor_" + objectIdPart(motor),
+                "state",
+                _counter(
+                    "Motor %s" % motor.upper(),
+                    "{{ value_json.get('motor_travel', {}).get('%s') }}" % motor,
+                    "distance",
+                    "mm",
+                    "mdi:cog",
+                ),
+            )
+        )
     heads = sorted(
         index
         for index in (extrusionIndex(key) for key in keys)

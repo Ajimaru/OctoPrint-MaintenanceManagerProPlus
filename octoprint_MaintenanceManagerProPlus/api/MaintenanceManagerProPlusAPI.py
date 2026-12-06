@@ -49,6 +49,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "filamentChanges": values.get("filamentChanges") or 0,
             "heaterTime": dict(values["heaterTime"]),
             "fanTime": dict(values.get("fanTime") or {}),
+            "motorTravel": dict(values.get("motorTravel") or {}),
         }
 
     @classmethod

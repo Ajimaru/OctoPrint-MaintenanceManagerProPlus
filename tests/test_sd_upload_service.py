@@ -16,11 +16,15 @@ GCODE = b"G90\nM83\nG28 ; home\nG1 X5 E1\nG1 X10 Y10 E1\n"
 
 
 class FakeTracking:
-    def __init__(self, tools=1, changer=False):
+    def __init__(self, tools=1, changer=False, motorModel=None):
         self.tools = (tools, changer)
+        self.model = motorModel
 
     def toolConfig(self):
         return self.tools
+
+    def motorModel(self):
+        return self.model
 
 
 class FakeClock:

@@ -1272,3 +1272,54 @@ test("a task on a switched off counter shows it off", () => {
     assert.equal(daysPart.off, false);
     assert.equal(rows[0].parts[0].kind, "days");
 });
+
+// ~~ motors of CoreXY and the like
+
+const MOTOR_LABELS = {...LABELS, motor: "Motor"};
+
+test("motors show in the table only, after the axes", () => {
+    const counters = {...COUNTERS, motorTravel: {b: 400, a: 1200}};
+    const trips = {
+        ...TRIPS,
+        a: {startedAt: 1, counters: {...JOB_COUNTERS, motorTravel: {a: 20}}}
+    };
+    const options = {labels: MOTOR_LABELS, locale: "en", timeFormat: "dhms"};
+    const tableRows = format.counterTable(counters, trips, options);
+    const labels = tableRows.map((row) => row.label);
+
+    assert.deepEqual(
+        labels.slice(labels.indexOf("Z axis"), labels.indexOf("Z axis") + 3),
+        ["Z axis", "Motor A", "Motor B"]
+    );
+    assert.deepEqual(tableRows[labels.indexOf("Motor A")].cells, [
+        "1.200 m",
+        "0 mm",
+        "20 mm",
+        "0 mm"
+    ]);
+    assert.ok(
+        format
+            .counterRows(counters, options)
+            .every((row) => row.label.indexOf("Motor") === -1)
+    );
+});
+
+test("only the counted motors show and name the task counters", () => {
+    const rowsShown = format.counterTable(
+        {...COUNTERS, motorTravel: {a: 1, b: 2}},
+        null,
+        {
+            labels: MOTOR_LABELS,
+            locale: "en",
+            timeFormat: "dhms",
+            active: ["printTime", "motor:b"]
+        }
+    );
+    assert.deepEqual(
+        rowsShown.map((row) => row.label),
+        ["Print time", "Motor B"]
+    );
+    assert.equal(format.counterLabel("motor:a", MOTOR_LABELS, 1), "Motor A");
+    assert.equal(format.counterKind("motor:a"), "distance");
+    assert.equal(format.dialogUnit("motor:b"), "m");
+});

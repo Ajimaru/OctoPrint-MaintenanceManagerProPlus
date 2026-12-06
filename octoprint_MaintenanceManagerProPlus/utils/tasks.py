@@ -13,11 +13,12 @@ STATUS_DUE = "due"
 STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
 # Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>",
-# fans as "fan:<id>". "extrusion" is the first tool head, the others follow as
+# fans as "fan:<id>", motors that drive several axes as "motor:<id>". "extrusion" is the first tool head, the others follow as
 # "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
+MOTOR_PREFIX = "motor:"
 EXTRUSION = "extrusion"
 EXTRUSION_PREFIX = "extrusion:"
 TOOL_CHANGES_PREFIX = "toolChanges:"
@@ -84,6 +85,8 @@ def counterValue(counters, key):
         value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX) :])
     elif key.startswith(FAN_PREFIX):
         value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
+    elif key.startswith(MOTOR_PREFIX):
+        value = (counters.get("motorTravel") or {}).get(key[len(MOTOR_PREFIX) :])
     elif key == EXTRUSION or key.startswith(EXTRUSION_PREFIX):
         value = _listValue(counters.get("extrusion"), extrusionIndex(key))
     elif key.startswith(TOOL_CHANGES_PREFIX):
@@ -97,12 +100,14 @@ def counterValue(counters, key):
 
 def availableCounters(counters, active=None):
     """The counters a task can use: the counted ones (active, printer setup), or
-    without a setup the fixed ones and every heater, fan and tool head counted so far."""
+    without a setup the fixed ones and every heater, fan, motor and tool head counted
+    so far."""
     if active is not None:
         return list(active)
     counters = counters or {}
     heaters = sorted(counters.get("heaterTime") or {})
     fans = sorted(counters.get("fanTime") or {})
+    motors = sorted(counters.get("motorTravel") or {})
     heads = len(counters.get("extrusion") or [])
     changes = len(counters.get("toolChanges") or [])
     keys = (
@@ -110,6 +115,7 @@ def availableCounters(counters, active=None):
         + [extrusionKey(index) for index in range(1, heads)]
         + [HEATER_PREFIX + name for name in heaters]
         + [FAN_PREFIX + name for name in fans]
+        + [MOTOR_PREFIX + name for name in motors]
     )
     # Changes count only between several heads.
     if changes > 1:

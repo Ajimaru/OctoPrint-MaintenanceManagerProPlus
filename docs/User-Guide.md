@@ -31,6 +31,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
 | Fan run time | how long each fan ran at any speed above zero, printing or not |
 | Axis travel | the distance moved on X, Y and Z, each axis on its own (a diagonal move adds to both X and Y) |
+| Motor travel | on CoreXY, CoreXZ and hybrid kinematics: how far each motor that drives two axes moved its belt (CoreXY: motor A follows X+Y, motor B X-Y) |
 | Extruder travel | the distance each tool head's extruder motor moved, retractions included, so not the filament used |
 | Tool changes | how often each tool head was picked up, on printers with several heads |
 | Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle |
@@ -140,8 +141,8 @@ language. Times read `1d 04h 05m 09s`, or `28:05:09` (see [Display](Configuratio
 The list shows the maintenance tasks, most urgent first, each with a progress bar per
 trigger:
 
-- **Counter**: print time, a heater, a fan, an axis, an extruder, the tool or filament
-  changes, every so many hours, metres or changes since the task was last done.
+- **Counter**: print time, a heater, a fan, an axis, a motor, an extruder, the tool or
+  filament changes, every so many hours, metres or changes since the task was last done.
 - **Days**: every so many days.
 - **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
   hours or every 180 days".

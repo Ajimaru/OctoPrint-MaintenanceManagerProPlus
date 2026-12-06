@@ -184,10 +184,10 @@ class JobTravelService:
             cursor.advanceToEnd()
         else:
             cursor.advanceTo(self._target(job, job.marks))
-        x, y, z, extrusion, toolChanges, filamentChanges = cursor.take()
-        if x or y or z or any(extrusion) or any(toolChanges) or filamentChanges:
+        x, y, z, extrusion, toolChanges, filamentChanges, motors = cursor.take()
+        if x or y or z or any(extrusion) or any(toolChanges) or filamentChanges or motors:
             self._trackingService.addTravel(
-                x, y, z, extrusion, toolChanges, filamentChanges
+                x, y, z, extrusion, toolChanges, filamentChanges, motors
             )
 
     def _target(self, job, marks):
@@ -391,12 +391,16 @@ class JobTravelService:
         return plate
 
     def _odometer(self, job):
-        """A fresh odometer with the printer's tool heads; on Bambu T<n> always
-        selects a filament slot, even on a printer with two nozzles."""
+        """A fresh odometer with the printer's tool heads and motors; on Bambu T<n>
+        always selects a filament slot, even on a printer with two nozzles."""
         tools, changer = self._trackingService.toolConfig()
         if job.connector == CONNECTOR_BAMBU:
             tools = 1
-        return Odometer(tools=tools, filamentChanger=changer)
+        return Odometer(
+            tools=tools,
+            filamentChanger=changer,
+            kinematicsModel=self._trackingService.motorModel(),
+        )
 
     # ~~ helpers
 

@@ -34,6 +34,7 @@ offset:
   "tracking_started_datetime": "2026-11-28T16:21:55+01:00",
   "total_print_time": 3600,
   "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
+  "motor_travel": {"a": 1420.6, "b": 980.2},
   "heater_on_time": {"bed": 5400, "tool0": 4000},
   "fan_on_time": {"fan0": 3000, "hotend0": 4100},
   "extrusion": {"tool1": 20.5},
@@ -55,7 +56,8 @@ offset:
 
 `axis_movement.e` is the first tool head; further heads follow in `extrusion`, the tool
 changes per head in `tool_changes` (only with several heads) and the filament changes of a
-single nozzle in `filament_changes`. Counters that are switched off are left out.
+single nozzle in `filament_changes`. `motor_travel` (millimetres per motor) is there on
+CoreXY, CoreXZ and hybrid kinematics only. Counters that are switched off are left out.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
 job, with `since` for the last reset. A reset is published at once.
@@ -112,10 +114,10 @@ with its own broker it never sees the messages.
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
-- sensors for the print time, the X, Y and Z axis, each extruder, the on-time of every
-  heater and the run time of every counted fan (seconds and millimetres; Home Assistant can
-  show them in hours or metres), the tool changes per head and the filament changes, and
-  the tracking start
+- sensors for the print time, the X, Y and Z axis, each motor that drives two axes, each
+  extruder, the on-time of every heater and the run time of every counted fan (seconds and
+  millimetres; Home Assistant can show them in hours or metres), the tool changes per head
+  and the filament changes, and the tracking start
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date

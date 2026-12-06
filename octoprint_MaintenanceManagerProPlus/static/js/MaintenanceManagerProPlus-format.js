@@ -93,6 +93,7 @@
     }
 
     var FAN_PREFIX = "fan:";
+    var MOTOR_PREFIX = "motor:";
     var EXTRUSION_PREFIX = "extrusion:";
     var TOOL_CHANGES_PREFIX = "toolChanges:";
     var FILAMENT_CHANGES = "filamentChanges";
@@ -186,6 +187,29 @@
         return serial ? labels.fan + " " + serial[1] : String(fan.id);
     }
 
+    // The motor ids to show: the counted ones (active) or, without a setup, those the
+    // counters know.
+    function motorIds(counters, active) {
+        var ids = {};
+        if (Array.isArray(active)) {
+            active.forEach(function (key) {
+                if (String(key).indexOf(MOTOR_PREFIX) === 0) {
+                    ids[key.slice(MOTOR_PREFIX.length)] = true;
+                }
+            });
+        } else {
+            Object.keys((counters && counters.motorTravel) || {}).forEach(function (id) {
+                ids[id] = true;
+            });
+        }
+        return Object.keys(ids).sort();
+    }
+
+    /** Names a motor that drives several axes: "Motor A". */
+    function motorLabel(id, labels) {
+        return labels.motor + " " + String(id).toUpperCase();
+    }
+
     // The fans of the printer setup (labels.fans) in their order, then fans that only
     // the counters know.
     function fanList(counters, labels) {
@@ -208,8 +232,8 @@
     // and how to read its value. active lists the counted keys (printer setup): only
     // those show, heaters included before they are reported. Without it heaters appear
     // once the printer has reported them. Hotends and extruders are numbered from 1
-    // unless the first one is the only one. Fans (labels.fans) and the tool and
-    // filament changes are only listed with withFans (the counter table).
+    // unless the first one is the only one. Fans (labels.fans), motors and the tool
+    // and filament changes are only listed with withFans (the counter table).
     function counterSpecs(counters, labels, active, withFans) {
         var heaters = {};
         Object.keys(counters.heaterTime || {}).forEach(function (name) {
@@ -316,6 +340,18 @@
             kind: "distance",
             value: field("axisZ")
         });
+        if (withFans) {
+            motorIds(counters, active).forEach(function (id) {
+                specs.push({
+                    key: MOTOR_PREFIX + id,
+                    label: motorLabel(id, labels),
+                    kind: "distance",
+                    value: function (values) {
+                        return (values.motorTravel || {})[id] || 0;
+                    }
+                });
+            });
+        }
         var heads = headIndices(counters.extrusion, active, extrusionIndex, 1);
         if (!heads.length) {
             heads = [0];
@@ -536,6 +572,9 @@
         head = toolChangesIndex(key);
         if (head !== null) {
             return numbered(labels.toolChanges, head, tools);
+        }
+        if (String(key).indexOf(MOTOR_PREFIX) === 0) {
+            return motorLabel(key.slice(MOTOR_PREFIX.length), labels);
         }
         if (String(key).indexOf(FAN_PREFIX) === 0) {
             var id = key.slice(FAN_PREFIX.length);

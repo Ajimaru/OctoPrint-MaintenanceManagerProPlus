@@ -68,8 +68,16 @@ def approx(values):
 
 
 def flat(delta):
-    x, y, z, extrusion, toolChanges, filamentChanges = delta
-    return [x, y, z, sum(extrusion), sum(toolChanges), filamentChanges]
+    x, y, z, extrusion, toolChanges, filamentChanges, motors = delta
+    return [
+        x,
+        y,
+        z,
+        sum(extrusion),
+        sum(toolChanges),
+        filamentChanges,
+        sum(motors.values()),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -192,17 +200,17 @@ def test_axes_and_extrusion_are_interpolated_between_points(tmp_path):
     cursor = sdprint.PointCursor(analysis)
 
     cursor.advanceTo(cursor.size // 2)
-    x, _, _, extrusion, _, filamentChanges = cursor.take()
+    x, _, _, extrusion, _, filamentChanges, _ = cursor.take()
     assert x == pytest.approx(50, abs=6)
     assert sum(extrusion) == pytest.approx(5, abs=0.6)
     # A change counts once the point after it is passed.
     assert filamentChanges == 0
 
     cursor.advanceToEnd()
-    rest, _, _, extrusion, _, filamentChanges = cursor.take()
+    rest, _, _, extrusion, _, filamentChanges, _ = cursor.take()
     assert x + rest == pytest.approx(100)
     assert filamentChanges == 1
-    assert cursor.take() == (0, 0, 0, [0.0], [0], 0)
+    assert cursor.take() == (0, 0, 0, [0.0], [0], 0, {})
 
 
 def test_the_cursor_never_goes_back_and_stops_at_the_end(tmp_path):
@@ -212,7 +220,7 @@ def test_the_cursor_never_goes_back_and_stops_at_the_end(tmp_path):
     total = flat(cursor.take())
     cursor.advanceTo(0)
     assert cursor.offset == cursor.size
-    assert flat(cursor.take()) == approx([0] * 6)
+    assert flat(cursor.take()) == approx([0] * 7)
 
     whole = sdprint.PointCursor(analysis)
     whole.advanceToEnd()
@@ -224,7 +232,7 @@ def test_skipping_hands_out_nothing(tmp_path):
     offsets = cardOffsets(LINES)
     cursor = sdprint.PointCursor(analysis)
     cursor.skipTo(offsets[3])
-    assert flat(cursor.take()) == approx([0] * 6)
+    assert flat(cursor.take()) == approx([0] * 7)
 
     cursor.advanceToEnd()
     odometer = Odometer()
@@ -244,5 +252,32 @@ def test_an_empty_file_counts_nothing(tmp_path):
     cursor = sdprint.PointCursor(analysis)
     assert cursor.size == 0
     cursor.advanceToEnd()
-    assert cursor.take() == (0.0, 0.0, 0.0, [], [], 0)
+    assert cursor.take() == (0.0, 0.0, 0.0, [], [], 0, {})
     assert sdprint.lineEnd(analysis, 100) == sdprint.DEFAULT_LINE_END
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_points_hold_the_motors_of_the_model(tmp_path):
+    analysis = sdprint.analyse(write(tmp_path, LINES), motorModel="corexy")
+    assert analysis["motorModel"] == "corexy"
+    cursor = sdprint.PointCursor(analysis)
+    cursor.advanceToEnd()
+    motors = cursor.take()[6]
+
+    odometer = Odometer(kinematicsModel="corexy")
+    for line in filter(None, map(process_gcode_line, LINES)):
+        odometer.processGCodeLine(line)
+    assert motors == approx(odometer.getMotorTravel())
+    assert sdprint.analyse(write(tmp_path, LINES))["motorModel"] is None
+
+
+def test_points_stored_before_motors_were_counted_hand_out_none(tmp_path):
+    analysis = sdprint.analyse(write(tmp_path, LINES), motorModel="corexy")
+    analysis["points"] = [point[: sdprint.MOTORS] for point in analysis["points"]]
+    cursor = sdprint.PointCursor(analysis)
+    cursor.advanceTo(cursor.size // 2)
+    assert cursor.take()[6] == {}
+    cursor.advanceToEnd()
+    assert cursor.take()[6] == {}

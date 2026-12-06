@@ -501,3 +501,35 @@ def test_a_filament_changer_has_one_sensor():
     assert sensor["name"] == "Filament changes"
     assert found["homeassistant/sensor/mmpp_k9/extruder/config"]["name"] == "Extruder"
     assert render(sensor["value_template"], counters) == "5"
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_counted_motors_are_in_the_message():
+    values = {
+        "printTime": 10,
+        "axisX": 1.0,
+        "axisY": 2.0,
+        "axisZ": 3.0,
+        "extrusion": [4.0],
+        "heaterTime": {},
+        "fanTime": {},
+        "motorTravel": {"a": 30.0, "b": 10.0},
+    }
+    assert mqttpayloads.mqttCounters(values, ["motor:a"])["motor_travel"] == {"a": 30.0}
+    assert mqttpayloads.mqttCounters(values)["motor_travel"] == {"a": 30.0, "b": 10.0}
+    assert "motor_travel" not in mqttpayloads.mqttCounters({**values, "motorTravel": {}})
+
+
+def test_one_sensor_per_counted_motor():
+    found = configs(active=["axisX", "motor:a", "motor:b"])
+
+    motor = found["homeassistant/sensor/mmpp_k9/motor_a/config"]
+    assert motor["name"] == "Motor A"
+    assert motor["device_class"] == "distance"
+    assert motor["unit_of_measurement"] == "mm"
+    assert motor["state_class"] == "total_increasing"
+    assert render(motor["value_template"], {"motor_travel": {"a": 1200.5}}) == "1200.5"
+    assert "homeassistant/sensor/mmpp_k9/motor_b/config" in found
+    assert not any("/motor_" in topic for topic in configs(active=["axisX"]))

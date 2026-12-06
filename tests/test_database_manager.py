@@ -32,6 +32,7 @@ VALUES = {
     "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan": 1200, "e0_nozzle_fan": 3000},
+    "motorTravel": {"a": 1780.0, "b": 440.0},
 }
 
 
@@ -647,6 +648,8 @@ def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):
         "heater:tool0": 4000.0,
         "fan:fan": 1200.0,
         "fan:e0_nozzle_fan": 3000.0,
+        "motor:a": 1780.0,
+        "motor:b": 440.0,
     }
 
 
@@ -946,14 +949,18 @@ def test_a_scheme_8_database_moves_the_extrusion_to_the_tool_heads(tmp_path, cap
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 9" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert "extrusionT0" not in counter_columns(tmp_path)
     assert manager.loadCounters() == VALUES
     assert open_manager(tmp_path, "U1").loadCounters()["extrusion"] == [152.3]
     assert query(
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
-    ) == [("9",)]
+    ) == [(str(CURRENT_DATABASE_SCHEME_VERSION),)]
 
 
 def test_the_scheme_9_upgrade_keeps_tool_heads_already_there(tmp_path):
@@ -979,3 +986,41 @@ def test_a_failed_scheme_9_upgrade_leaves_the_counters_unreadable(tmp_path, monk
     with pytest.raises(OperationalError):
         manager.loadCounters()
     assert query(tmp_path, "SELECT extrusionT0 FROM mmpp_countersmodel") == [(152.3,)]
+
+
+# ~~ motor travel and scheme 10
+
+
+def test_a_scheme_9_database_gets_the_motor_travel_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters({**VALUES, "motorTravel": {}})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_motortravelmodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='9' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 10" in caplog.text
+    assert manager.loadCounters() == {**VALUES, "motorTravel": {}}
+    manager.saveCounters(VALUES)
+    assert manager.loadCounters() == VALUES
+
+
+def test_motor_travel_is_kept_per_motor_and_instance(tmp_path):
+    k9 = open_manager(tmp_path, "K9")
+    k9.saveCounters({**VALUES, "motorTravel": {"a": 1.0}})
+    k9.saveCounters({**VALUES, "motorTravel": {"a": 2.0, "b": 3.0}})
+    u1 = open_manager(tmp_path, "U1")
+    u1.saveCounters({**VALUES, "motorTravel": {"a": 7.0}})
+
+    assert open_manager(tmp_path, "K9").loadCounters()["motorTravel"] == {
+        "a": 2.0,
+        "b": 3.0,
+    }
+    assert u1.loadCounters()["motorTravel"] == {"a": 7.0}

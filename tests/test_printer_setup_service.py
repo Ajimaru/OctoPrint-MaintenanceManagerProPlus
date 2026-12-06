@@ -167,6 +167,8 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
         "axisX",
         "axisY",
         "axisZ",
+        "motor:a",
+        "motor:b",
         "heater:tool0",
         "extrusion",
         "toolChanges:tool0",
@@ -434,3 +436,21 @@ def test_switched_on_fans_come_from_the_settings():
     service.initialize()
 
     assert [fan["id"] for fan in service.countedFans()] == ["fan0", "fan2"]
+
+
+def test_a_new_motor_model_alone_is_handed_on():
+    service, plugin, _ = make(U1_PROFILE, moonraker())
+    service.initialize()
+    service.detect()
+    assert service.motorModel() == "corexy"
+    changes = len(plugin.changes)
+
+    # Same counters, other motors: CoreXZ instead of CoreXY.
+    with service._lock:
+        service._facts["kinematics"] = {
+            **service._facts["kinematics"],
+            "detail": "corexz",
+        }
+    assert service.apply() is True
+    assert service.motorModel() == "corexz"
+    assert len(plugin.changes) == changes + 1

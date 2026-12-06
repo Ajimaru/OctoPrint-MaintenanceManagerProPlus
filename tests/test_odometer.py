@@ -254,3 +254,68 @@ def test_fewer_heads_move_the_extrusion_back_to_the_first():
     odometer.setTools(1)
     odometer.processGCodeLine("G1 E1")
     assert heads(odometer) == [1, 0, 0]
+
+
+# ~~ motors of CoreXY and the like
+
+
+def motors(odometer):
+    return pytest.approx(odometer.getMotorTravel(), abs=1e-9)
+
+
+def run_model(model, *lines):
+    odometer = Odometer(kinematicsModel=model)
+    for line in lines:
+        odometer.processGCodeLine(line)
+    return odometer
+
+
+def test_without_a_motor_model_only_the_axes_count():
+    odometer = run("G1 X10 Y10")
+    assert odometer.getMotorTravel() == {}
+    assert odometer.kinematics is None
+
+
+def test_corexy_motors_follow_the_sum_and_difference_of_x_and_y():
+    odometer = run_model("corexy", "G1 X10", "G1 Y10", "G1 X0 Y0", "G1 Z5")
+    assert motors(odometer) == {"a": 40, "b": 20}
+    assert axes(odometer) == (20, 20, 5)
+
+
+def test_corexz_motors_follow_x_and_z():
+    odometer = run_model("corexz", "G1 X10 Z10", "G1 Y50")
+    assert motors(odometer) == {"a": 20, "b": 0}
+
+
+def test_corexy_arcs_count_along_the_curve():
+    # Full circle of radius 10 around the origin.
+    odometer = run_model("corexy", "G92 X10 Y0", "G2 X10 Y0 I-10 J0")
+    expected = 4 * math.sqrt(2) * 10
+    assert motors(odometer) == {"a": expected, "b": expected}
+
+
+def test_corexy_arcs_in_other_planes_use_their_axes():
+    # Semicircle in the ZX plane: X goes 0 -> 20 and Z up 10 and back.
+    odometer = run_model("corexy", "G18", "G2 X20 Z0 I10 K0")
+    assert motors(odometer) == {"a": 20, "b": 20}
+
+
+def test_an_invalid_arc_moves_no_motor():
+    odometer = run_model("corexy", "G2 X10 Y10")
+    assert motors(odometer) == {"a": 0, "b": 0}
+
+
+def test_stored_motor_travel_goes_on_and_survives_a_model_change():
+    odometer = Odometer(motorTravel={"a": 100.0, "b": 50.0}, kinematicsModel="corexy")
+    odometer.processGCodeLine("G1 X10")
+    assert motors(odometer) == {"a": 110, "b": 60}
+
+    odometer.setKinematics(None)
+    odometer.processGCodeLine("G1 X20")
+    assert motors(odometer) == {"a": 110, "b": 60}
+
+    odometer.setKinematics("hybrid_corexy")
+    odometer.processGCodeLine("G1 X30 Y10")
+    assert motors(odometer) == {"a": 110, "b": 60}
+    odometer.processGCodeLine("G1 X40 Y0")
+    assert motors(odometer) == {"a": 130, "b": 60}

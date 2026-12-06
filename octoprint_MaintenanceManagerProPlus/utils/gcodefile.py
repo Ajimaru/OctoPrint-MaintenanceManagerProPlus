@@ -125,7 +125,8 @@ class GCodeCursor:
 
     def take(self):
         """What was counted since the last take: (x, y, z, extrusion, toolChanges,
-        filamentChanges); axes in mm, extrusion (mm) and tool changes per tool head."""
+        filamentChanges, motors); axes in mm, extrusion (mm) and tool changes per tool
+        head, travel (mm) per motor id."""
         totals = self._totals()
         before = self._taken
         self._taken = totals
@@ -140,6 +141,7 @@ class GCodeCursor:
             list(self.odometer.getTotalExtrusionTraveling()),
             list(self.odometer.getToolChanges()),
             self.odometer.getFilamentChanges(),
+            dict(self.odometer.getMotorTravel()),
         )
 
 
@@ -152,6 +154,11 @@ def travelDelta(totals, before):
         _listDelta(totals[3], before[3]),
         _listDelta(totals[4], before[4]),
         totals[5] - before[5],
+        {
+            motor: mm - before[6].get(motor, 0.0)
+            for motor, mm in totals[6].items()
+            if mm - before[6].get(motor, 0.0)
+        },
     )
 
 

@@ -77,22 +77,176 @@
                         <td class="mmpp-setup-note" data-bind="text: source"></td>
                         <td>
                             <!-- ko foreach: counters -->
-                            <label class="checkbox mmpp-setup-counter"
-                                   data-bind="css: {'mmpp-setup-unavailable': !available}">
-                                <input type="checkbox"
-                                       data-bind="checked: checked, enable: available">
-                                <span data-bind="text: label"></span>
-                                <span class="mmpp-setup-note"
-                                      data-bind="visible: note, text: note, css: {'text-warning': warn}"></span>
-                            </label>
+                            <div class="mmpp-setup-counter-line">
+                                <label class="checkbox mmpp-setup-counter"
+                                       data-bind="css: {'mmpp-setup-unavailable': !available}">
+                                    <input type="checkbox"
+                                           data-bind="checked: checked, enable: available">
+                                    <span data-bind="text: label"></span>
+                                    <span class="mmpp-setup-note"
+                                          data-bind="visible: note, text: note, css: {'text-warning': warn}"></span>
+                                </label>
+                                <!-- ko if: filter -->
+                                <span class="mmpp-setup-filter-actions">
+                                    <button type="button"
+                                            class="btn btn-mini"
+                                            title="{{ _('Edit') }}"
+                                            aria-label="{{ _('Edit') }}"
+                                            data-bind="click: $parents[1].editFilter">
+                                        <i class="fas fa-pencil"></i>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-mini btn-danger"
+                                            title="{{ _('Delete') }}"
+                                            aria-label="{{ _('Delete') }}"
+                                            data-bind="click: $parents[1].deleteFilter">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </span>
+                                <!-- /ko -->
+                            </div>
                             <!-- /ko -->
                             <span class="mmpp-setup-note"
                                   data-bind="visible: counters.length === 0, text: note"></span>
+                            <!-- ko if: filters -->
+                            <!-- ko foreach: $parent.suggestions -->
+                            <div class="mmpp-setup-suggestion">
+                                <span class="mmpp-setup-note">{{ _("Detected:") }}</span>
+                                <strong data-bind="text: name"></strong>
+                                <span class="mmpp-setup-note"
+                                      data-bind="text: text"></span>
+                                <button type="button"
+                                        class="btn btn-mini"
+                                        data-bind="click: $parents[1].addFilter">
+                                    <i class="fas fa-plus"></i> {{ _("Add") }}
+                                </button>
+                            </div>
+                            <!-- /ko -->
+                            <button type="button"
+                                    class="btn btn-small mmpp-setup-add-filter"
+                                    data-bind="click: $parent.addFilter, enable: !$parent.filterEditor.open()">
+                                <i class="fas fa-plus"></i> {{ _("Add air filter") }}
+                            </button>
+                            <!-- /ko -->
                         </td>
                     </tr>
                 </tbody>
             </table>
             <span class="help-block">{{ _("A counter that is off does not count and is left out of the navbar, the Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on again, it goes on from there. A task on a counter that is off waits on its days only. Part cooling and hotend fans count from the start, every other fan once switched on here. Changes apply when the settings are saved.") }}</span>
+            <span class="help-block">{{ _("Air filters count the hours their source runs. They are added, changed and deleted at once, without saving the settings.") }}</span>
+
+            <!-- ko with: filterEditor -->
+            <div class="mmpp-filter-editor" data-bind="visible: open">
+                <h5 class="mmpp-setup-section" data-bind="text: title"></h5>
+                <!-- ko foreach: errors -->
+                <div class="alert alert-error" role="alert" data-bind="text: $data">
+                </div>
+                <!-- /ko -->
+                <form class="form-horizontal" data-bind="submit: $parent.saveFilter">
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_name">{{ _("Name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_name"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   placeholder="{{ _('e.g. HEPA filter') }}"
+                                   data-bind="textInput: name">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_place">{{ _("Place") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_place"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   placeholder="{{ _('optional, e.g. in the lid') }}"
+                                   data-bind="textInput: place">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_source">{{ _("Runs") }}</label>
+                        <div class="controls">
+                            <select id="mmpp_filter_source"
+                                    class="input-xlarge"
+                                    data-bind="options: sourceOptions, optionsText: 'text', optionsValue: 'value', value: source">
+                            </select>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: needsRef">
+                        <label class="control-label" for="mmpp_filter_ref">
+                            <span data-bind="visible: source() === 'fan'">{{ _("Fan") }}</span>
+                            <span data-bind="visible: source() === 'heater'">{{ _("Heater") }}</span>
+                        </label>
+                        <div class="controls">
+                            <select id="mmpp_filter_ref"
+                                    class="input-xlarge"
+                                    data-bind="options: refOptions, optionsText: 'text', optionsValue: 'value', value: ref">
+                            </select>
+                        </div>
+                    </div>
+                    <!-- ko if: isNew -->
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_replace">{{ _("Replace after") }}</label>
+                        <div class="controls">
+                            <div class="input-append">
+                                <input type="text"
+                                       id="mmpp_filter_replace"
+                                       class="input-small"
+                                       inputmode="decimal"
+                                       data-bind="textInput: replaceHours">
+                                <span class="add-on">h</span>
+                            </div>
+                            <span class="help-block">{{ _("Optional: adds a recurring maintenance task on this filter's run time. Done on that task means the filter was replaced.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: replaceHours">
+                        <label class="control-label"
+                               for="mmpp_filter_ran">{{ _("Already ran") }}</label>
+                        <div class="controls">
+                            <div class="input-append">
+                                <input type="text"
+                                       id="mmpp_filter_ran"
+                                       class="input-small"
+                                       inputmode="decimal"
+                                       data-bind="textInput: alreadyRanHours">
+                                <span class="add-on">h</span>
+                            </div>
+                            <span class="help-block">{{ _("The hours the filter in place has run so far; the task counts them.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: replaceHours">
+                        <label class="control-label"
+                               for="mmpp_filter_task">{{ _("Task name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_task"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   data-bind="textInput: taskName, attr: {placeholder: taskPlaceholder}">
+                        </div>
+                    </div>
+                    <!-- /ko -->
+                    <div class="control-group">
+                        <div class="controls">
+                            <button type="submit"
+                                    class="btn btn-primary"
+                                    data-bind="enable: !saving()">
+                                <i class="fas fa-check"></i> {{ _("Save air filter") }}
+                            </button>
+                            <button type="button"
+                                    class="btn"
+                                    data-bind="click: $parent.cancelFilter">{{ _("Cancel") }}</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <!-- /ko -->
         </div>
     </div>
 
@@ -164,7 +318,8 @@
         {% set mqtt_texts = {
             "description": _("The counters, the task states and the alerts."),
             "interval": _("Only changed values are sent: while printing at most once per interval, at a pause or the end of a print at once. A task that becomes due soon or due goes out at once."),
-            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan run times, tracking start, due tasks, one sensor per task and an alert event.")
+            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan and air filter run times, a switch per air filter run by hand, tracking start, due tasks, one sensor per task and an alert event."),
+            "commands": _("Only air filters switched by hand can be switched via MQTT: ON or OFF on their filter topic. Everything else is read-only.")
         } %}
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}

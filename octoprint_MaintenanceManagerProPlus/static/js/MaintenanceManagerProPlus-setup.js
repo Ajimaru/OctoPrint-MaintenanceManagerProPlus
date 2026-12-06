@@ -162,12 +162,80 @@
         return disabled.indexOf(counter.key) === -1;
     }
 
+    // Air filter sources a filter can run on, in the order offered.
+    var FILTER_SOURCES = [
+        "fan",
+        "heater",
+        "print",
+        "pandaBreath",
+        "printerCounter",
+        "manual"
+    ];
+
+    function sourceLabels(t) {
+        return {
+            fan: t("While a fan runs"),
+            heater: t("While a heater is on"),
+            print: t("While printing (pauses included)"),
+            pandaBreath: t("While the Panda Breath runs its filter fan"),
+            printerCounter: t("The printer's own counter (purifier)"),
+            manual: t("Switched by hand")
+        };
+    }
+
+    /**
+     * What an air filter runs on, as told under its counter.
+     *
+     * @param {Object} filter - Air filter (source, ref).
+     * @param {function(string): string} t - gettext.
+     * @param {function(string): string} counterLabel - Names a counter key.
+     * @returns {string} Text.
+     */
+    function filterSourceText(filter, t, counterLabel) {
+        var label = counterLabel || identity;
+        switch (filter && filter.source) {
+            case "fan":
+                return fill(t("Runs with %(name)s"), {name: label("fan:" + filter.ref)});
+            case "heater":
+                return fill(t("Runs while %(name)s is on"), {
+                    name: label("heater:" + filter.ref)
+                });
+            case "print":
+                return t("Runs while printing");
+            case "pandaBreath":
+                return t("Runs with the Panda Breath's filter fan");
+            case "printerCounter":
+                return t("Counted by the printer itself");
+            case "manual":
+                return t("Switched by hand in the Maintenance tab");
+            default:
+                return "";
+        }
+    }
+
     function counterRow(counter, state, options) {
         var t = options.t;
         var on =
             counter.available && isSwitchedOn(counter, state.disabled, state.enabled);
         var note = "";
-        if (!counter.available) {
+        var taskNote = "";
+        if (counter.tasks && on) {
+            taskNote =
+                counter.tasks === 1
+                    ? t("Used by 1 task")
+                    : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
+        }
+        if (counter.filter) {
+            note =
+                counter.note === "sourceMissing"
+                    ? t("Its source is not available on this printer")
+                    : [
+                          filterSourceText(counter.filter, t, options.counterLabel),
+                          taskNote
+                      ]
+                          .filter(Boolean)
+                          .join(" · ");
+        } else if (!counter.available) {
             note = t("Not reported by this connection");
         } else if (counter.assumed && !counter.tasks) {
             note = t("Assumed: runs while the hotend is at 50 °C or more");
@@ -178,10 +246,7 @@
                 "Prints from the SD card count only files uploaded through OctoPrint"
             );
         } else if (counter.tasks && on) {
-            note =
-                counter.tasks === 1
-                    ? t("Used by 1 task")
-                    : fill(t("Used by %(count)d tasks"), {count: counter.tasks});
+            note = taskNote;
         } else if (counter.tasks) {
             note =
                 counter.tasks === 1
@@ -204,7 +269,10 @@
             defaultOn: counter.defaultOn !== false,
             on: on,
             note: note,
-            warn: !on && counter.available && counter.tasks > 0
+            warn:
+                (!on && counter.available && counter.tasks > 0) ||
+                counter.note === "sourceMissing",
+            filter: counter.filter || null
         };
     }
 
@@ -246,11 +314,17 @@
             return "";
         };
 
-        // The filament changer's counter joins its property row below.
+        // The filament changer's counter joins its property row below; the air
+        // filters come last.
         var changerPart = null;
+        var filterPart = null;
         var parts = (data.parts || []).filter(function (part) {
             if (part.key === "filamentChanger") {
                 changerPart = part;
+                return false;
+            }
+            if (part.key === "airFilter") {
+                filterPart = part;
                 return false;
             }
             return true;
@@ -264,7 +338,7 @@
             (properties.externalChamberHeater || {}).counter &&
             (properties.externalChamberHeater || {}).value === "pandaBreath";
 
-        var rows = parts.map(function (part) {
+        var partRow = function (part) {
             var title = part.key;
             var detail = part.detail || "";
             var match = TOOL.exec(part.key);
@@ -295,6 +369,14 @@
                         : "";
             } else if (part.key === "fans") {
                 title = t("Fans");
+            } else if (part.key === "airFilter") {
+                title = t("Air filters");
+                var filter = effective("airFilter");
+                if (filter.value === "present") {
+                    detail = [labels.airFilter.present, detailOf("airFilter", filter)]
+                        .filter(Boolean)
+                        .join(": ");
+                }
             } else if (part.key === "bed") {
                 title = t("Heated bed");
             } else if (part.key === "chamber") {
@@ -305,17 +387,25 @@
                     detail = fill(t("Klipper heater %(name)s"), {name: part.detail});
                 }
             }
+            var source = sourceText(part.source, data, t);
+            if (part.key === "airFilter") {
+                var airFilter = effective("airFilter");
+                source =
+                    airFilter.value === "present" ? sourceOf("airFilter", airFilter) : "";
+            }
             return {
                 key: part.key,
                 title: title,
                 detail: detail,
-                source: sourceText(part.source, data, t),
+                source: source,
                 counters: (part.counters || []).map(function (counter) {
                     return counterRow(counter, switches, options);
                 }),
-                note: ""
+                note: part.key === "airFilter" ? t("No air filter yet") : "",
+                filters: part.key === "airFilter"
             };
-        });
+        };
+        var rows = parts.map(partRow);
 
         var changer = effective("filamentChanger");
         if (changer.value && changer.value !== "none") {
@@ -340,7 +430,8 @@
                     ? ""
                     : tools > 1 && data.connector !== "bambu"
                       ? t("Not counted with several tool heads")
-                      : t("Counted once saved")
+                      : t("Counted once saved"),
+                filters: false
             });
         }
         if (heater.value && heater.value !== "none") {
@@ -354,21 +445,155 @@
                 counters: [],
                 note: heaterIsChamber
                     ? t("Counted as the chamber heater")
-                    : t("No counter yet")
+                    : t("No counter yet"),
+                filters: false
             });
         }
-        var filter = effective("airFilter");
-        if (filter.value === "present") {
-            rows.push({
-                key: "airFilter",
-                title: t("Air filter"),
-                detail: detailOf("airFilter", filter),
-                source: sourceOf("airFilter", filter),
-                counters: [],
-                note: t("No counter yet")
-            });
+        if (filterPart) {
+            rows.push(partRow(filterPart));
         }
         return rows;
+    }
+
+    /**
+     * The air filters the printer reports that are not counted yet, each with a name.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Object} options - `t` (gettext) and `counterLabel`.
+     * @returns {Object[]} Rows: key, name, text and the suggestion itself.
+     */
+    function suggestionRows(data, options) {
+        var t = (options && options.t) || identity;
+        var label = (options && options.counterLabel) || identity;
+        var suggestions = (data && data.airFilters && data.airFilters.suggestions) || [];
+        return suggestions.map(function (suggestion) {
+            var name;
+            if (suggestion.kind === "purifier") {
+                name = t("Purifier filter");
+            } else if (suggestion.kind === "exhaust") {
+                name = t("Exhaust filter");
+            } else if (suggestion.kind === "pandaBreath") {
+                name = t("Panda Breath filter");
+            } else {
+                name = String(suggestion.ref || t("Air filter"));
+            }
+            return {
+                key: suggestion.key,
+                name: name,
+                text: filterSourceText(suggestion, t, label),
+                suggestion: suggestion
+            };
+        });
+    }
+
+    /**
+     * The sources an air filter can run on with this printer; the current one of an
+     * edited filter stays offered.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {function(string): string} t - gettext.
+     * @param {string} current - Source of the filter being edited.
+     * @returns {Object[]} Options: value and text.
+     */
+    function sourceOptions(data, t, current) {
+        t = t || identity;
+        var choices = (data && data.airFilters && data.airFilters.choices) || {};
+        var labels = sourceLabels(t);
+        return FILTER_SOURCES.filter(function (source) {
+            if (source === current) {
+                return true;
+            }
+            if (source === "fan") {
+                return (choices.fans || []).length > 0;
+            }
+            if (source === "heater") {
+                return (choices.heaters || []).length > 0;
+            }
+            return Boolean(choices[source]);
+        }).map(function (source) {
+            return {value: source, text: labels[source]};
+        });
+    }
+
+    /**
+     * The fans or heaters a fan or heater source can name; the current one stays.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {string} source - fan or heater.
+     * @param {function(string): string} counterLabel - Names a counter key.
+     * @param {string} current - Ref of the filter being edited.
+     * @returns {Object[]} Options: value and text.
+     */
+    function refOptions(data, source, counterLabel, current) {
+        var label = counterLabel || identity;
+        var choices = (data && data.airFilters && data.airFilters.choices) || {};
+        var prefix = source === "fan" ? "fan:" : source === "heater" ? "heater:" : null;
+        if (!prefix) {
+            return [];
+        }
+        var values = (source === "fan" ? choices.fans : choices.heaters) || [];
+        if (current && values.indexOf(current) === -1) {
+            values = values.concat([current]);
+        }
+        return values.map(function (value) {
+            return {value: value, text: label(prefix + value)};
+        });
+    }
+
+    /**
+     * Reads a number of hours as typed; a decimal comma is taken as well.
+     *
+     * @param {*} value - Input.
+     * @returns {number|null|undefined} Hours, null when empty, undefined when invalid.
+     */
+    function parseHours(value) {
+        if (value === null || value === undefined || String(value).trim() === "") {
+            return null;
+        }
+        var number = Number(String(value).trim().replace(",", "."));
+        return isFinite(number) && number >= 0 ? number : undefined;
+    }
+
+    /**
+     * The request of the air filter editor, or the problems with it.
+     *
+     * @param {Object} fields - name, place, source, ref and, for a new filter,
+     *     replaceHours, alreadyRanHours and taskName.
+     * @param {boolean} isNew - Whether the filter is added.
+     * @param {function(string): string} t - gettext.
+     * @returns {{body: Object, errors: string[]}} Request body and problems.
+     */
+    function filterRequest(fields, isNew, t) {
+        t = t || identity;
+        var errors = [];
+        var name = String(fields.name || "").trim();
+        if (!name) {
+            errors.push(t("A name is required"));
+        }
+        var body = {
+            name: name,
+            place: String(fields.place || "").trim(),
+            source: fields.source,
+            ref: fields.source === "fan" || fields.source === "heater" ? fields.ref : null
+        };
+        if (isNew) {
+            var replace = parseHours(fields.replaceHours);
+            var ran = parseHours(fields.alreadyRanHours);
+            if (replace === undefined || replace === 0) {
+                errors.push(t("Replace after: enter a number of hours above 0"));
+            }
+            if (ran === undefined) {
+                errors.push(t("Already ran: enter a number of hours"));
+            }
+            if (replace) {
+                body.replaceAfterHours = replace;
+                body.alreadyRanHours = ran || 0;
+                body.taskName =
+                    String(fields.taskName || "").trim() ||
+                    fill(t("Replace %(name)s"), {name: name});
+            }
+        }
+        return {body: body, errors: errors};
     }
 
     /**
@@ -454,8 +679,10 @@
      *
      * @param {Object} ko - Knockout.
      * @param {Object} options - settings() gives the plugin's settings (observables) or
-     *     null; fetch() and detect() return promises of the /printersetup payload; also
-     *     counterLabel(key), formatDate(timestamp) and gettext.
+     *     null; fetch() and detect() return promises of the /printersetup payload, as do
+     *     createFilter(body), updateFilter(id, body) and deleteFilter(id); also
+     *     counterLabel(key), confirm(message, onProceed), formatDate(timestamp) and
+     *     gettext.
      * @returns {Object} Observables and actions bound by the settings tab.
      */
     function createSettings(ko, options) {
@@ -573,6 +800,233 @@
             return rows;
         });
 
+        // ~~ air filters; saved at once, not with the settings
+
+        self.suggestions = ko.pureComputed(function () {
+            return suggestionRows(self.data(), {
+                t: t,
+                counterLabel: options.counterLabel
+            });
+        });
+
+        var editor = {
+            open: ko.observable(false),
+            id: ko.observable(null),
+            name: ko.observable(""),
+            place: ko.observable(""),
+            source: ko.observable("manual"),
+            ref: ko.observable(null),
+            replaceHours: ko.observable(""),
+            alreadyRanHours: ko.observable(""),
+            taskName: ko.observable(""),
+            errors: ko.observable([]),
+            saving: ko.observable(false),
+            // The source and ref the edited filter had, offered even when gone.
+            current: {source: null, ref: null}
+        };
+        editor.isNew = ko.pureComputed(function () {
+            return editor.id() === null;
+        });
+        editor.title = ko.pureComputed(function () {
+            return editor.isNew() ? t("Add air filter") : t("Edit air filter");
+        });
+        editor.sourceOptions = ko.pureComputed(function () {
+            return sourceOptions(self.data(), t, editor.current.source);
+        });
+        editor.refOptions = ko.pureComputed(function () {
+            var current =
+                editor.source() === editor.current.source ? editor.current.ref : null;
+            return refOptions(
+                self.data(),
+                editor.source(),
+                options.counterLabel,
+                current
+            );
+        });
+        editor.needsRef = ko.pureComputed(function () {
+            return editor.source() === "fan" || editor.source() === "heater";
+        });
+        editor.taskPlaceholder = ko.pureComputed(function () {
+            return fill(t("Replace %(name)s"), {
+                name: String(editor.name() || "").trim() || t("air filter")
+            });
+        });
+        self.filterEditor = editor;
+
+        function openEditor(values) {
+            editor.id(values.id === undefined ? null : values.id);
+            editor.current = {
+                source: values.id === undefined ? null : values.source,
+                ref: values.id === undefined ? null : values.ref
+            };
+            editor.name(values.name || "");
+            editor.place(values.place || "");
+            editor.source(values.source || "manual");
+            editor.ref(values.ref || null);
+            editor.replaceHours("");
+            editor.alreadyRanHours(values.alreadyRanHours || "");
+            editor.taskName("");
+            editor.errors([]);
+            editor.saving(false);
+            editor.open(true);
+        }
+
+        /**
+         * Opens the editor for a new filter, filled from a suggestion if given.
+         *
+         * @param {Object} row - Suggestion row, or anything else for an empty filter.
+         */
+        self.addFilter = function (row) {
+            var suggestion = row && row.suggestion ? row.suggestion : null;
+            var values = {source: "manual"};
+            if (suggestion) {
+                values = {
+                    name: row.name,
+                    source: suggestion.source,
+                    ref: suggestion.ref
+                };
+                var seconds =
+                    self.data() && self.data().airFilters
+                        ? self.data().airFilters.printerCounterSeconds
+                        : null;
+                if (
+                    suggestion.source === "printerCounter" &&
+                    typeof seconds === "number"
+                ) {
+                    values.alreadyRanHours = String(Math.round(seconds / 36) / 100);
+                }
+            }
+            openEditor(values);
+        };
+
+        /**
+         * Opens the editor for a filter of the parts table.
+         *
+         * @param {Object} counter - Counter row with its filter.
+         */
+        self.editFilter = function (counter) {
+            if (counter && counter.filter) {
+                openEditor(counter.filter);
+            }
+        };
+
+        self.cancelFilter = function () {
+            editor.open(false);
+        };
+
+        function requestFailed(jqXHR, fallback) {
+            var body = jqXHR && jqXHR.responseJSON;
+            return body && Array.isArray(body.errors) && body.errors.length
+                ? body.errors
+                : [fallback];
+        }
+
+        /** Stores the filter of the editor; a new one also adds its replacement task. */
+        self.saveFilter = function () {
+            var request = filterRequest(
+                {
+                    name: editor.name(),
+                    place: editor.place(),
+                    source: editor.source(),
+                    ref: editor.ref(),
+                    replaceHours: editor.replaceHours(),
+                    alreadyRanHours: editor.alreadyRanHours(),
+                    taskName: editor.taskName()
+                },
+                editor.isNew(),
+                t
+            );
+            if (request.errors.length) {
+                editor.errors(request.errors);
+                return;
+            }
+            var call = editor.isNew()
+                ? options.createFilter && options.createFilter(request.body)
+                : options.updateFilter && options.updateFilter(editor.id(), request.body);
+            if (!call) {
+                return;
+            }
+            editor.saving(true);
+            call.then(
+                function (response) {
+                    editor.saving(false);
+                    if (response) {
+                        self.data(response);
+                    }
+                    var taskErrors = (response && response.taskErrors) || [];
+                    if (taskErrors.length) {
+                        // The filter is stored; only its task is missing.
+                        editor.id(response.id);
+                        editor.errors(
+                            [
+                                t("The air filter was saved, its replacement task not:")
+                            ].concat(taskErrors)
+                        );
+                        return;
+                    }
+                    editor.open(false);
+                },
+                function (jqXHR) {
+                    editor.saving(false);
+                    editor.errors(
+                        requestFailed(jqXHR, t("The air filter could not be saved."))
+                    );
+                }
+            );
+        };
+
+        /**
+         * Asks, then deletes a filter with its run time.
+         *
+         * @param {Object} counter - Counter row with its filter.
+         */
+        self.deleteFilter = function (counter) {
+            if (!counter || !counter.filter || !options.deleteFilter) {
+                return;
+            }
+            var filter = counter.filter;
+            var proceed = function () {
+                options.deleteFilter(filter.id).then(
+                    function (response) {
+                        if (response) {
+                            self.data(response);
+                        }
+                        // The server dropped its switch; so does the dialog's copy.
+                        var observable = setting("disabledCounters");
+                        if (typeof observable === "function") {
+                            observable(
+                                self.disabled().filter(function (key) {
+                                    return key !== counter.key;
+                                })
+                            );
+                        }
+                        if (editor.id() === filter.id) {
+                            editor.open(false);
+                        }
+                    },
+                    function (jqXHR) {
+                        self.error(
+                            requestFailed(
+                                jqXHR,
+                                t("The air filter could not be deleted.")
+                            )[0]
+                        );
+                    }
+                );
+            };
+            var message = fill(
+                t(
+                    "%(name)s and its run time will be deleted. Tasks on it stay, but wait on their days only."
+                ),
+                {name: filter.name}
+            );
+            if (options.confirm) {
+                options.confirm(message, proceed);
+            } else {
+                proceed();
+            }
+        };
+
         function load(request) {
             if (!request) {
                 return;
@@ -611,6 +1065,12 @@
         effectiveValue: effectiveValue,
         propertyRows: propertyRows,
         partRows: partRows,
+        suggestionRows: suggestionRows,
+        sourceOptions: sourceOptions,
+        refOptions: refOptions,
+        filterSourceText: filterSourceText,
+        parseHours: parseHours,
+        filterRequest: filterRequest,
         warningTexts: warningTexts,
         statusView: statusView,
         createSettings: createSettings

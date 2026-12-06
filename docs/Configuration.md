@@ -1,7 +1,7 @@
 # Configuration
 
 All settings live in **Settings → MaintenanceManagerProPlus**, in four tabs. Changes apply
-when the settings are saved.
+when the settings are saved; air filters are the exception, they are stored at once.
 
 ## Printer setup
 
@@ -23,7 +23,8 @@ was last read; **Detect again** reads the connected printer once more.
     delta.
   - Bambu: the model, and with it the kinematics, the number of nozzles and whether there
     is a chamber heater; the AMS units and an air filter.
-  - Klipper (Moonraker): kinematics, extruders, heaters, filament changers, air filters and
+  - Klipper (Moonraker): kinematics, extruders, heaters, filament changers, air filters
+    (a `[purifier]` or a fan named like a filter: nevermore, bento, filter, scrubber) and
     fans from Klipper's configuration. `[fan]` is the part cooling fan of the first tool
     head; a `[heater_fan]` for a single extruder is that tool head's hotend fan, and a
     `[fan_generic]` on the same tool board its part cooling fan.
@@ -36,11 +37,11 @@ was last read; **Detect again** reads the connected printer once more.
 | Kinematics | Auto | Cartesian, CoreXY, delta or other, where the detection is wrong or the printer cannot tell; CoreXY adds the motor counters |
 | Filament changer | Auto | present or not present; on a single nozzle it adds the filament change counter |
 | External chamber heater | Auto | present or not present |
-| Air filter | Auto | present or not present |
+| Air filter | Auto | present or not present; *Not present* hides the suggested air filters, filters you added stay |
 
 *Auto* takes the detected value. A part that nothing reports, such as an air filter on a
-serial printer, counts as not present. Parts without a counter yet (air filter, a Panda
-Breath OctoPrint does not know as a heater) are listed already. A filament changer chosen
+serial printer, counts as not present. A part without a counter (a Panda Breath OctoPrint
+does not know as a heater) is listed already. A filament changer chosen
 here counts once the settings are saved; on a printer with several tool heads it has no
 counter.
 
@@ -67,6 +68,34 @@ Every counter can be switched off here; the tab tells how many tasks use each co
   its print files name filament slots, not nozzles.
 - On a serial printer, prints from its SD card count these counters only for files
   uploaded through OctoPrint; the note shows unless the firmware reports no SD card.
+
+### Air filters
+
+![Editor for a new air filter with a replacement task](../assets/img/settings-air-filter.png)
+
+The *Air filters* row lists every air filter with its counter switch and what it runs on.
+**Add air filter** opens the editor below the table; filters the printer reports appear as
+*Detected:* with an **Add** button that fills in the source:
+
+| Detected | Suggested source |
+| --- | --- |
+| Klipper `[purifier]` (Snapmaker U1) | the printer's own counter |
+| Klipper fan named like a filter | that fan |
+| Bambu printer with air filtration and a chamber fan | the chamber (exhaust) fan |
+| Panda Breath (Klipper or OctoPrint-PandaBreath) | its filter fan |
+
+| Field | Effect |
+| --- | --- |
+| Name, Place | how the filter is named everywhere, such as *HEPA (lid)* |
+| Runs | the source, see [Air filters](User-Guide.md#air-filters); a fan or a heater is picked from the printer setup |
+| Replace after | optional, only when adding: a recurring maintenance task on the filter's run time; needs the permission *Manage maintenance* |
+| Already ran | the hours the filter in place has run so far; the task counts them; prefilled with the printer's own counter |
+| Task name | defaults to *Replace &lt;name&gt;* |
+
+Air filters are added, changed and deleted at once, without saving the settings. A changed
+source keeps the run time. Deleting a filter deletes its run time; tasks on it stay and wait
+on their days only. A filter whose source the printer no longer offers stays counted and
+says so.
 
 ## Display
 
@@ -112,14 +141,16 @@ again.
 | Discovery prefix | `homeassistant` | Home Assistant's discovery prefix |
 
 The tab looks and works the same in SpoolManagerExtended, TempETA and this plugin. Topics
-and payloads are described on the [MQTT](MQTT.md) page. Nothing in this plugin can be changed
-via MQTT.
+and payloads are described on the [MQTT](MQTT.md) page. Via MQTT only air filters switched
+by hand can be switched.
 
 ## Permissions
 
 The plugin adds the permission **Manage maintenance** (by default the admins group, see
-OctoPrint's *Access Control*). It is needed to add, change, delete or complete tasks and to
-reset the trips. Every logged-in user sees the counters and the tasks.
+OctoPrint's *Access Control*). It is needed to add, change, delete or complete tasks, to
+reset the trips and to switch air filters run by hand. Adding, changing and deleting air
+filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
+logged-in user sees the counters and the tasks.
 
 ## Storage
 

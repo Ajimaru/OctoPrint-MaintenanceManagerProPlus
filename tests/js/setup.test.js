@@ -142,8 +142,72 @@ const U1 = {
                 counter("fan:fan"),
                 counter("fan:cavity_fan", {defaultOn: false, enabled: false})
             ]
+        },
+        {
+            key: "airFilter",
+            source: null,
+            detail: null,
+            counters: [
+                counter("filter:1", {
+                    filter: {
+                        id: "1",
+                        name: "Purifier filter",
+                        place: "",
+                        source: "printerCounter",
+                        ref: null
+                    }
+                }),
+                counter("filter:2", {
+                    tasks: 1,
+                    filter: {
+                        id: "2",
+                        name: "Exhaust",
+                        place: "lid",
+                        source: "fan",
+                        ref: "cavity_fan"
+                    }
+                }),
+                counter("filter:3", {
+                    note: "sourceMissing",
+                    filter: {
+                        id: "3",
+                        name: "Old",
+                        place: "",
+                        source: "heater",
+                        ref: "tool7"
+                    }
+                })
+            ]
         }
     ],
+    airFilters: {
+        filters: [],
+        choices: {
+            fans: ["fan", "cavity_fan"],
+            heaters: ["tool0", "tool1", "bed", "chamber"],
+            print: true,
+            manual: true,
+            pandaBreath: true,
+            printerCounter: true
+        },
+        suggestions: [
+            {
+                key: "pandaBreath:",
+                kind: "pandaBreath",
+                source: "pandaBreath",
+                ref: null,
+                detail: null
+            },
+            {
+                key: "fan:nevermore",
+                kind: "filterFan",
+                source: "fan",
+                ref: "nevermore",
+                detail: "fan_generic nevermore"
+            }
+        ],
+        printerCounterSeconds: 50355.7
+    },
     warnings: []
 };
 
@@ -237,7 +301,8 @@ test("the parts of a U1 with their counters", () => {
         defaultOn: true,
         on: true,
         note: "Counted from the print file; manual moves are not",
-        warn: false
+        warn: false,
+        filter: null
     });
     assert.equal(rows[2].title, "Tool head 1");
     assert.equal(rows[3].title, "Tool head 2");
@@ -257,8 +322,164 @@ test("the parts of a U1 with their counters", () => {
     );
     assert.equal(rows[7].title, "Panda Breath");
     assert.equal(rows[7].note, "Counted as the chamber heater");
-    assert.equal(rows[8].detail, "purifier");
-    assert.equal(rows[8].note, "No counter yet");
+    assert.equal(rows[8].title, "Air filters");
+    assert.equal(rows[8].detail, "Present: purifier");
+    assert.equal(rows[8].source, "Klipper (Moonraker)");
+    assert.equal(rows[8].filters, true);
+});
+
+test("each air filter is a counter row with what it runs on", () => {
+    const rows = setup.partRows(U1, {disabled: ["filter:2"], overrides: {}}, options);
+    const filters = rows[rows.length - 1].counters;
+
+    assert.deepEqual(
+        filters.map((entry) => [entry.key, entry.on, entry.note, entry.warn]),
+        [
+            ["filter:1", true, "Counted by the printer itself", false],
+            ["filter:2", false, "Runs with label:fan:cavity_fan", true],
+            ["filter:3", true, "Its source is not available on this printer", true]
+        ]
+    );
+    assert.equal(filters[0].filter.name, "Purifier filter");
+});
+
+test("a counted air filter used by a task says so after its source", () => {
+    const rows = setup.partRows(U1, {disabled: [], overrides: {}}, options);
+    const filter = rows[rows.length - 1].counters[1];
+
+    assert.equal(filter.note, "Runs with label:fan:cavity_fan · Used by 1 task");
+});
+
+test("the air filter row stays without filters, with a note", () => {
+    const rows = setup.partRows(
+        {...U1, parts: [{key: "airFilter", source: null, detail: null, counters: []}]},
+        {disabled: [], overrides: {airFilter: "none"}},
+        options
+    );
+
+    assert.deepEqual(
+        rows.map((row) => row.key),
+        ["externalChamberHeater", "airFilter"]
+    );
+    assert.equal(rows[1].detail, "");
+    assert.equal(rows[1].source, "");
+    assert.equal(rows[1].note, "No air filter yet");
+});
+
+test("suggestions are named by their kind", () => {
+    const rows = setup.suggestionRows(U1, options);
+
+    assert.deepEqual(
+        rows.map((row) => [row.key, row.name, row.text]),
+        [
+            [
+                "pandaBreath:",
+                "Panda Breath filter",
+                "Runs with the Panda Breath's filter fan"
+            ],
+            ["fan:nevermore", "nevermore", "Runs with label:fan:nevermore"]
+        ]
+    );
+    assert.equal(setup.suggestionRows(null, options).length, 0);
+});
+
+test("the sources offered follow the printer, the current one stays", () => {
+    const values = (list) => list.map((entry) => entry.value);
+    assert.deepEqual(values(setup.sourceOptions(U1, t)), [
+        "fan",
+        "heater",
+        "print",
+        "pandaBreath",
+        "printerCounter",
+        "manual"
+    ]);
+    const plain = {
+        airFilters: {choices: {fans: [], heaters: ["tool0"], print: true, manual: true}}
+    };
+    assert.deepEqual(values(setup.sourceOptions(plain, t)), [
+        "heater",
+        "print",
+        "manual"
+    ]);
+    assert.deepEqual(values(setup.sourceOptions(plain, t, "printerCounter")), [
+        "heater",
+        "print",
+        "printerCounter",
+        "manual"
+    ]);
+});
+
+test("fans and heaters are offered by name, a vanished one stays", () => {
+    assert.deepEqual(
+        setup.refOptions(U1, "fan", (key) => "label:" + key),
+        [
+            {value: "fan", text: "label:fan:fan"},
+            {value: "cavity_fan", text: "label:fan:cavity_fan"}
+        ]
+    );
+    assert.deepEqual(
+        setup.refOptions(U1, "heater", (key) => key, "tool7").map((entry) => entry.value),
+        ["tool0", "tool1", "bed", "chamber", "tool7"]
+    );
+    assert.deepEqual(
+        setup.refOptions(U1, "print", (key) => key),
+        []
+    );
+});
+
+test("hours are read with a point or a comma", () => {
+    assert.equal(setup.parseHours(""), null);
+    assert.equal(setup.parseHours(" 12,5 "), 12.5);
+    assert.equal(setup.parseHours("300"), 300);
+    assert.equal(setup.parseHours("-1"), undefined);
+    assert.equal(setup.parseHours("abc"), undefined);
+});
+
+test("the editor request of a new filter with its replacement task", () => {
+    const request = setup.filterRequest(
+        {
+            name: " HEPA ",
+            place: " lid ",
+            source: "fan",
+            ref: "cavity_fan",
+            replaceHours: "300",
+            alreadyRanHours: "12,5",
+            taskName: ""
+        },
+        true,
+        t
+    );
+
+    assert.deepEqual(request.errors, []);
+    assert.deepEqual(request.body, {
+        name: "HEPA",
+        place: "lid",
+        source: "fan",
+        ref: "cavity_fan",
+        replaceAfterHours: 300,
+        alreadyRanHours: 12.5,
+        taskName: "Replace HEPA"
+    });
+});
+
+test("the editor request checks the name and the hours", () => {
+    const request = setup.filterRequest(
+        {name: "", source: "manual", ref: "fan", replaceHours: "0", alreadyRanHours: "x"},
+        true,
+        t
+    );
+
+    assert.equal(request.errors.length, 3);
+    assert.equal(request.body.ref, null);
+    const edit = setup.filterRequest(
+        {name: "A", source: "print", replaceHours: "x"},
+        false,
+        t
+    );
+    assert.deepEqual(edit, {
+        body: {name: "A", place: "", source: "print", ref: null},
+        errors: []
+    });
 });
 
 test("fans off by default count once switched on", () => {
@@ -372,7 +593,10 @@ test("overrides add and remove the parts without counters", () => {
 
     assert.ok(keys.includes("filamentChanger"));
     assert.ok(!keys.includes("externalChamberHeater"));
-    assert.ok(!keys.includes("airFilter"));
+    // The air filters stay; set to none, the row only drops what was detected.
+    const filters = rows.find((row) => row.key === "airFilter");
+    assert.equal(filters.detail, "");
+    assert.equal(filters.counters.length, 3);
     const changer = rows.find((row) => row.key === "filamentChanger");
     assert.equal(changer.detail, "MMU");
     assert.equal(changer.source, "Set here");
@@ -589,4 +813,28 @@ test("a motor counter names the axes it follows", () => {
         rows[0].counters.map((row) => row.label),
         ["label:axisX", "label:motor:a (X+Y)"]
     );
+});
+
+test("every part row has every field the template binds", () => {
+    // Knockout throws on a missing field, which leaves the tab half drawn.
+    const rows = setup.partRows(
+        U1,
+        {
+            disabled: [],
+            overrides: {filamentChanger: "mmu", externalChamberHeater: "other"}
+        },
+        options
+    );
+    const fields = ["key", "title", "detail", "source", "counters", "note", "filters"];
+
+    assert.ok(rows.some((row) => row.key === "filamentChanger"));
+    assert.ok(rows.some((row) => row.key === "externalChamberHeater"));
+    rows.forEach((row) => {
+        fields.forEach((field) => assert.ok(field in row, row.key + " lacks " + field));
+        row.counters.forEach((counter) =>
+            ["key", "label", "available", "on", "note", "warn", "filter"].forEach(
+                (field) => assert.ok(field in counter, counter.key + " lacks " + field)
+            )
+        );
+    });
 });

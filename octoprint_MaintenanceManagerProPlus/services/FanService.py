@@ -1,4 +1,8 @@
-"""Reads the speeds of the counted fans and hands them to the tracking service."""
+"""Reads the fan speeds and hands them to the tracking service and the air filters.
+
+The fans the air filters run on are read as well; only the counted fans reach the
+fan run time. Klipper objects the air filters need come with the same query.
+"""
 
 import logging
 import threading
@@ -18,10 +22,13 @@ class FanService:
     POLL_INTERVAL = 5.0
     MOONRAKER_TIMEOUT = 4.0
 
-    def __init__(self, plugin, trackingService, setupService, logger=None):
+    def __init__(
+        self, plugin, trackingService, setupService, logger=None, airFilters=None
+    ):
         self._plugin = plugin
         self._trackingService = trackingService
         self._setupService = setupService
+        self._airFilters = airFilters
         self._logger = logger or logging.getLogger(__name__)
         # Serialises reading the serial state and handing it on, so an older read
         # never follows a newer one.
@@ -75,7 +82,7 @@ class FanService:
         """Takes a temperature update; a serial hotend fan follows its hotend."""
         if self._connector() != CONNECTOR_SERIAL:
             return
-        fans = [fan for fan in self._countedFans() if fan.get("assumed")]
+        fans = [fan for fan in self._readFans()[0] if fan.get("assumed")]
         if not fans:
             return
         speeds = fantime.hotendFanSpeeds(data, fans)
@@ -92,22 +99,28 @@ class FanService:
         # RepeatedTimer ends its thread on an exception, so none may escape.
         try:
             if self._connector() == CONNECTOR_SERIAL:
+                self._noteKlipper(None)
                 with self._lock:
                     self._emitSerial()
                 return
             self._emit(self.readSpeeds())
         except Exception:
             self._logger.exception("Reading the fans failed")
+            self._noteKlipper(None)
             self._emit({})
 
     def readSpeeds(self):
-        """The speeds of the counted fans of a Bambu or Moonraker printer."""
+        """The speeds of the fans to read of a Bambu or Moonraker printer."""
         connection = self._connection()
-        fans = self._countedFans()
-        if connection is None or not fans:
-            return {}
         connector = getattr(connection, "connector", None)
+        if connector != CONNECTOR_MOONRAKER:
+            self._noteKlipper(None)
+        fans = self._readFans()[0]
+        if connection is None:
+            return {}
         if connector == CONNECTOR_BAMBU:
+            if not fans:
+                return {}
             client = getattr(connection, "_client", None)
             climate = getattr(getattr(client, "printer_state", None), "climate", None)
             return fantime.bambuFanSpeeds(climate, fans) if climate is not None else {}
@@ -116,14 +129,21 @@ class FanService:
         return {}
 
     def _readMoonraker(self, connection, fans):
+        extra = self._klipperObjects()
+        if not fans and not extra:
+            self._noteKlipper(None)
+            return {}
         names = self._moonrakerNames(connection)
         objects = {}
         for fan in fans:
             source = fan.get("source") or ""
             objects[names.get(source, source)] = ["speed"]
+        for name, fields in extra.items():
+            objects[names.get(name, name)] = list(fields)
         status = moonraker.queryObjects(
             connection, objects, timeout=self.MOONRAKER_TIMEOUT, logger=self._logger
         )
+        self._noteKlipper(status, names)
         if status is None:
             return {}
         return fantime.klipperFanSpeeds(status, fans, names)
@@ -145,7 +165,7 @@ class FanService:
 
     def _serialSpeeds(self):
         speeds = {}
-        for fan in self._countedFans():
+        for fan in self._readFans()[0]:
             if fan.get("assumed"):
                 speeds[fan["id"]] = self._hotendSpeeds.get(fan["id"], 0.0)
             else:
@@ -160,7 +180,32 @@ class FanService:
 
     def _emit(self, speeds):
         with self._lock:
-            self._trackingService.processFanSpeeds(speeds)
+            counted = self._readFans()[1]
+            self._trackingService.processFanSpeeds(
+                {fanId: speed for fanId, speed in speeds.items() if fanId in counted}
+            )
+            if self._airFilters is not None:
+                try:
+                    self._airFilters.noteFanSpeeds(speeds)
+                except Exception:
+                    self._logger.exception("Handing the fan speeds on failed")
+
+    def _noteKlipper(self, status, names=None):
+        if self._airFilters is None:
+            return
+        try:
+            self._airFilters.noteKlipperStatus(status, names)
+        except Exception:
+            self._logger.exception("Handing Klipper's status on failed")
+
+    def _klipperObjects(self):
+        if self._airFilters is None:
+            return {}
+        try:
+            return self._airFilters.klipperObjects()
+        except Exception:
+            self._logger.exception("Could not read what the air filters need")
+            return {}
 
     def _connection(self):
         printer = getattr(self._plugin, "_printer", None)
@@ -169,9 +214,25 @@ class FanService:
     def _connector(self):
         return getattr(self._connection(), "connector", None)
 
-    def _countedFans(self):
+    def _readFans(self):
+        """(fans to read, ids of the counted ones): the counted fans and the air filters' fans."""
         try:
-            return self._setupService.countedFans()
+            counted = self._setupService.countedFans()
         except Exception:
             self._logger.exception("Could not read the counted fans")
-            return []
+            counted = []
+        countedIds = {fan["id"] for fan in counted}
+        wanted = set()
+        if self._airFilters is not None:
+            try:
+                wanted = set(self._airFilters.sourceFanIds()) - countedIds
+            except Exception:
+                self._logger.exception("Could not read the air filters' fans")
+        if not wanted:
+            return counted, countedIds
+        try:
+            extra = [fan for fan in self._setupService.fans() if fan["id"] in wanted]
+        except Exception:
+            self._logger.exception("Could not read the fans")
+            extra = []
+        return counted + extra, countedIds

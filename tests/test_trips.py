@@ -58,6 +58,7 @@ def test_difference_is_what_was_counted_since():
         "fanTime": {"fan": 200, "e1_fan": 40},
         # A motor the baseline lacks counts from zero.
         "motorTravel": {"a": 60.0, "b": 20.0},
+        "filterTime": {},
     }
 
 
@@ -173,3 +174,13 @@ def test_trip_states_have_every_key():
 
     assert tuple(states) == KEYS
     assert states[JOB] is None
+
+
+def test_an_air_filter_added_later_counts_from_zero():
+    current = {**NOW, "filterTime": {"1": 3600, "2": 50}}
+    baseline = {**BASE, "filterTime": {"1": 600}}
+
+    assert difference(current, baseline)["filterTime"] == {"1": 3000, "2": 50}
+    assert core(current)["filterTime"] == {"1": 3600, "2": 50}
+    # Counters stored before air filters were counted have none.
+    assert difference(NOW, {**BASE, "filterTime": {"1": 5}})["filterTime"] == {}

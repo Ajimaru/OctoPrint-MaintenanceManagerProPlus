@@ -3,6 +3,7 @@
 import dataclasses
 import enum
 import logging
+from concurrent.futures import Future
 from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
@@ -360,7 +361,11 @@ def test_a_new_connect_stops_the_reads_of_the_last_one():
     assert database.saved == []
 
 
-def test_payload_for_the_settings_tab():
+def test_payload_for_the_settings_tab(monkeypatch):
+    # The purifier count is asked for over HTTP here, which is down.
+    monkeypatch.setattr(
+        moonraker_module.requests, "request", mock.Mock(side_effect=OSError("down"))
+    )
     plugins = {"pandabreath": SimpleNamespace(loaded=True)}
     settings = FakeSettings(
         {"disabledCounters": ["heater:tool3"]},
@@ -454,3 +459,63 @@ def test_a_new_motor_model_alone_is_handed_on():
     assert service.apply() is True
     assert service.motorModel() == "corexz"
     assert len(plugin.changes) == changes + 1
+
+
+# ~~ air filters
+
+
+FILTERS = [
+    {"id": "1", "name": "Purifier", "place": "", "source": "printerCounter", "ref": None},
+]
+
+
+def test_the_air_filters_are_counted_with_the_setup():
+    service, plugin, _ = make(K9_PROFILE)
+    filters = []
+    service._filters = lambda: list(filters)
+    service.apply()
+
+    filters.extend(FILTERS)
+    assert service.apply() is True
+    assert "filter:1" in plugin.changes[-1]
+
+
+def test_a_failing_filter_list_counts_no_filters():
+    service, plugin, _ = make(K9_PROFILE)
+
+    def fail():
+        raise RuntimeError("boom")
+
+    service._filters = fail
+    service.apply()
+
+    assert not any(key.startswith("filter:") for key in plugin.changes[-1])
+
+
+def test_the_payload_offers_sources_suggestions_and_the_purifier_count(monkeypatch):
+    def call_method(method, params=None):
+        future = Future()
+        future.set_result({"status": {"purifier": {"inner_fan_work_time": 50355.7}}})
+        return future
+
+    connection = moonraker()
+    connection._client.call_method = call_method
+    service, _, _ = make(U1_PROFILE, connection)
+    service._filters = lambda: list(FILTERS)
+    service.detect()
+
+    payload = service.payload()
+
+    filters = payload["airFilters"]
+    assert filters["filters"] == FILTERS
+    assert filters["choices"]["printerCounter"] is True
+    assert [entry["kind"] for entry in filters["suggestions"]] == ["pandaBreath"]
+    assert filters["printerCounterSeconds"] == 50355.7
+    assert payload["parts"][-1]["key"] == "airFilter"
+    assert payload["parts"][-1]["counters"][0]["key"] == "filter:1"
+
+
+def test_without_a_purifier_its_count_is_not_asked_for():
+    service, _, _ = make(K9_PROFILE, SimpleNamespace(connector="serial"))
+
+    assert service.payload()["airFilters"]["printerCounterSeconds"] is None

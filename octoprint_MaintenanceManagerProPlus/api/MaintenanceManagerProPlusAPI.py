@@ -4,6 +4,11 @@ import flask
 import octoprint.plugin
 from octoprint.access.permissions import Permissions
 
+from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+    FilterNotFound,
+    FilterNotManual,
+    FiltersReadOnly,
+)
 from octoprint_MaintenanceManagerProPlus.services.TaskService import (
     TaskCompleted,
     TaskNotFound,
@@ -12,6 +17,11 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
 )
+from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
+    FilterValidationError,
+    validateFilter,
+)
+from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 LOG_LIMIT_DEFAULT = 100
@@ -50,6 +60,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "heaterTime": dict(values["heaterTime"]),
             "fanTime": dict(values.get("fanTime") or {}),
             "motorTravel": dict(values.get("motorTravel") or {}),
+            "filterTime": dict(values.get("filterTime") or {}),
         }
 
     @classmethod
@@ -182,15 +193,20 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                 "trips": trips,
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
+                "filters": self.filterInfo(),
             }
         )
 
     # ~~ printer setup
 
-    def _printerSetupResponse(self):
+    def _printerSetupPayload(self):
         taskService = getattr(self, "taskService", None)
         usage = taskService.counterUsage() if taskService is not None else {}
-        return flask.jsonify(self.setupService.payload(usage))
+        return self.setupService.payload(usage)
+
+    def _printerSetupResponse(self, status=200, **extra):
+        body = {**self._printerSetupPayload(), **extra}
+        return flask.make_response(flask.jsonify(body), status)
 
     @octoprint.plugin.BlueprintPlugin.route("/printersetup", methods=["GET"])
     def getPrinterSetup(self):
@@ -213,6 +229,137 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             self._logger.exception("Detecting the printer setup failed")
             return self._errors(["Detecting the printer setup failed"], 500)
         return self._printerSetupResponse()
+
+    # ~~ air filters
+
+    READ_ONLY_MESSAGE = (
+        "The stored counters could not be read, so nothing is stored until "
+        "OctoPrint restarts"
+    )
+
+    def _filterServices(self):
+        """None when the air filters are ready, else the error response."""
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if (
+            getattr(self, "setupService", None) is None
+            or getattr(self, "airFilterService", None) is None
+        ):
+            return self._errors(["The air filters are not ready yet"], 503)
+        return None
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters", methods=["POST"])
+    def createFilter(self):
+        # Added in the settings dialog, which needs the settings permission.
+        error = self._filterServices()
+        if error is not None:
+            return error
+        try:
+            fields = validateFilter(
+                flask.request.get_json(silent=True),
+                self.setupService.filterChoices(),
+                isNew=True,
+            )
+        except FilterValidationError as invalid:
+            return self._errors(invalid.messages)
+        replaceAfter = fields["replaceAfterSeconds"]
+        if replaceAfter is not None and not self._canManage():
+            return self._errors(
+                ["Adding a replacement task needs the permission to manage maintenance"],
+                403,
+            )
+        try:
+            airFilter = self.airFilterService.create(fields)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except Exception:
+            self._logger.exception("Adding the air filter failed")
+            return self._errors(["The air filter could not be saved"], 500)
+        taskId = None
+        taskErrors = []
+        if replaceAfter is not None:
+            try:
+                task = self.taskService.create(
+                    {
+                        "name": fields["taskName"],
+                        "counter": filterKey(airFilter["id"]),
+                        "interval": replaceAfter,
+                        "recurring": True,
+                    },
+                    used=fields["alreadyRanSeconds"],
+                )
+            except TaskValidationError as invalid:
+                taskErrors = invalid.messages
+            except Exception:
+                self._logger.exception("Adding the replacement task failed")
+                taskErrors = ["The replacement task could not be saved"]
+            else:
+                taskId = task["id"]
+                self.push_tasks(
+                    self.taskService.changedStates(force=True), immediate=True
+                )
+        return self._printerSetupResponse(
+            201, id=airFilter["id"], taskId=taskId, taskErrors=taskErrors
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["PUT"])
+    def updateFilter(self, filterId):
+        error = self._filterServices()
+        if error is not None:
+            return error
+        current = self.airFilterService.get(filterId)
+        if current is None:
+            return self._errors(["No such air filter"], 404)
+        try:
+            fields = validateFilter(
+                flask.request.get_json(silent=True),
+                self.setupService.filterChoices(),
+                current=current,
+            )
+            self.airFilterService.update(filterId, fields)
+        except FilterValidationError as invalid:
+            return self._errors(invalid.messages)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        return self._printerSetupResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["DELETE"])
+    def deleteFilter(self, filterId):
+        error = self._filterServices()
+        if error is not None:
+            return error
+        try:
+            self.airFilterService.delete(filterId)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        # Tasks on its counter now show it as switched off.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        return self._printerSetupResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/filters/<int:filterId>/manual", methods=["POST"]
+    )
+    def switchFilter(self, filterId):
+        self._requireManage()
+        if getattr(self, "airFilterService", None) is None:
+            return self._errors(["The air filters are not ready yet"], 503)
+        data = flask.request.get_json(silent=True)
+        on = data.get("on") if isinstance(data, dict) else None
+        if not isinstance(on, bool):
+            return self._errors(["on must be true or false"])
+        try:
+            self.airFilterService.setManual(filterId, on)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FilterNotManual:
+            return self._errors(["This air filter is not switched by hand"])
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        return flask.jsonify({"filters": self.filterInfo()})
 
     @octoprint.plugin.BlueprintPlugin.route("/trips/<key>/reset", methods=["POST"])
     def resetTrip(self, key):

@@ -13,6 +13,9 @@ from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import
     MaintenanceManagerProPlusAPI,
 )
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+    AirFilterService,
+)
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
 from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
     JobTravelService,
@@ -56,6 +59,7 @@ class MaintenanceManagerProPlusPlugin(
     def __init__(self):
         self.mqttService = None
         self.setupService = None
+        self.airFilterService = None
         self.fanService = None
         self.jobTravelService = None
         self.sdUploadService = None
@@ -80,10 +84,24 @@ class MaintenanceManagerProPlusPlugin(
             activeCounters=self.activeCounters,
         )
         self.taskService.initialize()
-        self.setupService = PrinterSetupService(self, self.databaseManager, self._logger)
+        # Before the printer setup, whose first apply counts the filters already.
+        self.airFilterService = AirFilterService(
+            self, self.databaseManager, self.trackingService, self._logger
+        )
+        self.airFilterService.initialize()
+        self.setupService = PrinterSetupService(
+            self,
+            self.databaseManager,
+            self._logger,
+            filters=self.airFilterService.definitions,
+        )
         self.setupService.initialize()
         self.fanService = FanService(
-            self, self.trackingService, self.setupService, self._logger
+            self,
+            self.trackingService,
+            self.setupService,
+            self._logger,
+            airFilters=self.airFilterService,
         )
         self.sdUploadService = SdUploadService(
             self.trackingService,
@@ -98,7 +116,10 @@ class MaintenanceManagerProPlusPlugin(
             sdUploads=self.sdUploadService,
         )
         self.temperatureListener = TemperatureListener(
-            self.trackingService, self._countedHeaters, self.fanService.noteTemperatures
+            self.trackingService,
+            self._countedHeaters,
+            (self.fanService.noteTemperatures, self.airFilterService.noteTemperatures),
+            self._logger,
         )
 
     def _countedHeaters(self):
@@ -128,8 +149,40 @@ class MaintenanceManagerProPlusPlugin(
             for fan in setupService.fans()
         ]
 
+    def filterInfo(self):
+        """Every air filter (id, name, place, source, ref, manual, running), for the UI."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is None:
+            return []
+        return airFilterService.info()
+
+    def filter_tick(self):
+        """Runs on the counter timer: works out which air filters run."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is not None:
+            airFilterService.tick()
+
+    def set_filter_manual(self, filterId, on):
+        """Switches an air filter run by hand, as asked via MQTT; False if it cannot be."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is None:
+            return False
+        try:
+            airFilterService.setManual(filterId, on)
+        except (KeyError, ValueError, RuntimeError) as error:
+            self._logger.info(
+                "Could not switch air filter %s via MQTT: %s",
+                filterId,
+                type(error).__name__,
+            )
+            return False
+        return True
+
     def on_counters_changed(self, active):
         """The printer setup counts other counters now."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is not None:
+            airFilterService.setActive(active)
         trackingService = getattr(self, "trackingService", None)
         if trackingService is None:
             return
@@ -196,6 +249,8 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
+        if self.airFilterService is not None:
+            self.airFilterService.start()
         if self.fanService is not None:
             self.fanService.start()
         if self.sdUploadService is not None:
@@ -213,6 +268,8 @@ class MaintenanceManagerProPlusPlugin(
         # Books the travel the printer reached before the counters are saved.
         if self.jobTravelService is not None:
             self.jobTravelService.shutdown()
+        if self.airFilterService is not None:
+            self.airFilterService.shutdown()
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         if self.mqttService is not None:
@@ -248,6 +305,7 @@ class MaintenanceManagerProPlusPlugin(
                 "trips": self.tripsPayload(trips),
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
+                "filters": self.filterInfo(),
             },
         )
 
@@ -314,6 +372,8 @@ class MaintenanceManagerProPlusPlugin(
 
     def on_event(self, event, payload):
         if event == Events.CONNECTED:
+            if self.airFilterService is not None:
+                self.airFilterService.connected()
             if self.fanService is not None:
                 self.fanService.connected()
             if self.jobTravelService is not None:
@@ -322,6 +382,8 @@ class MaintenanceManagerProPlusPlugin(
                 self.setupService.detectSoon()
             return
         if event == Events.DISCONNECTED:
+            if self.airFilterService is not None:
+                self.airFilterService.disconnected()
             if self.fanService is not None:
                 self.fanService.disconnected()
             if self.jobTravelService is not None:
@@ -422,8 +484,8 @@ class MaintenanceManagerProPlusPlugin(
                 "key": "MANAGE",
                 "name": "Manage maintenance",
                 "description": gettext(
-                    "Allows to add, change, delete and complete maintenance tasks "
-                    "and to reset the trip counters"
+                    "Allows to add, change, delete and complete maintenance tasks, "
+                    "to reset the trip counters and to switch air filters run by hand"
                 ),
                 "default_groups": [ADMIN_GROUP],
                 "roles": ["manage"],

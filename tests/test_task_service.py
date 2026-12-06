@@ -562,3 +562,32 @@ def test_counter_usage_counts_the_open_tasks(make_service):
     service.markDone(oneTime["id"], {}, payload)
 
     assert service.counterUsage() == {"heater:tool0": 2}
+
+
+# ~~ a task on an air filter that ran before
+
+
+def test_a_task_can_start_with_what_its_counter_part_used_already(make_service, tracking):
+    tracking.counters["filterTime"] = {"1": 0}
+    service = make_service()
+
+    task = service.create(
+        {"name": "Replace HEPA", "counter": "filter:1", "interval": 100 * 3600.0},
+        used=95 * 3600.0,
+    )
+
+    state = service.states()[0]["state"]
+    assert task["reference"] == -95 * 3600.0
+    assert state["counter"]["used"] == 95 * 3600.0
+    assert state["status"] == "soon"
+    # Already soon when added: no alert for the user's own change.
+    assert task["alertedStatus"] == "soon"
+    assert service.checkAlerts() == []
+
+
+def test_a_used_amount_does_nothing_without_a_counter(make_service):
+    service = make_service()
+
+    task = service.create({"name": "Clean", "intervalDays": 7}, used=50.0)
+
+    assert task["reference"] == 0.0

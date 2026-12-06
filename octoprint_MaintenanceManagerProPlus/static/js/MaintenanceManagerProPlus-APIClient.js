@@ -46,6 +46,20 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         return OctoPrint.postJson(url("trips/" + encodeURIComponent(key) + "/reset"), {});
     };
 
+    /**
+     * Switches an air filter run by hand; answers with every air filter.
+     *
+     * @param {string} filterId - Air filter id.
+     * @param {boolean} on - Running.
+     * @returns {Promise} Request.
+     */
+    this.setFilterManual = function (filterId, on) {
+        return OctoPrint.postJson(
+            url("filters/" + encodeURIComponent(filterId) + "/manual"),
+            {on: Boolean(on)}
+        );
+    };
+
     // ~~ maintenance tasks; each change answers with the new task list
 
     /**

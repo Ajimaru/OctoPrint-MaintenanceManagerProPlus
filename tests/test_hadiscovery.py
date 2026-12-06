@@ -102,6 +102,7 @@ def configs(**kwargs):
         "1.0.0",
         kwargs.pop("active", None),
         kwargs.pop("fans", None),
+        kwargs.pop("filters", None),
     )
     return {topic: json.loads(payload) for topic, payload in raw.items()}
 
@@ -533,3 +534,64 @@ def test_one_sensor_per_counted_motor():
     assert render(motor["value_template"], {"motor_travel": {"a": 1200.5}}) == "1200.5"
     assert "homeassistant/sensor/mmpp_k9/motor_b/config" in found
     assert not any("/motor_" in topic for topic in configs(active=["axisX"]))
+
+
+# ~~ air filters
+
+
+def test_an_air_filter_sensor_reads_its_run_time():
+    result = configs(filters=[("3", "HEPA (lid)", False)])
+    config = result["homeassistant/sensor/mmpp_k9/filter_3/config"]
+
+    assert config["name"] == "HEPA (lid)"
+    assert config["unique_id"] == "mmpp_k9_filter_3"
+    assert config["unit_of_measurement"] == "s"
+    assert config["state_class"] == "total_increasing"
+    assert config["icon"] == "mdi:air-filter"
+    template = config["value_template"]
+    assert render(template, {"filter_on_time": {"3": 7200}}) == "7200"
+    assert render(template, {}) == "None"
+    assert "homeassistant/switch/mmpp_k9/filter_3_switch/config" not in result
+
+
+def test_an_air_filter_run_by_hand_gets_a_switch():
+    config = configs(filters=[("3", "HEPA", True)])[
+        "homeassistant/switch/mmpp_k9/filter_3_switch/config"
+    ]
+
+    assert config["command_topic"].endswith("/filter/3/set")
+    assert config["payload_on"] == "ON"
+    assert config["state_off"] == "OFF"
+    assert render(config["value_template"], {"filter_switch": {"3": "ON"}}) == "ON"
+
+
+def test_command_topics_name_their_filter():
+    ident = identity()
+
+    assert (
+        hadiscovery.filterCommandId(ident, hadiscovery.filterCommandTopic(ident, 12))
+        == "12"
+    )
+    assert hadiscovery.filterCommandWildcard(ident) == ident.topic + "/filter/+/set"
+    assert hadiscovery.filterCommandId(ident, ident.topic + "/filter/x/set") is None
+    assert hadiscovery.filterCommandId(ident, ident.topic + "/filter/1/get") is None
+    assert hadiscovery.filterCommandId(ident, "other/filter/1/set") is None
+
+
+def test_the_payload_lists_counted_filters_and_their_switches():
+    values = {
+        "printTime": 1,
+        "axisX": 0.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [0.0],
+        "heaterTime": {},
+        "filterTime": {"1": 60, "2": 5},
+    }
+    filters = [{"id": "1", "manual": False}, {"id": "2", "manual": None}]
+
+    payload = mqttpayloads.mqttCounters(values, active=["filter:1"])
+    assert payload["filter_on_time"] == {"1": 60}
+    assert mqttpayloads.filterSwitches(filters) == {"1": "OFF"}
+    assert mqttpayloads.filterSwitches(filters, active=["filter:2"]) == {}
+    assert "filter_on_time" not in mqttpayloads.mqttCounters({**values, "filterTime": {}})

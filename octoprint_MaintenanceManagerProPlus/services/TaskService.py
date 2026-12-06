@@ -217,13 +217,18 @@ class TaskService:
 
     # ~~ changes
 
-    def create(self, data):
-        """Adds a task; it counts from now, a given lastDone moves the day interval back."""
+    def create(self, data, used=0.0):
+        """Adds a task; it counts from now, a given lastDone moves the day interval back.
+
+        used is what the counter part has used already (an air filter that ran before).
+        """
         counters = self.trackingService.getCounters()
         now = self._clock()
         fields = validateTask(data, self.availableCounters(counters), now=now)
         lastDone = fields.pop("lastDone")
         fields["reference"] = self._reference(fields["counter"], counters)
+        if fields["counter"] and used:
+            fields["reference"] -= float(used)
         fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
         fields["alertedStatus"] = self._currentStatus(fields, counters, now)
         with self._lock:

@@ -10,6 +10,9 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     toolChangesIndex,
 )
 
+# Marks the switch of an air filter; buildConfigs puts its command topic there.
+COMMAND_FILTER = "_commandFilter"
+
 NODE = "mmpp"
 PRODUCT = "MaintenanceManagerProPlus"
 MODEL = "OctoPrint-MaintenanceManagerProPlus"
@@ -30,6 +33,27 @@ def tasksTopic(identity):
 
 def alertTopic(identity):
     return identity.topic + "/alert"
+
+
+def filterCommandTopic(identity, filterId):
+    """Where Home Assistant switches an air filter run by hand."""
+    return "%s/filter/%s/set" % (identity.topic, filterId)
+
+
+def filterCommandWildcard(identity):
+    return identity.topic + "/filter/+/set"
+
+
+def filterCommandId(identity, topic):
+    """The filter id (a string) a command topic of this identity names, or None."""
+    prefix = identity.topic + "/filter/"
+    if not isinstance(topic, str) or not topic.startswith(prefix):
+        return None
+    rest = topic[len(prefix) :]
+    if not rest.endswith("/set"):
+        return None
+    filterId = rest[: -len("/set")]
+    return filterId if filterId.isdigit() else None
 
 
 def toolIndex(name):
@@ -76,11 +100,11 @@ def objectIdPart(value):
     return re.sub(r"[^a-z0-9_]", "_", str(value).lower())
 
 
-def entities(heaters, tasks, alerts, active=None, fans=None):
+def entities(heaters, tasks, alerts, active=None, fans=None, filters=None):
     """(component, objectId, topic kind, config) of every entity.
 
-    heaters are OctoPrint heater names, fans (id, name) pairs and tasks (id, name)
-    pairs; the alert event
+    heaters are OctoPrint heater names, fans (id, name) pairs, filters (id, name,
+    manual) of the counted air filters and tasks (id, name) pairs; the alert event
     exists only while alerts are on. active holds the counted keys of the
     printer setup; None has every counter. Topic kind state, tasks or alert
     names the topic the entity reads.
@@ -241,6 +265,42 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
                 ),
             )
         )
+    for filterId, name, manual in filters or []:
+        key = str(int(filterId))
+        result.append(
+            (
+                "sensor",
+                "filter_" + key,
+                "state",
+                _counter(
+                    name,
+                    "{{ value_json.get('filter_on_time', {}).get('%s') }}" % key,
+                    "duration",
+                    "s",
+                    "mdi:air-filter",
+                ),
+            )
+        )
+        if manual:
+            result.append(
+                (
+                    "switch",
+                    "filter_%s_switch" % key,
+                    "state",
+                    {
+                        "name": name,
+                        "value_template": (
+                            "{{ value_json.get('filter_switch', {}).get('%s') }}" % key
+                        ),
+                        "payload_on": "ON",
+                        "payload_off": "OFF",
+                        "state_on": "ON",
+                        "state_off": "OFF",
+                        "icon": "mdi:air-purifier",
+                        COMMAND_FILTER: key,
+                    },
+                )
+            )
     result.append(
         (
             "sensor",
@@ -310,7 +370,9 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
     return result
 
 
-def buildConfigs(identity, heaters, tasks, alerts, version, active=None, fans=None):
+def buildConfigs(
+    identity, heaters, tasks, alerts, version, active=None, fans=None, filters=None
+):
     """Config topic to JSON payload for every entity; empty while discovery is off."""
     if not identity.discovery:
         return {}
@@ -323,8 +385,12 @@ def buildConfigs(identity, heaters, tasks, alerts, version, active=None, fans=No
     origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
     configs = {}
     for component, objectId, kind, fields in entities(
-        heaters, tasks, alerts, active, fans
+        heaters, tasks, alerts, active, fans, filters
     ):
+        fields = dict(fields)
+        commandFilter = fields.pop(COMMAND_FILTER, None)
+        if commandFilter is not None:
+            fields["command_topic"] = filterCommandTopic(identity, commandFilter)
         config = {
             **fields,
             "unique_id": "%s_%s" % (identity.deviceId, objectId),

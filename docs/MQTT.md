@@ -3,11 +3,12 @@
 With the [OctoPrint-MQTT](https://plugins.octoprint.org/plugins/mqtt/) plugin installed and
 **Publish via MQTT** on (see [Configuration](Configuration.md#mqtt)), the plugin publishes the
 counters, the task states and the alerts. The broker (host, login, TLS) is set in
-OctoPrint-MQTT. Nothing in this plugin can be changed via MQTT.
+OctoPrint-MQTT. The only thing that can be changed via MQTT is the switch of an air filter
+run by hand.
 
 Only changed values are sent: while printing at most once per *Minimum interval*, at once
 when a print is paused or ends. A task that becomes due soon or due, every change you make
-to a task and a trip reset go out at once.
+to a task, a trip reset and a switched air filter go out at once.
 
 ## Topics
 
@@ -21,13 +22,18 @@ without the instance name:
 | `<t>/tasks` | as set | the task states |
 | `<t>/alert` | never | a task became due soon or due (with *Maintenance alerts* on) |
 | `<t>/status` | always | `online` while OctoPrint runs, `offline` after it stopped |
+| `<t>/filter/<id>/set` | never | subscribed: `ON` or `OFF` switches the air filter `<id>` if it is switched by hand |
+
+A switch command is taken on the next second, only while *Publish via MQTT* is on;
+retained commands are ignored. Anyone who can publish on the broker can switch these
+filters, so protect the broker with a login.
 
 ## Payloads
 
 Counters in seconds, millimetres and counts, heater times by OctoPrint's heater name, fan times by
 the fan's id in the printer setup (the Klipper name, `part`/`aux`/`chamber`/`heatbreak` on
-Bambu printers, `fan<P>` and `hotend<n>` on serial ones), dates in ISO 8601 with the local
-offset:
+Bambu printers, `fan<P>` and `hotend<n>` on serial ones), air filter times by the filter's
+id, dates in ISO 8601 with the local offset:
 
 ```json
 {
@@ -37,6 +43,8 @@ offset:
   "motor_travel": {"a": 1420.6, "b": 980.2},
   "heater_on_time": {"bed": 5400, "tool0": 4000},
   "fan_on_time": {"fan0": 3000, "hotend0": 4100},
+  "filter_on_time": {"1": 7200, "2": 3600},
+  "filter_switch": {"2": "ON"},
   "extrusion": {"tool1": 20.5},
   "tool_changes": {"tool0": 3, "tool1": 4},
   "job": {
@@ -57,7 +65,10 @@ offset:
 `axis_movement.e` is the first tool head; further heads follow in `extrusion`, the tool
 changes per head in `tool_changes` (only with several heads) and the filament changes of a
 single nozzle in `filament_changes`. `motor_travel` (millimetres per motor) is there on
-CoreXY, CoreXZ and hybrid kinematics only. Counters that are switched off are left out.
+CoreXY, CoreXZ and hybrid kinematics only. `filter_on_time` is there once an air filter
+is counted, also in the job and the trips; `filter_switch` (top level only) holds the
+switch of every counted air filter run by hand. Counters that are switched off are left
+out.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
 job, with `since` for the last reset. A reset is published at once.
@@ -115,9 +126,10 @@ With **Announce as a Home Assistant device** on, each OctoPrint instance appears
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
 - sensors for the print time, the X, Y and Z axis, each motor that drives two axes, each
-  extruder, the on-time of every heater and the run time of every counted fan (seconds and
-  millimetres; Home Assistant can show them in hours or metres), the tool changes per head
-  and the filament changes, and the tracking start
+  extruder, the on-time of every heater and the run time of every counted fan and air
+  filter (seconds and millimetres; Home Assistant can show them in hours or metres), the
+  tool changes per head and the filament changes, and the tracking start
+- a switch for every counted air filter run by hand, named like the filter
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date

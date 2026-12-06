@@ -1240,6 +1240,7 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
         "key": "axisZ",
         "available": True,
         "reason": None,
+        "note": None,
         "defaultOn": True,
         "enabled": True,
         "tasks": 1,
@@ -1252,3 +1253,37 @@ def test_the_printer_setup_api_before_initialisation(monkeypatch):
     monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: True)
     plugin = make_plugin()
     assert call(plugin, "getPrinterSetup").status_code == 503
+
+
+# ~~ travel from the print file
+
+
+def test_print_events_reach_the_job_travel_before_the_job_ends():
+    plugin = make_plugin()
+    calls = mock.Mock()
+    plugin.trackingService = calls.tracking
+    plugin.jobTravelService = calls.travel
+    Events = plugin_module.Events
+
+    plugin.on_event(Events.CONNECTED, {"connector": "bambu"})
+    plugin.on_event(Events.PRINT_STARTED, {})
+    plugin.on_event(Events.PRINT_DONE, {})
+    plugin.on_event(Events.PRINT_FAILED, {})
+    plugin.on_event(Events.PRINT_CANCELLED, {})
+    plugin.on_event(Events.DISCONNECTED, {})
+
+    names = [
+        name for name, _, _ in calls.mock_calls if not name.startswith("tracking.get")
+    ]
+    assert names == [
+        "travel.connected",
+        "tracking.startTracking",
+        "travel.jobStarted",
+        "travel.jobDone",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+    ]

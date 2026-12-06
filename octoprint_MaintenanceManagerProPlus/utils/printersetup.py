@@ -27,9 +27,14 @@ CONNECTOR_SERIAL = "serial"
 CONNECTOR_BAMBU = "bambu"
 CONNECTOR_MOONRAKER = "moonraker"
 
-# Fed by OctoPrint's G-code sent hook, which only the serial connector calls.
+# Fed by OctoPrint's G-code sent hook, which only the serial connector calls; on
+# Bambu and Moonraker worked out from the print file instead.
 GCODE_COUNTERS = ("axisX", "axisY", "axisZ", "extrusion")
+GCODE_CONNECTORS = (CONNECTOR_SERIAL, CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
+FILE_CONNECTORS = (CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
 REASON_CONNECTOR = "connector"
+# Note on a counter taken from the print file: manual moves are not counted.
+NOTE_PRINT_FILE = "printFile"
 
 SOURCE_PROFILE = "profile"
 SOURCE_PRINTER = "printer"
@@ -345,9 +350,16 @@ def fanList(facts, profile=None):
 
 def counterAvailable(key, connector):
     """Whether this connection can feed the counter; an unknown one feeds all."""
-    if key in GCODE_COUNTERS and connector and connector != CONNECTOR_SERIAL:
+    if key in GCODE_COUNTERS and connector and connector not in GCODE_CONNECTORS:
         return False
     return True
+
+
+def counterNote(key, connector):
+    """What to know about where the counter comes from on this connection, or None."""
+    if key in GCODE_COUNTERS and connector in FILE_CONNECTORS:
+        return NOTE_PRINT_FILE
+    return None
 
 
 def profileTools(profile):
@@ -363,7 +375,7 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
     """The counted parts with their counters, in display order.
 
     Each counter: key, available (the connection feeds it), reason when not,
-    defaultOn, enabled (available and switched on) and the number of open tasks
+    note on where a counter comes from on this connection, defaultOn, enabled (available and switched on) and the number of open tasks
     on it. A counter that is on by default is switched on unless in disabled, one
     that is off by default only when in enabled.
     """
@@ -381,6 +393,7 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=()):
             "key": key,
             "available": available,
             "reason": None if available else REASON_CONNECTOR,
+            "note": counterNote(key, connector),
             "defaultOn": defaultOn,
             "enabled": available and switchedOn,
             "tasks": int(taskUsage.get(key, 0)),

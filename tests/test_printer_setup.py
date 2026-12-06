@@ -269,15 +269,33 @@ def test_a_serial_printer_counts_everything():
     assert counters(parts)["fan:hotend0"]["assumed"] is True
 
 
-def test_bambu_and_moonraker_cannot_feed_the_gcode_counters():
+def test_bambu_and_moonraker_count_travel_from_the_print_file():
     for connector, profile in (("bambu", A1MINI_PROFILE), ("moonraker", U1_PROFILE)):
         entries = counters(setup.buildParts(profile, {"connector": connector}))
         for key in setup.GCODE_COUNTERS:
-            assert entries[key]["available"] is False
-            assert entries[key]["enabled"] is False
-            assert entries[key]["reason"] == "connector"
-        assert entries["printTime"]["enabled"] is True
+            assert entries[key]["available"] is True
+            assert entries[key]["enabled"] is True
+            assert entries[key]["reason"] is None
+            assert entries[key]["note"] == "printFile"
+        assert entries["printTime"]["note"] is None
         assert entries["heater:bed"]["enabled"] is True
+
+
+def test_serial_counts_travel_from_the_gcode_it_sends():
+    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    for key in setup.GCODE_COUNTERS:
+        assert entries[key]["enabled"] is True
+        assert entries[key]["note"] is None
+
+
+def test_other_connectors_cannot_feed_the_gcode_counters():
+    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "prusalink"}))
+    for key in setup.GCODE_COUNTERS:
+        assert entries[key]["available"] is False
+        assert entries[key]["enabled"] is False
+        assert entries[key]["reason"] == "connector"
+        assert entries[key]["note"] is None
+    assert entries["printTime"]["enabled"] is True
 
 
 def test_an_unknown_connection_feeds_every_counter():
@@ -311,7 +329,11 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
     ]
     assert setup.activeCounters(U1_PROFILE, facts) == [
         "printTime",
+        "axisX",
+        "axisY",
+        "axisZ",
         "heater:tool0",
+        "extrusion",
         "heater:tool1",
         "heater:tool2",
         "heater:tool3",

@@ -907,3 +907,31 @@ def test_a_job_counts_its_fan_time(make_service, clock):
     service.stopTracking()
 
     assert service.getTrips()["job"]["counters"]["fanTime"] == {"fan": 50}
+
+
+# ~~ travel from the print file
+
+
+def test_added_travel_counts_like_sent_gcode(make_service, timers):
+    service = make_service()
+    service.startTracking()
+    service.addTravel(10, 20, 0.4, 3)
+    service.addTravel(5, 0, 0, 1)
+    service.stopTracking()
+
+    values = service.getCounters()
+    assert (values["axisX"], values["axisY"], values["axisZ"]) == (15, 20, 0.4)
+    assert values["extrusion"] == [4]
+    assert job(service)["counters"]["axisX"] == 15
+    assert job(service)["counters"]["extrusion"] == [4]
+    assert stored(service)["axisX"] == 15
+
+
+def test_added_travel_leaves_switched_off_counters_alone(make_service):
+    service = make_service()
+    service.setActiveCounters(["axisY"])
+    service.addTravel(10, 20, 0.4, 3)
+
+    values = service.getCounters()
+    assert (values["axisX"], values["axisY"], values["axisZ"]) == (0, 20, 0)
+    assert values["extrusion"] == [0]

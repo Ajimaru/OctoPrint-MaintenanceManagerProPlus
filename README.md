@@ -35,7 +35,7 @@
 
 ## Highlights
 
-- ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z and extruder travel
+- ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z and extruder travel, on serial, Klipper and Bambu printers
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first
 - 📅 **Schedule** – a month view with done tasks and projected due dates
 - 🔔 **Alerts** – browser notices, MQTT messages and a warning at print start

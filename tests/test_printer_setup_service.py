@@ -116,7 +116,17 @@ def test_initialize_applies_the_stored_setup():
     service.initialize()
 
     assert service.facts() == {"connector": "bambu"}
-    assert plugin.changes == [["printTime", "heater:tool0", "heater:bed"]]
+    assert plugin.changes == [
+        [
+            "printTime",
+            "axisX",
+            "axisY",
+            "axisZ",
+            "heater:tool0",
+            "extrusion",
+            "heater:bed",
+        ]
+    ]
     assert service.countedHeaters() == {"tool0", "bed"}
 
 
@@ -154,7 +164,11 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
     assert database.saved[-1][0] == facts
     assert plugin.changes[-1] == [
         "printTime",
+        "axisX",
+        "axisY",
+        "axisZ",
         "heater:tool0",
+        "extrusion",
         "heater:tool1",
         "heater:tool2",
         "heater:tool3",
@@ -222,7 +236,11 @@ def test_detect_reads_the_bambu_connector():
     }
     assert plugin.changes[-1] == [
         "printTime",
+        "axisX",
+        "axisY",
+        "axisZ",
         "heater:tool0",
+        "extrusion",
         "heater:bed",
         "fan:part",
         "fan:heatbreak",
@@ -357,6 +375,7 @@ def test_payload_for_the_settings_tab():
         "key": "heater:tool3",
         "available": True,
         "reason": None,
+        "note": None,
         "defaultOn": True,
         "enabled": False,
         "tasks": 1,

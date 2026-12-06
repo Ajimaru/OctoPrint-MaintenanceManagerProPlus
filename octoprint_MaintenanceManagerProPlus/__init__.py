@@ -1,4 +1,5 @@
 import logging
+import os
 import socket
 
 import octoprint.plugin
@@ -12,6 +13,9 @@ from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import
 )
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
+from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
+    JobTravelService,
+)
 from octoprint_MaintenanceManagerProPlus.services.MqttService import (
     DEFAULT_TOPIC,
     MqttService,
@@ -49,6 +53,7 @@ class MaintenanceManagerProPlusPlugin(
         self.mqttService = None
         self.setupService = None
         self.fanService = None
+        self.jobTravelService = None
         self._instanceName = None
 
     def initialize(self):
@@ -74,6 +79,12 @@ class MaintenanceManagerProPlusPlugin(
         self.setupService.initialize()
         self.fanService = FanService(
             self, self.trackingService, self.setupService, self._logger
+        )
+        self.jobTravelService = JobTravelService(
+            self,
+            self.trackingService,
+            os.path.join(self.get_plugin_data_folder(), "jobtravel"),
+            self._logger,
         )
         self.temperatureListener = TemperatureListener(
             self.trackingService, self._countedHeaters, self.fanService.noteTemperatures
@@ -171,6 +182,8 @@ class MaintenanceManagerProPlusPlugin(
         self._printer.register_callback(self.temperatureListener)
         if self.fanService is not None:
             self.fanService.start()
+        if self.jobTravelService is not None:
+            self.jobTravelService.start()
         # A printer connected before the plugin started.
         if self.setupService is not None and self._printer.current_connection is not None:
             self.setupService.detectSoon()
@@ -179,6 +192,9 @@ class MaintenanceManagerProPlusPlugin(
         self._printer.unregister_callback(self.temperatureListener)
         if self.fanService is not None:
             self.fanService.shutdown()
+        # Books the travel the printer reached before the counters are saved.
+        if self.jobTravelService is not None:
+            self.jobTravelService.shutdown()
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         if self.mqttService is not None:
@@ -282,12 +298,16 @@ class MaintenanceManagerProPlusPlugin(
         if event == Events.CONNECTED:
             if self.fanService is not None:
                 self.fanService.connected()
+            if self.jobTravelService is not None:
+                self.jobTravelService.connected()
             if self.setupService is not None:
                 self.setupService.detectSoon()
             return
         if event == Events.DISCONNECTED:
             if self.fanService is not None:
                 self.fanService.disconnected()
+            if self.jobTravelService is not None:
+                self.jobTravelService.jobStopped()
             return
         if event == Events.PRINTER_PROFILE_MODIFIED:
             if self.setupService is not None:
@@ -295,6 +315,8 @@ class MaintenanceManagerProPlusPlugin(
             return
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
+            if self.jobTravelService is not None:
+                self.jobTravelService.jobStarted()
             self.warn_at_print_start()
             return
         if event == Events.PRINT_PAUSED:
@@ -308,6 +330,11 @@ class MaintenanceManagerProPlusPlugin(
             or event == Events.PRINT_FAILED
             or event == Events.PRINT_CANCELLED
         ):
+            if self.jobTravelService is not None:
+                if event == Events.PRINT_DONE:
+                    self.jobTravelService.jobDone()
+                else:
+                    self.jobTravelService.jobStopped()
             self.trackingService.stopTracking()
             return
 

@@ -35,9 +35,11 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
 | `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state. |
+| `services/JobTravelService.py` | Travel of Bambu and Moonraker prints, from the fetched print file. |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3` (derived from OctoPrint's G-code interpreter). |
+| `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
 | `utils/heatertime.py`, `utils/fantime.py`, `utils/trips.py` | Heater, fan and trip bookkeeping. |
 | `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
@@ -101,7 +103,7 @@ flowchart LR
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling |
-| `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking and the print start warning |
+| `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file and the print start warning |
 
 ## REST API
 

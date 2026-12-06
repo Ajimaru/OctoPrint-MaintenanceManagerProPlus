@@ -15,8 +15,8 @@ The interface follows OctoPrint's language setting; English and German are inclu
 
 - **OctoPrint 2.0.0 or newer**, tested with 2.0.2. The plugin declines to load on a 1.x
   core.
-- Travel is counted for printers on OctoPrint's serial connection. Print time and heater
-  time come from OctoPrint itself and work with every connector that passes on
+- Travel is counted on the serial, Bambu and Klipper (Moonraker) connections. Print time
+  and heater time come from OctoPrint itself and work with every connector that passes on
   temperatures.
 - Optional: [OctoPrint-MQTT](https://plugins.octoprint.org/plugins/mqtt/) to publish the
   counters and tasks, see [MQTT](MQTT.md).
@@ -63,8 +63,11 @@ no difference. Moves from OctoPrint's *Control* tab count as well. Not counted:
 - prints running from the printer's SD card (their print time is counted)
 - extruders other than the first
 
-On printers that are not on the serial connection, such as Bambu or Klipper/Moonraker
-printers, axis and extruder travel stay at zero; use print time, heater time or days there.
+Bambu and Klipper/Moonraker printers get no G-code from OctoPrint, so travel is worked out
+from the print file instead: it is fetched at print start and followed up to Klipper's file
+position or Bambu's current layer. Prints started on the printer count too; moves sent by
+hand (*Control* tab, terminal) do not. A cancelled print counts up to where it stopped; a
+print already running when OctoPrint starts counts from there on.
 
 ## Navbar menu
 
@@ -248,7 +251,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 
 | Symptom | Cause and fix |
 | --- | --- |
-| Axis and extruder travel stay at zero | the printer is not on the serial connection, or the counters are off in the printer setup; use print time, heater time or days |
+| Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched |
 | A heater is not counted | it is not in the printer profile, or the connector passes on no temperature for it |
 | A fan is missing | only part cooling and hotend fans count from the start; switch the others on in the printer setup |
 | Task shows *Counter off* | its counter is switched off in the printer setup; the task waits on its days only |

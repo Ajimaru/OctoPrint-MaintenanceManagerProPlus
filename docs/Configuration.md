@@ -52,8 +52,8 @@ Every counter can be switched off here; the tab tells how many tasks use each co
   Home Assistant. Its value is kept and goes on from there when it is switched on again.
 - A maintenance task on a switched-off counter shows *Counter off* and waits on its days
   only.
-- Axis and extruder travel are off on Bambu and Moonraker connections, which pass on no
-  G-code.
+- On Bambu and Moonraker connections, axis and extruder travel come from the print file;
+  manual moves are not counted.
 
 ## Display
 

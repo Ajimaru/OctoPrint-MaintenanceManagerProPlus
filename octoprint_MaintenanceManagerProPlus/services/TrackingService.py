@@ -207,6 +207,21 @@ class TrackingService:
         if "extrusion" not in active:
             self.odometer.totalExtrusionTraveleing = extrusion
 
+    def addTravel(self, x, y, z, extrusion):
+        """Adds axis and extruder travel (mm) worked out elsewhere, such as from the
+        print file; switched off counters keep their value."""
+        with self._lock:
+            axis = self.odometer.getTotalAxisTraveling()
+            if self.counts("axisX"):
+                axis.x += x
+            if self.counts("axisY"):
+                axis.y += y
+            if self.counts("axisZ"):
+                axis.z += z
+            if self.counts("extrusion") and extrusion:
+                totals = self.odometer.totalExtrusionTraveleing
+                totals[0] = totals[0] + extrusion
+
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""
         # Taken before the lock, which a database write may hold for a moment.

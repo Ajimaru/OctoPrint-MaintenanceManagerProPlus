@@ -5,10 +5,15 @@ connector's own.
 """
 
 import logging
+import shutil
+from urllib.parse import quote
 
 import requests
 
 TIMEOUT = 5
+# Connect and read timeout of a file download, in seconds.
+DOWNLOAD_TIMEOUT = (5, 60)
+DOWNLOAD_CHUNK = 1024 * 1024
 
 _logger = logging.getLogger(__name__)
 
@@ -66,23 +71,64 @@ def queryObjectsHttp(connection, objects, timeout=TIMEOUT, logger=None):
     return status if isinstance(status, dict) else None
 
 
-def _http(connection, method, path, body, timeout, logger):
+def downloadFile(connection, path, target, timeout=DOWNLOAD_TIMEOUT, logger=None):
+    """Saves a file of Moonraker's gcodes root to target; True when it worked.
+
+    Over HTTP with a timeout when the connection names its host, else through the
+    connector's own download.
+    """
     logger = logger or _logger
+    url, headers = _endpoint(connection, "/server/files/gcodes/" + quote(path))
+    try:
+        if url is not None:
+            with requests.get(url, headers=headers, stream=True, timeout=timeout) as r:
+                r.raise_for_status()
+                with open(target, "wb") as out:
+                    for chunk in r.iter_content(DOWNLOAD_CHUNK):
+                        out.write(chunk)
+            return True
+        stream = connection.download_printer_file(path)
+        # A raw HTTP stream is still compressed unless told to decode.
+        if hasattr(stream, "decode_content"):
+            stream.decode_content = True
+        try:
+            with open(target, "wb") as out:
+                shutil.copyfileobj(stream, out, DOWNLOAD_CHUNK)
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return True
+    except Exception as error:
+        logger.warning("Downloading %s from Moonraker failed: %s", path, error)
+        return False
+
+
+def _endpoint(connection, path):
+    """The URL and headers for a Moonraker path, or (None, None) without a host."""
     try:
         parameters = connection.connection_parameters or {}
     except Exception:
-        return None
+        return None, None
     host = parameters.get("host")
     if not host:
-        return None
+        return None, None
     apikey = parameters.get("apikey")
     url = "http://{}:{}{}".format(host, parameters.get("port") or 7125, path)
+    return url, ({"X-Api-Key": apikey} if apikey else {})
+
+
+def _http(connection, method, path, body, timeout, logger):
+    logger = logger or _logger
+    url, headers = _endpoint(connection, path)
+    if url is None:
+        return None
     try:
         response = requests.request(
             method,
             url,
             json=body,
-            headers={"X-Api-Key": apikey} if apikey else {},
+            headers=headers,
             timeout=timeout,
         )
         response.raise_for_status()

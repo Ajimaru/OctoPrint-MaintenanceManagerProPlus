@@ -45,6 +45,7 @@ function counter(key, extra) {
             key: key,
             available: true,
             reason: null,
+            note: null,
             defaultOn: true,
             enabled: true,
             tasks: 0
@@ -109,7 +110,7 @@ const U1 = {
             source: "profile",
             detail: null,
             counters: ["axisX", "axisY", "axisZ"].map((key) =>
-                counter(key, {available: false, reason: "connector", enabled: false})
+                counter(key, {note: "printFile"})
             )
         },
         {
@@ -117,10 +118,7 @@ const U1 = {
             index: 0,
             source: "profile",
             detail: null,
-            counters: [
-                counter("heater:tool0"),
-                counter("extrusion", {available: false, enabled: false})
-            ]
+            counters: [counter("heater:tool0"), counter("extrusion", {note: "printFile"})]
         },
         {
             key: "tool1",
@@ -235,10 +233,10 @@ test("the parts of a U1 with their counters", () => {
     assert.deepEqual(rows[1].counters[0], {
         key: "axisX",
         label: "label:axisX",
-        available: false,
+        available: true,
         defaultOn: true,
-        on: false,
-        note: "Not reported by this connection",
+        on: true,
+        note: "Counted from the print file; manual moves are not",
         warn: false
     });
     assert.equal(rows[2].title, "Tool head 1");
@@ -292,6 +290,47 @@ test("an assumed fan says so", () => {
         .counters[0];
 
     assert.equal(fan.note, "Assumed: runs while the hotend is at 50 °C or more");
+});
+
+test("a counter the connection cannot feed says so", () => {
+    const data = {
+        ...U1,
+        parts: [
+            {
+                key: "motion",
+                source: "profile",
+                counters: [
+                    counter("axisX", {
+                        available: false,
+                        reason: "connector",
+                        enabled: false
+                    })
+                ]
+            }
+        ]
+    };
+    const axis = setup.partRows(data, {disabled: [], overrides: {}}, options)[0]
+        .counters[0];
+
+    assert.equal(axis.on, false);
+    assert.equal(axis.note, "Not reported by this connection");
+});
+
+test("a counter from the print file with tasks names the tasks", () => {
+    const data = {
+        ...U1,
+        parts: [
+            {
+                key: "motion",
+                source: "profile",
+                counters: [counter("axisX", {note: "printFile", tasks: 1})]
+            }
+        ]
+    };
+    const axis = setup.partRows(data, {disabled: [], overrides: {}}, options)[0]
+        .counters[0];
+
+    assert.equal(axis.note, "Used by 1 task");
 });
 
 test("overrides add and remove the parts without counters", () => {

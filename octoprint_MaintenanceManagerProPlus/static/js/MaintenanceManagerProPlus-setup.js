@@ -171,6 +171,8 @@
             note = t("Not reported by this connection");
         } else if (counter.assumed && !counter.tasks) {
             note = t("Assumed: runs while the hotend is at 50 °C or more");
+        } else if (counter.note === "printFile" && !counter.tasks) {
+            note = t("Counted from the print file; manual moves are not");
         } else if (counter.tasks && on) {
             note =
                 counter.tasks === 1

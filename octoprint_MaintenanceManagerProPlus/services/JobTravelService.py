@@ -1,0 +1,362 @@
+"""Counts axis and extruder travel of Bambu and Moonraker prints from the print file.
+
+These connectors pass on no G-code, so the job's file is fetched and followed up
+to the point the printer has reached: Klipper's byte position, Bambu's layer.
+Moves sent by hand (jog, terminal) are not counted.
+"""
+
+import logging
+import os
+import shutil
+import threading
+import time
+
+from octoprint.util import RepeatedTimer
+
+from octoprint_MaintenanceManagerProPlus.utils import gcodefile, moonraker
+from octoprint_MaintenanceManagerProPlus.utils.printersetup import (
+    CONNECTOR_BAMBU,
+    CONNECTOR_MOONRAKER,
+)
+
+CONNECTORS = (CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
+# OctoPrint's name for files on the printer.
+STORAGE_PRINTER = "printer"
+# The Bambu connector's job before it knows the file.
+UNKNOWN_PATH = "???"
+# Progress fields: Klipper's byte position, Bambu's layer and percentage.
+MARKS = ("position", "layer", "percent")
+
+
+class _Job:
+    def __init__(self, connection, connector, number):
+        # Names the job's files, so a job still fetching never meets the next one's.
+        self.number = number
+        self.connection = connection
+        self.connector = connector
+        # The progress reached; it never goes back within a job.
+        self.marks = dict.fromkeys(MARKS, 0)
+        # Values read at the start that may belong to the print before; they
+        # count only once the printer reports something else.
+        self.stale = {}
+        # Marks of a print found running: followed from there, without counting.
+        self.skip = None
+        self.cursor = None
+        self.layers = None
+        self.failed = False
+        # "done" counts the whole file, "stopped" up to the last position.
+        self.ending = None
+
+
+class JobTravelService:
+    # Seconds between two reads of the print's progress.
+    POLL_INTERVAL = 5.0
+    # Fetching the file: tries and the wait between them, in seconds.
+    FETCH_ATTEMPTS = 24
+    FETCH_DELAY = 5.0
+    MOONRAKER_TIMEOUT = 4.0
+    # A Moonraker print printing longer than this (s) when seen first was running.
+    RUNNING_SECONDS = 60.0
+    # A Bambu print past this layer, seen this soon (s) after connecting, was running.
+    RUNNING_LAYER = 1
+    CONNECT_GRACE = 60.0
+
+    def __init__(self, plugin, trackingService, folder, logger=None, clock=None):
+        self._plugin = plugin
+        self._trackingService = trackingService
+        self._folder = folder
+        self._logger = logger or logging.getLogger(__name__)
+        self._clock = clock or time.monotonic
+        self._sleep = time.sleep
+        # Guards the job; held while the file is followed.
+        self._lock = threading.RLock()
+        self._job = None
+        self._timer = None
+        self._jobs = 0
+        self._connectedAt = self._clock()
+
+    def start(self):
+        self._clearFolder()
+        self._timer = RepeatedTimer(self.POLL_INTERVAL, self.poll, daemon=True)
+        self._timer.start()
+
+    def shutdown(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        # What the printer reached so far still counts.
+        self.jobStopped()
+
+    # ~~ events
+
+    def connected(self):
+        self._connectedAt = self._clock()
+
+    def jobStarted(self):
+        """A print started; on Bambu and Moonraker its file is fetched and followed."""
+        connection = self._connection()
+        connector = getattr(connection, "connector", None)
+        if connector not in CONNECTORS:
+            return
+        self._jobs += 1
+        job = _Job(connection, connector, self._jobs)
+        marks = self._progress(job)
+        if self._wasRunning(job, marks):
+            job.skip = marks
+            job.marks.update(marks)
+        else:
+            job.stale = marks
+        with self._lock:
+            previous = self._job
+            self._job = job
+            if previous is not None:
+                self._close(previous)
+        self._spawn(self._prepare, job)
+
+    # Both book at once, so the job counter ends with the print's travel.
+
+    def jobDone(self):
+        self._end("done")
+
+    def jobStopped(self):
+        """A print failed, was cancelled or the printer went away."""
+        self._end("stopped")
+
+    # ~~ following
+
+    def poll(self):
+        """Follows the file to the printer's progress; runs on the timer."""
+        # RepeatedTimer ends its thread on an exception, so none may escape.
+        try:
+            with self._lock:
+                job = self._job
+                if job is None:
+                    return
+                if job.ending is None:
+                    self._update(job)
+                if job.cursor is None:
+                    if job.failed:
+                        self._drop(job)
+                    return
+                self._follow(job)
+                if job.ending is not None:
+                    self._drop(job)
+        except Exception:
+            self._logger.exception("Counting the travel of the print failed")
+            with self._lock:
+                if self._job is not None:
+                    self._drop(self._job)
+
+    def _follow(self, job):
+        # Called with _lock held.
+        cursor = job.cursor
+        if job.skip is not None:
+            start = self._target(job, job.skip)
+            cursor.skipTo(start)
+            job.skip = None
+            self._logger.info(
+                "Print already running: travel counted from byte %d on", start
+            )
+        if job.ending == "done":
+            cursor.advanceToEnd()
+        else:
+            cursor.advanceTo(self._target(job, job.marks))
+        x, y, z, extrusion = cursor.take()
+        if x or y or z or extrusion:
+            self._trackingService.addTravel(x, y, z, extrusion)
+
+    def _target(self, job, marks):
+        """The byte offset the printer has reached."""
+        if job.connector == CONNECTOR_MOONRAKER:
+            return marks["position"]
+        if job.layers:
+            return gcodefile.layerOffset(job.layers, marks["layer"])
+        return int(job.cursor.size * marks["percent"] / 100.0)
+
+    # ~~ progress
+
+    def _update(self, job):
+        """Takes the printer's progress into the job's marks."""
+        for key, value in self._progress(job).items():
+            if key in job.stale:
+                if value == job.stale[key]:
+                    continue
+                del job.stale[key]
+            if value > job.marks[key]:
+                job.marks[key] = value
+
+    def _progress(self, job):
+        """The progress the printer reports now; missing fields are left out."""
+        marks = {}
+        try:
+            if job.connector == CONNECTOR_MOONRAKER:
+                progress = getattr(job.connection, "job_progress", None)
+                position = getattr(progress, "pos", None)
+                if _isNumber(position):
+                    marks["position"] = int(position)
+                return marks
+            client = getattr(job.connection, "_client", None)
+            info = getattr(client, "active_job_info", None)
+            layer = getattr(info, "current_layer", None)
+            if _isNumber(layer):
+                marks["layer"] = int(layer)
+            percent = getattr(info, "print_percentage", None)
+            if _isNumber(percent):
+                marks["percent"] = float(min(max(percent, 0), 100))
+        except Exception:
+            self._logger.debug("Reading the print's progress failed", exc_info=True)
+        return marks
+
+    def _wasRunning(self, job, marks):
+        """Whether the print ran before it was seen, e.g. across a restart."""
+        if job.connector == CONNECTOR_MOONRAKER:
+            progress = getattr(job.connection, "job_progress", None)
+            elapsed = getattr(progress, "elapsed", None)
+            return _isNumber(elapsed) and elapsed > self.RUNNING_SECONDS
+        # Right after a new print the layer may still be the last one's.
+        return (
+            marks.get("layer", 0) > self.RUNNING_LAYER
+            and self._clock() - self._connectedAt < self.CONNECT_GRACE
+        )
+
+    # ~~ fetching
+
+    def _prepare(self, job):
+        """Fetches the print's G-code and opens it; runs on its own thread."""
+        try:
+            path = self._fetch(job)
+        except Exception:
+            self._logger.exception("Fetching the print file failed")
+            path = None
+        with self._lock:
+            if self._job is not job:
+                self._remove(path)
+                return
+            if path is None:
+                job.failed = True
+                self._logger.warning(
+                    "Could not fetch the print file; axis and extruder travel of "
+                    "this print are not counted"
+                )
+            else:
+                job.cursor = gcodefile.GCodeCursor(path)
+                if job.connector == CONNECTOR_BAMBU:
+                    job.layers = gcodefile.layerOffsets(path)
+                self._logger.info(
+                    "Counting axis and extruder travel from the print file (%d bytes)",
+                    job.cursor.size,
+                )
+        self.poll()
+
+    def _fetch(self, job):
+        """The path of the job's G-code on disk, or None."""
+        os.makedirs(self._folder, exist_ok=True)
+        raw = os.path.join(self._folder, "job%d.download" % job.number)
+        target = os.path.join(self._folder, "job%d.gcode" % job.number)
+        for attempt in range(self.FETCH_ATTEMPTS):
+            # A print that ended meanwhile is still fetched, to count it.
+            with self._lock:
+                if self._job is not job:
+                    return None
+            if attempt:
+                self._sleep(self.FETCH_DELAY)
+            plate = self._download(job, raw)
+            if plate is None:
+                continue
+            try:
+                return gcodefile.extractGcode(raw, plate, target)
+            finally:
+                self._remove(raw)
+        return None
+
+    def _download(self, job, target):
+        """Saves the job's file to target; returns its plate, or None to try again."""
+        connection = job.connection
+        if job.connector == CONNECTOR_MOONRAKER:
+            # The file Klipper prints, so the byte positions match.
+            status = moonraker.queryObjects(
+                connection,
+                {"print_stats": ["filename"]},
+                timeout=self.MOONRAKER_TIMEOUT,
+                logger=self._logger,
+            )
+            filename = ((status or {}).get("print_stats") or {}).get("filename")
+            if not filename:
+                return None
+            if not moonraker.downloadFile(
+                connection, filename, target, logger=self._logger
+            ):
+                return None
+            return 1
+
+        printJob = getattr(connection, "current_job", None)
+        path = getattr(printJob, "path", None)
+        if not path or path == UNKNOWN_PATH:
+            return None
+        plate = getattr(printJob, "plate", None) or 1
+        storage = getattr(printJob, "storage", None)
+        if storage == STORAGE_PRINTER:
+            try:
+                data = connection.download_printer_file(path)
+            except Exception as error:
+                self._logger.debug("Downloading %s failed: %s", path, error)
+                return None
+            with open(target, "wb") as out:
+                shutil.copyfileobj(data, out, gcodefile.COPY_CHUNK)
+            return plate
+        local = getattr(printJob, "path_on_disk", None)
+        if not local:
+            local = self._plugin._file_manager.path_on_disk(storage, path)
+        shutil.copyfile(local, target)
+        return plate
+
+    # ~~ helpers
+
+    def _end(self, ending):
+        with self._lock:
+            job = self._job
+            if job is None or job.ending is not None:
+                return
+            # The last position before the printer forgets it.
+            self._update(job)
+            job.ending = ending
+        # A file still being fetched is followed once it is there.
+        self.poll()
+
+    def _drop(self, job):
+        # Called with _lock held.
+        if self._job is job:
+            self._job = None
+        self._close(job)
+
+    def _close(self, job):
+        cursor = job.cursor
+        job.cursor = None
+        if cursor is not None:
+            cursor.close()
+            self._remove(cursor.path)
+
+    def _remove(self, path):
+        if path:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def _clearFolder(self):
+        """Removes files left by a print that OctoPrint did not see end."""
+        if os.path.isdir(self._folder):
+            shutil.rmtree(self._folder, ignore_errors=True)
+
+    def _spawn(self, target, *args):
+        threading.Thread(
+            target=target, args=args, name="MMPP job travel", daemon=True
+        ).start()
+
+    def _connection(self):
+        printer = getattr(self._plugin, "_printer", None)
+        return getattr(printer, "current_connection", None)
+
+
+def _isNumber(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)

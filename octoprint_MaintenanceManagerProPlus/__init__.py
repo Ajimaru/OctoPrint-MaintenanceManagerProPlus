@@ -120,8 +120,12 @@ class MaintenanceManagerProPlusPlugin(
     def on_counters_changed(self, active):
         """The printer setup counts other counters now."""
         trackingService = getattr(self, "trackingService", None)
-        if trackingService is not None:
-            trackingService.setActiveCounters(active)
+        if trackingService is None:
+            return
+        setupService = getattr(self, "setupService", None)
+        if setupService is not None:
+            trackingService.setTools(*setupService.toolConfig())
+        trackingService.setActiveCounters(active)
 
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
@@ -312,6 +316,10 @@ class MaintenanceManagerProPlusPlugin(
         if event == Events.PRINTER_PROFILE_MODIFIED:
             if self.setupService is not None:
                 self.setupService.apply()
+                # What the profile itself says (filament changer, kinematics) is
+                # read with the printer.
+                if getattr(self._printer, "current_connection", None) is not None:
+                    self.setupService.detectSoon()
             return
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()

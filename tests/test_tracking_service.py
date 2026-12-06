@@ -915,8 +915,8 @@ def test_a_job_counts_its_fan_time(make_service, clock):
 def test_added_travel_counts_like_sent_gcode(make_service, timers):
     service = make_service()
     service.startTracking()
-    service.addTravel(10, 20, 0.4, 3)
-    service.addTravel(5, 0, 0, 1)
+    service.addTravel(10, 20, 0.4, [3])
+    service.addTravel(5, 0, 0, [1])
     service.stopTracking()
 
     values = service.getCounters()
@@ -930,8 +930,100 @@ def test_added_travel_counts_like_sent_gcode(make_service, timers):
 def test_added_travel_leaves_switched_off_counters_alone(make_service):
     service = make_service()
     service.setActiveCounters(["axisY"])
-    service.addTravel(10, 20, 0.4, 3)
+    service.addTravel(10, 20, 0.4, [3])
 
     values = service.getCounters()
     assert (values["axisX"], values["axisY"], values["axisZ"]) == (0, 20, 0)
     assert values["extrusion"] == [0]
+
+
+# ~~ tool heads
+
+
+def test_tool_heads_count_extrusion_and_changes_and_survive_a_restart(make_service):
+    service = make_service()
+    service.setTools(4)
+    for line in ("M83", "T0", "G1 E1", "T3", "G1 E2", "T0", "G1 E0.5"):
+        service.processGCodeLine(line)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [1.5, 0.0, 0.0, 2.0]
+    assert values["toolChanges"] == [1, 0, 0, 1]
+    service.shutdown()
+
+    restarted = make_service()
+    assert restarted.getCounters()["extrusion"] == [1.5, 0.0, 0.0, 2.0]
+    assert restarted.getCounters()["toolChanges"] == [1, 0, 0, 1]
+
+
+def test_a_print_start_makes_its_first_tool_command_no_change(make_service):
+    service = make_service()
+    service.setTools(2)
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    service.startTracking()
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    service.stopTracking()
+
+    assert service.getCounters()["toolChanges"] == [0, 2]
+    assert job(service)["counters"]["toolChanges"] == [0, 1]
+
+
+def test_filament_changes_on_one_nozzle(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    for line in ("T0", "T2", "T255", "T1"):
+        service.processGCodeLine(line)
+
+    assert service.getCounters()["filamentChanges"] == 2
+    assert stored(service)["filamentChanges"] == 0
+    service.shutdown()
+    assert stored(service)["filamentChanges"] == 2
+
+
+def test_switched_off_tool_head_counters_keep_their_value(make_service):
+    service = make_service()
+    service.setTools(2)
+    service.setActiveCounters(["extrusion", "toolChanges:tool0"])
+    for line in ("M83", "T0", "G1 E1", "T1", "G1 E2", "T0", "G1 E3"):
+        service.processGCodeLine(line)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [4.0, 0.0]
+    assert values["toolChanges"] == [1, 0]
+
+
+def test_switched_off_filament_changes_keep_their_value(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    service.setActiveCounters(["extrusion"])
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    assert service.getCounters()["filamentChanges"] == 0
+
+
+def test_added_travel_counts_per_tool_head(make_service):
+    service = make_service()
+    service.setTools(3)
+    service.setActiveCounters(
+        ["extrusion", "extrusion:tool2", "toolChanges:tool0", "toolChanges:tool2"]
+    )
+    service.addTravel(0, 0, 0, [1, 2, 3], [1, 1, 1], 4)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [1, 0, 3]
+    assert values["toolChanges"] == [1, 0, 1]
+    assert values["filamentChanges"] == 0
+
+
+def test_added_filament_changes_count_when_switched_on(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    service.setActiveCounters(["filamentChanges"])
+    service.addTravel(0, 0, 0, [5], [], 2)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [0.0]
+    assert values["filamentChanges"] == 2
+    assert service.toolConfig() == (1, True)

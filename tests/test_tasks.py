@@ -74,6 +74,61 @@ def test_no_extrusion_value_without_an_extruder():
     assert counterValue({**COUNTERS, "extrusion": []}, "extrusion") is None
 
 
+U1_COUNTERS = {
+    **COUNTERS,
+    "extrusion": [152.3, 20.0, 0.0, 4.5],
+    "toolChanges": [3, 4, 0, 1],
+    "filamentChanges": 0,
+}
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("extrusion", 152.3),
+        ("extrusion:tool1", 20.0),
+        ("extrusion:tool3", 4.5),
+        ("extrusion:tool4", None),
+        ("extrusion:tool0", None),
+        ("extrusion:tool01", None),
+        ("toolChanges:tool0", 3.0),
+        ("toolChanges:tool3", 1.0),
+        ("toolChanges:tool4", None),
+        ("toolChanges:x", None),
+        ("filamentChanges", 0.0),
+    ],
+)
+def test_tool_head_counter_values(key, value):
+    assert counterValue(U1_COUNTERS, key) == value
+
+
+def test_every_tool_head_is_a_trigger_counter():
+    assert availableCounters(U1_COUNTERS) == [
+        "printTime",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "extrusion",
+        "extrusion:tool1",
+        "extrusion:tool2",
+        "extrusion:tool3",
+        "heater:bed",
+        "heater:tool0",
+        "toolChanges:tool0",
+        "toolChanges:tool1",
+        "toolChanges:tool2",
+        "toolChanges:tool3",
+    ]
+
+
+def test_one_head_has_no_tool_changes_and_filament_changes_once_counted():
+    single = {**COUNTERS, "toolChanges": [0], "filamentChanges": 0}
+    assert availableCounters(single) == AVAILABLE
+    changed = {**single, "filamentChanges": 2}
+    assert availableCounters(changed) == AVAILABLE + ["filamentChanges"]
+    assert counterValue(changed, "filamentChanges") == 2.0
+
+
 # ~~ validation
 
 

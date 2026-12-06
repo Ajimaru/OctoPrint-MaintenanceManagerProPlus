@@ -3,7 +3,15 @@
 import time
 from datetime import datetime
 
-from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    FAN_PREFIX,
+    FILAMENT_CHANGES,
+    HEATER_PREFIX,
+    TOOL_PREFIX,
+    availableCounters,
+    extrusionKey,
+    toolChangesKey,
+)
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 
@@ -17,13 +25,14 @@ def isoDate(value):
 
 
 def mqttCounters(values, active=None):
-    """The counter fields of an MQTT message: seconds and millimetres.
+    """The counter fields of an MQTT message: seconds, millimetres and counts.
 
     active holds the counted keys (printer setup); the others are left out.
     """
+    keys = set(availableCounters(values) if active is None else active)
 
     def counted(key):
-        return active is None or key in active
+        return key in keys
 
     payload = {}
     if counted("printTime"):
@@ -32,10 +41,29 @@ def mqttCounters(values, active=None):
     for axis, key in (("x", "axisX"), ("y", "axisY"), ("z", "axisZ")):
         if counted(key):
             axes[axis] = values[key]
+    extrusion = values["extrusion"]
+    # The first tool head; the others follow under "extrusion".
     if counted("extrusion"):
-        axes["e"] = sum(values["extrusion"])
+        axes["e"] = extrusion[0] if extrusion else 0.0
     if axes:
         payload["axis_movement"] = axes
+    heads = {
+        TOOL_PREFIX + str(index): mm
+        for index, mm in enumerate(extrusion)
+        if index > 0 and counted(extrusionKey(index))
+    }
+    if heads:
+        payload["extrusion"] = heads
+    # How often each tool head was picked up.
+    changes = {
+        TOOL_PREFIX + str(index): count
+        for index, count in enumerate(values.get("toolChanges") or [])
+        if counted(toolChangesKey(index))
+    }
+    if changes:
+        payload["tool_changes"] = changes
+    if counted(FILAMENT_CHANGES):
+        payload["filament_changes"] = values.get(FILAMENT_CHANGES) or 0
     # Seconds with a target temperature set, by OctoPrint heater name.
     payload["heater_on_time"] = {
         name: seconds

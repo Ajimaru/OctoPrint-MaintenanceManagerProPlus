@@ -66,6 +66,8 @@ $(function () {
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
             extruder: gettext("Extruder"),
+            toolChanges: gettext("Tool changes"),
+            filamentChanges: gettext("Filament changes"),
             counterOff: gettext("Counter off"),
             days: gettext("Days"),
             noCounter: gettext("None (days only)"),
@@ -1436,7 +1438,9 @@ $(function () {
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
-            extruder: gettext("Extruder")
+            extruder: gettext("Extruder"),
+            toolChanges: gettext("Tool changes"),
+            filamentChanges: gettext("Filament changes")
         };
 
         self.setup = MaintenanceManagerProPlusSetup.createSettings(ko, {

@@ -82,18 +82,6 @@
         return s + "s";
     }
 
-    /** One extruder is just "Extruder", several are numbered from 1. */
-    function extruderLabels(count, label) {
-        if (count <= 1) {
-            return [label];
-        }
-        var labels = [];
-        for (var i = 1; i <= count; i++) {
-            labels.push(label + " " + i);
-        }
-        return labels;
-    }
-
     // Number of an OctoPrint tool heater ("tool2" -> 2), null for other names.
     function toolIndex(name) {
         var match = /^tool(\d+)$/.exec(name);
@@ -105,6 +93,65 @@
     }
 
     var FAN_PREFIX = "fan:";
+    var EXTRUSION_PREFIX = "extrusion:";
+    var TOOL_CHANGES_PREFIX = "toolChanges:";
+    var FILAMENT_CHANGES = "filamentChanges";
+
+    // Head number of a per-head key ("extrusion:tool2" -> 2), null for other keys.
+    function headIndex(key, prefix) {
+        var text = String(key);
+        if (text.indexOf(prefix) !== 0) {
+            return null;
+        }
+        return toolIndex(text.slice(prefix.length));
+    }
+
+    /** The tool head of an extrusion counter: "extrusion" is the first one. */
+    function extrusionIndex(key) {
+        if (key === "extrusion") {
+            return 0;
+        }
+        var index = headIndex(key, EXTRUSION_PREFIX);
+        return index ? index : null;
+    }
+
+    function toolChangesIndex(key) {
+        return headIndex(key, TOOL_CHANGES_PREFIX);
+    }
+
+    function extrusionKey(index) {
+        return index === 0 ? "extrusion" : EXTRUSION_PREFIX + "tool" + index;
+    }
+
+    function toolChangesKey(index) {
+        return TOOL_CHANGES_PREFIX + "tool" + index;
+    }
+
+    // Numbered from 1 when there are several heads or it is not the first one.
+    function numbered(label, index, count) {
+        return count > 1 || index > 0 ? label + " " + (index + 1) : label;
+    }
+
+    // The heads a per-head counter is shown for: those counted (active), else those
+    // with a value. Tool changes exist only between several heads.
+    function headIndices(values, active, indexOf, minimum) {
+        var indices = [];
+        if (Array.isArray(active)) {
+            active.forEach(function (key) {
+                var index = indexOf(key);
+                if (index !== null && indices.indexOf(index) === -1) {
+                    indices.push(index);
+                }
+            });
+        } else if (Array.isArray(values) && values.length >= minimum) {
+            values.forEach(function (_, index) {
+                indices.push(index);
+            });
+        }
+        return indices.sort(function (a, b) {
+            return a - b;
+        });
+    }
 
     /** The number of tools the fans belong to. */
     function fanToolCount(fans) {
@@ -157,11 +204,12 @@
         return fans;
     }
 
-    // The counters to show, times first, then distances; each with its key and how to
-    // read its value. active lists the counted keys (printer setup): only those show,
-    // heaters included before they are reported. Without it heaters appear once the
-    // printer has reported them. Hotends are numbered from 1 unless the first one is
-    // the only one. Fans (labels.fans) are only listed with withFans.
+    // The counters to show, times first, then distances and counts; each with its key
+    // and how to read its value. active lists the counted keys (printer setup): only
+    // those show, heaters included before they are reported. Without it heaters appear
+    // once the printer has reported them. Hotends and extruders are numbered from 1
+    // unless the first one is the only one. Fans (labels.fans) and the tool and
+    // filament changes are only listed with withFans (the counter table).
     function counterSpecs(counters, labels, active, withFans) {
         var heaters = {};
         Object.keys(counters.heaterTime || {}).forEach(function (name) {
@@ -268,32 +316,57 @@
             kind: "distance",
             value: field("axisZ")
         });
-        var count =
-            counters.extrusion && counters.extrusion.length
-                ? counters.extrusion.length
-                : 1;
-        extruderLabels(count, labels.extruder).forEach(function (label, index) {
+        var heads = headIndices(counters.extrusion, active, extrusionIndex, 1);
+        if (!heads.length) {
+            heads = [0];
+        }
+        var headCount = Math.max(heads.length, heads[heads.length - 1] + 1);
+        heads.forEach(function (index) {
             specs.push({
-                key: "extrusion",
-                label: label,
+                key: extrusionKey(index),
+                label: numbered(labels.extruder, index, headCount),
                 kind: "distance",
                 value: function (values) {
-                    var extrusion =
-                        values.extrusion && values.extrusion.length
-                            ? values.extrusion
-                            : [0];
-                    return extrusion[index];
+                    return (values.extrusion || [])[index] || 0;
                 }
             });
         });
+        if (withFans) {
+            var changes = headIndices(counters.toolChanges, active, toolChangesIndex, 2);
+            changes.forEach(function (index) {
+                specs.push({
+                    key: toolChangesKey(index),
+                    label: numbered(labels.toolChanges, index, changes.length),
+                    kind: "count",
+                    value: function (values) {
+                        return (values.toolChanges || [])[index] || 0;
+                    }
+                });
+            });
+            if (Array.isArray(active) || counters.filamentChanges) {
+                specs.push({
+                    key: FILAMENT_CHANGES,
+                    label: labels.filamentChanges,
+                    kind: "count",
+                    value: field(FILAMENT_CHANGES)
+                });
+            }
+        }
         return specs.filter(function (spec) {
             return counted(spec.key);
         });
     }
 
+    function formatCount(value, locale) {
+        return numberFormat(locale, 0).format(Math.floor(value));
+    }
+
     function specText(spec, value, options) {
         if (spec.kind === "time") {
             return formatPrintTime(value, options.timeFormat);
+        }
+        if (spec.kind === "count") {
+            return formatCount(value, options.locale);
         }
         return formatDistance(value, options.locale);
     }
@@ -415,7 +488,7 @@
     var HEATER_PREFIX = "heater:";
     var STATUS_ORDER = {ok: 0, soon: 1, due: 2};
 
-    /** Trigger counters are times (seconds) or distances (millimetres). */
+    /** Trigger counters are times (seconds), distances (millimetres) or counts. */
     function counterKind(key) {
         if (
             key === "printTime" ||
@@ -424,7 +497,21 @@
         ) {
             return "time";
         }
+        if (key === FILAMENT_CHANGES || toolChangesIndex(key) !== null) {
+            return "count";
+        }
         return "distance";
+    }
+
+    // Tasks show times in hours, distances in metres and counts as they are.
+    var KIND_UNITS = {
+        time: {factor: 3600, unit: "h"},
+        distance: {factor: 1000, unit: "m"},
+        count: {factor: 1, unit: "×"}
+    };
+
+    function kindUnit(kind) {
+        return KIND_UNITS[kind] || KIND_UNITS.distance;
     }
 
     /**
@@ -437,10 +524,18 @@
             axisX: labels.axisX,
             axisY: labels.axisY,
             axisZ: labels.axisZ,
-            extrusion: labels.extruder
+            filamentChanges: labels.filamentChanges
         };
         if (Object.prototype.hasOwnProperty.call(fixed, key)) {
             return fixed[key];
+        }
+        var head = extrusionIndex(key);
+        if (head !== null) {
+            return numbered(labels.extruder, head, tools);
+        }
+        head = toolChangesIndex(key);
+        if (head !== null) {
+            return numbered(labels.toolChanges, head, tools);
         }
         if (String(key).indexOf(FAN_PREFIX) === 0) {
             var id = key.slice(FAN_PREFIX.length);
@@ -470,27 +565,39 @@
     }
 
     /**
-     * Counts the tool heaters among counter keys.
+     * Counts the tool heads among counter keys: their heaters, extruders and changes.
      *
      * @param {string[]} keys - Counter keys.
-     * @returns {number} Number of `heater:tool<n>` keys.
+     * @returns {number} Number of tool heads.
      */
     function toolHeaterCount(keys) {
-        return (keys || []).filter(function (key) {
-            return String(key).indexOf(HEATER_PREFIX + "tool") === 0;
-        }).length;
+        var heads = {};
+        (keys || []).forEach(function (key) {
+            var index = headIndex(key, HEATER_PREFIX);
+            if (index === null) {
+                index = extrusionIndex(key);
+            }
+            if (index === null) {
+                index = toolChangesIndex(key);
+            }
+            if (index !== null) {
+                heads[index] = true;
+            }
+        });
+        return Object.keys(heads).length;
     }
 
-    /** Intervals are entered and shown in hours, metres and days. */
+    /** Intervals are entered and shown in hours, metres, counts and days. */
     function toDialogUnits(key, value) {
         if (!isNumber(value)) {
             return null;
         }
-        return counterKind(key) === "time" ? value / 3600 : value / 1000;
+        return value / kindUnit(counterKind(key)).factor;
     }
 
     /**
-     * Converts a dialog value (hours or metres, comma allowed) back to seconds or millimetres.
+     * Converts a dialog value (hours, metres or a count, comma allowed) back to seconds,
+     * millimetres or the count.
      *
      * @param {string} key - Counter key.
      * @param {(string|number)} value - Value as entered.
@@ -502,17 +609,17 @@
         if (!isNumber(number)) {
             return null;
         }
-        return counterKind(key) === "time" ? number * 3600 : number * 1000;
+        return number * kindUnit(counterKind(key)).factor;
     }
 
     /**
      * Unit shown in the task dialog for a counter.
      *
      * @param {string} key - Counter key.
-     * @returns {string} `h` for times, `m` for distances.
+     * @returns {string} `h` for times, `m` for distances, `×` for counts.
      */
     function dialogUnit(key) {
-        return counterKind(key) === "time" ? "h" : "m";
+        return kindUnit(counterKind(key)).unit;
     }
 
     // One decimal below 10, only where it is not zero; used amounts are rounded down,
@@ -554,14 +661,11 @@
             used = isNumber(part.used) ? part.used / 86400 : null;
             interval = part.interval;
             unit = "d";
-        } else if (kind === "time") {
-            used = isNumber(part.used) ? part.used / 3600 : null;
-            interval = part.interval / 3600;
-            unit = "h";
         } else {
-            used = isNumber(part.used) ? part.used / 1000 : null;
-            interval = part.interval / 1000;
-            unit = "m";
+            var units = kindUnit(kind);
+            used = isNumber(part.used) ? part.used / units.factor : null;
+            interval = part.interval / units.factor;
+            unit = units.unit;
         }
         return (
             formatAmount(used, unit, locale, true) +
@@ -723,16 +827,19 @@
     function usedText(entry, options) {
         var parts = [];
         if (entry.counter && isNumber(entry.counterUsed)) {
-            var kind = counterKind(entry.counter);
-            var value =
-                kind === "time" ? entry.counterUsed / 3600 : entry.counterUsed / 1000;
+            var units = kindUnit(counterKind(entry.counter));
             var label = counterLabel(
                 entry.counter,
                 options.labels,
                 toolHeaterCount(options.counters)
             );
             parts.push(
-                formatAmount(value, kind === "time" ? "h" : "m", options.locale, true) +
+                formatAmount(
+                    entry.counterUsed / units.factor,
+                    units.unit,
+                    options.locale,
+                    true
+                ) +
                     " " +
                     label
             );
@@ -1018,12 +1125,12 @@
 
     // An amount per day of a trigger counter: below an hour in minutes.
     function perDayAmount(key, value, locale) {
-        if (counterKind(key) === "time") {
-            return value < 3600
-                ? formatAmount(value / 60, "min", locale, false)
-                : formatAmount(value / 3600, "h", locale, false);
+        var kind = counterKind(key);
+        if (kind === "time" && value < 3600) {
+            return formatAmount(value / 60, "min", locale, false);
         }
-        return formatAmount(value / 1000, "m", locale, false);
+        var units = kindUnit(kind);
+        return formatAmount(value / units.factor, units.unit, locale, false);
     }
 
     /** "Ø 1.6 h per day, last 30 days"; options.labels has the two templates. */
@@ -1055,14 +1162,9 @@
             return "";
         }
         var left = Math.max(0, task.interval - part.used);
-        var time = counterKind(task.counter) === "time";
+        var units = kindUnit(counterKind(task.counter));
         return fill(options.labels.left, {
-            amount: formatAmount(
-                time ? left / 3600 : left / 1000,
-                time ? "h" : "m",
-                options.locale,
-                false
-            )
+            amount: formatAmount(left / units.factor, units.unit, options.locale, false)
         });
     }
 
@@ -1087,7 +1189,6 @@
         dateInputToTimestamp: dateInputToTimestamp,
         formatDistance: formatDistance,
         formatPrintTime: formatPrintTime,
-        extruderLabels: extruderLabels,
         counterRows: counterRows,
         counterTable: counterTable,
         counterColumns: counterColumns,

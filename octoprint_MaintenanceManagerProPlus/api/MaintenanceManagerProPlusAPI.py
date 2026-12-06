@@ -45,6 +45,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
             "extrusion": list(values["extrusion"]),
+            "toolChanges": list(values.get("toolChanges") or []),
+            "filamentChanges": values.get("filamentChanges") or 0,
             "heaterTime": dict(values["heaterTime"]),
             "fanTime": dict(values.get("fanTime") or {}),
         }

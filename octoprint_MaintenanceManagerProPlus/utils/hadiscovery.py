@@ -3,6 +3,12 @@
 import json
 import re
 
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    FILAMENT_CHANGES,
+    extrusionIndex,
+    toolChangesIndex,
+)
+
 NODE = "mmpp"
 PRODUCT = "MaintenanceManagerProPlus"
 MODEL = "OctoPrint-MaintenanceManagerProPlus"
@@ -40,13 +46,19 @@ def heaterLabel(name, toolCount):
     index = toolIndex(name)
     if index is None:
         return name
+    return numberedLabel("Hotend heater", index, toolCount)
+
+
+def numberedLabel(label, index, toolCount):
+    """A per-head label numbered from 1, as in the Maintenance tab."""
     if toolCount > 1 or index > 0:
-        return "Hotend heater %d" % (index + 1)
-    return "Hotend heater"
+        return "%s %d" % (label, index + 1)
+    return label
 
 
 def _counter(name, template, deviceClass, unit, icon, precision=0):
-    return {
+    """A counter sensor; a plain count has no device class and no unit."""
+    config = {
         "name": name,
         "value_template": template,
         "device_class": deviceClass,
@@ -55,6 +67,7 @@ def _counter(name, template, deviceClass, unit, icon, precision=0):
         "suggested_display_precision": precision,
         "icon": icon,
     }
+    return {key: value for key, value in config.items() if value is not None}
 
 
 def objectIdPart(value):
@@ -108,6 +121,16 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
                 ),
             )
         )
+    keys = list(active or [])
+    heads = sorted(
+        index
+        for index in (extrusionIndex(key) for key in keys)
+        if index is not None and index > 0
+    )
+    changes = sorted(
+        index for index in (toolChangesIndex(key) for key in keys) if index is not None
+    )
+    headCount = len(heads) + 1
     if counted("extrusion"):
         result.append(
             (
@@ -115,11 +138,56 @@ def entities(heaters, tasks, alerts, active=None, fans=None):
                 "extruder",
                 "state",
                 _counter(
-                    "Extruder",
+                    numberedLabel("Extruder", 0, headCount),
                     "{{ value_json.axis_movement.e }}",
                     "distance",
                     "mm",
                     "mdi:printer-3d-nozzle",
+                ),
+            )
+        )
+    for index in heads:
+        result.append(
+            (
+                "sensor",
+                "extruder_tool%d" % index,
+                "state",
+                _counter(
+                    numberedLabel("Extruder", index, headCount),
+                    "{{ value_json.get('extrusion', {}).get('tool%d') }}" % index,
+                    "distance",
+                    "mm",
+                    "mdi:printer-3d-nozzle",
+                ),
+            )
+        )
+    for index in changes:
+        result.append(
+            (
+                "sensor",
+                "tool_changes_tool%d" % index,
+                "state",
+                _counter(
+                    numberedLabel("Tool changes", index, len(changes)),
+                    "{{ value_json.get('tool_changes', {}).get('tool%d') }}" % index,
+                    None,
+                    None,
+                    "mdi:swap-horizontal",
+                ),
+            )
+        )
+    if active is not None and FILAMENT_CHANGES in active:
+        result.append(
+            (
+                "sensor",
+                "filament_changes",
+                "state",
+                _counter(
+                    "Filament changes",
+                    "{{ value_json.filament_changes }}",
+                    None,
+                    None,
+                    "mdi:swap-vertical",
                 ),
             )
         )

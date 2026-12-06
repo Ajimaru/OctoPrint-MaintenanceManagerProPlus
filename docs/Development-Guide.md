@@ -38,7 +38,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints, from the fetched print file. |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
-| `utils/odometer.py` | Axis and extruder travel from `G0`–`G3` (derived from OctoPrint's G-code interpreter). |
+| `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
 | `utils/heatertime.py`, `utils/fantime.py`, `utils/trips.py` | Heater, fan and trip bookkeeping. |
@@ -86,9 +86,11 @@ flowchart LR
   changed counters (at most once a minute, at once on pause, end and shutdown), publishes
   via MQTT within the minimum interval, pushes changed counters to the browsers and lets
   `TaskService` check task states and alerts, since the day intervals move with the time.
-- **Counters by key:** `printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
+- **Counters by key:** `printTime`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
+  head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
   `heater:<name>`, `fan:<id>`. The printer setup decides which keys are active; inactive
-  counters keep their value.
+  counters keep their value. Per-head values are lists indexed by head, stored as one row
+  per head in `mmpp_toolcountersmodel` (database scheme 9).
 - **Status thresholds:** `utils/tasks.py` marks a task `soon` from 90 % (`SOON`) and `due`
   from 100 %; a task's progress is the higher of its counter and day triggers.
 - **Robust storage:** an unreadable database is renamed to `.damaged-<date>` and a new one
@@ -121,6 +123,8 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan0": 3000, "hotend0": 4100}
   },
@@ -139,8 +143,8 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
 
 `trips` holds the job (`null` before the first print) and the trips `a` and `b`, each with
 the counters as above but without `trackingStarted`. `active` lists the counted keys of the
-[printer setup](Configuration.md#printer-setup) (`printTime`, `axisX`, `axisY`, `axisZ`, `extrusion`,
-`heater:<name>`, `fan:<id>`); the UI leaves the others out. `fans` lists every fan of the
+[printer setup](Configuration.md#printer-setup) (see the counter keys above); the UI leaves
+the others out. `fans` lists every fan of the
 printer setup with its role (`part`, `hotend`, `aux`, `chamber` or `other`) and tool head,
 which name the fans in the UI. Changes reach the browser as plugin messages with the same
 `counters`, `trips`, `active` and `fans`, at most once a second. With the
@@ -150,7 +154,7 @@ answers with the new `trips`; an unknown trip gives `404`.
 `GET /plugin/MaintenanceManagerProPlus/tasks` returns the maintenance tasks with their state,
 the counters a task can use and whether the user may manage tasks. A completed one-time task
 has a `completed` timestamp and no `state`. Intervals are in the
-counter's unit (seconds or millimetres), `since` is a Unix timestamp; `progress` is the share
+counter's unit (seconds, millimetres or a count), `since` is a Unix timestamp; `progress` is the share
 of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 90 %) or `due`:
 
 ```json

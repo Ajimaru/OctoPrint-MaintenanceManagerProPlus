@@ -31,7 +31,9 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
 | Fan run time | how long each fan ran at any speed above zero, printing or not |
 | Axis travel | the distance moved on X, Y and Z, each axis on its own (a diagonal move adds to both X and Y) |
-| Extruder travel | the distance the extruder motor moved, retractions included, so not the filament used |
+| Extruder travel | the distance each tool head's extruder motor moved, retractions included, so not the filament used |
+| Tool changes | how often each tool head was picked up, on printers with several heads |
+| Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle |
 | Tracking start | when counting began |
 
 Heaters are those of the printer profile (*Heated bed*, *Heated chamber*, the number of
@@ -61,7 +63,21 @@ no difference. Moves from OctoPrint's *Control* tab count as well. Not counted:
 
 - homing, and moves started on the printer's own display
 - prints running from the printer's SD card (their print time is counted)
-- extruders other than the first
+
+### Tool heads and filament changes
+
+`T<n>` (on Klipper also `ACTIVATE_EXTRUDER`) decides where the extrusion is booked. With
+several tool heads in the printer profile, such as the four of a Snapmaker U1, each head
+has its own extruder travel and tool change counter; `T<n>` picks up head `n`. With one
+nozzle and a filament changer, `T<n>` selects a filament slot instead: the extrusion stays
+on the one extruder and the slot changes are counted as filament changes. Bambu printers
+always count this way, as their print files name slots, not nozzles.
+
+Only a real change counts: a print starts with an unknown tool, so its first `T<n>` only
+sets it. Tool numbers above 254 select no slot (Bambu uses `T255` and `T1000` for other
+things) and are ignored, as is a tool the printer profile does not have.
+
+### Print files
 
 Bambu and Klipper/Moonraker printers get no G-code from OctoPrint, so travel is worked out
 from the print file instead: it is fetched at print start and followed up to Klipper's file
@@ -110,8 +126,8 @@ language. Times read `1d 04h 05m 09s`, or `28:05:09` (see [Display](Configuratio
 The list shows the maintenance tasks, most urgent first, each with a progress bar per
 trigger:
 
-- **Counter**: print time, a heater, a fan, an axis or the extruder, every so many hours or
-  metres since the task was last done.
+- **Counter**: print time, a heater, a fan, an axis, an extruder, the tool or filament
+  changes, every so many hours, metres or changes since the task was last done.
 - **Days**: every so many days.
 - **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
   hours or every 180 days".

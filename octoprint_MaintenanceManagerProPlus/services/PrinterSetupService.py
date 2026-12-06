@@ -25,6 +25,7 @@ class PrinterSetupService:
         self._facts = {}
         self._detectedAt = None
         self._active = None
+        self._toolConfig = None
         # The serial firmware's capability report, by capability; None until it came.
         self._capabilities = None
         # A newer connect stops the reads of an older one.
@@ -78,6 +79,11 @@ class PrinterSetupService:
         with self._lock:
             return list(self._active) if self._active is not None else None
 
+    def toolConfig(self):
+        """(tool heads, filament changer) as last applied; one head before that."""
+        with self._lock:
+            return self._toolConfig or (1, False)
+
     def countedHeaters(self):
         """The OctoPrint heater names whose on-time is counted."""
         active = self.activeCounters() or []
@@ -96,12 +102,17 @@ class PrinterSetupService:
 
     def apply(self):
         """Works the counted counters out anew; hands them on when they changed."""
+        profile = self.profile()
+        facts = self.facts()
+        overrides = self.overrides()
         active = setup.activeCounters(
-            self.profile(), self.facts(), self.disabled(), self.enabled()
+            profile, facts, self.disabled(), self.enabled(), overrides
         )
+        tools = setup.toolConfig(profile, facts, overrides)
         with self._lock:
-            changed = active != self._active
+            changed = active != self._active or tools != self._toolConfig
             self._active = active
+            self._toolConfig = tools
         if changed:
             self._logger.info("Counted: %s", ", ".join(active) or "nothing")
             self._plugin.on_counters_changed(active)
@@ -326,7 +337,12 @@ class PrinterSetupService:
             "properties": setup.propertiesPayload(facts),
             "fans": setup.fanList(facts, profile),
             "parts": setup.buildParts(
-                profile, facts, self.disabled(), taskUsage, self.enabled()
+                profile,
+                facts,
+                self.disabled(),
+                taskUsage,
+                self.enabled(),
+                self.overrides(),
             ),
             "warnings": setup.profileWarnings(profile, facts),
         }

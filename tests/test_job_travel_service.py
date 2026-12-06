@@ -27,12 +27,25 @@ def offsetAfter(count):
 
 
 class FakeTracking:
-    def __init__(self):
+    def __init__(self, tools=1, changer=False):
         self.total = [0.0, 0.0, 0.0, 0.0]
+        self.extrusion = []
+        self.toolChanges = []
+        self.filamentChanges = 0
+        self.tools = (tools, changer)
 
-    def addTravel(self, x, y, z, extrusion):
-        for index, value in enumerate((x, y, z, extrusion)):
+    def toolConfig(self):
+        return self.tools
+
+    def addTravel(self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0):
+        for index, value in enumerate((x, y, z, sum(extrusion))):
             self.total[index] += value
+        for name, values in (("extrusion", extrusion), ("toolChanges", toolChanges)):
+            totals = getattr(self, name)
+            totals.extend([0] * (len(values) - len(totals)))
+            for index, value in enumerate(values):
+                totals[index] += value
+        self.filamentChanges += filamentChanges
 
 
 class FakeClock:
@@ -43,9 +56,9 @@ class FakeClock:
         return self.value
 
 
-def make(tmp_path, connection, clock=None):
+def make(tmp_path, connection, clock=None, tools=1, changer=False):
     plugin = SimpleNamespace(_printer=SimpleNamespace(current_connection=connection))
-    tracking = FakeTracking()
+    tracking = FakeTracking(tools, changer)
     folder = str(tmp_path / "jobtravel")
     service = JobTravelService(plugin, tracking, folder, clock=clock or FakeClock())
     # The file is fetched at once and retries do not wait.
@@ -180,6 +193,50 @@ def test_a_new_print_replaces_the_one_before(tmp_path, monkeypatch):
     service.jobStarted()
     assert service._job is not first
     assert first.cursor is None
+
+
+TOOLHEAD_GCODE = "".join(
+    [
+        "M83\n",
+        "T0\n",
+        "G1 X5 E1\n",
+        "T2\n",
+        "G1 X10 E2\n",
+        "T0\n",
+        "G1 E0.5\n",
+        "T2\n",
+        "G1 E3\n",
+    ]
+).encode()
+
+
+def test_moonraker_books_extrusion_and_changes_on_each_tool_head(tmp_path, monkeypatch):
+    connection, _ = moonraker(monkeypatch, gcode=TOOLHEAD_GCODE)
+    service, tracking, _ = make(tmp_path, connection, tools=4)
+
+    service.jobStarted()
+    service.jobDone()
+
+    assert tracking.extrusion == pytest.approx([1.5, 0, 5, 0])
+    # The first T0 only sets the head.
+    assert tracking.toolChanges == [1, 0, 2, 0]
+    assert tracking.filamentChanges == 0
+
+
+def test_bambu_tool_commands_select_filament_slots(tmp_path):
+    gcode = "".join(
+        ["M83\n", "T0\n", "G1 E1\n", "T1000\n", "T1\n", "G1 E2\n", "T255\n"]
+    ).encode()
+    connection, info, _ = bambu(data=project({1: gcode}))
+    # Two nozzles in the profile do not make the slots tool heads.
+    service, tracking, _ = make(tmp_path, connection, tools=2, changer=True)
+
+    service.jobStarted()
+    service.jobDone()
+
+    assert tracking.extrusion == pytest.approx([3])
+    assert tracking.toolChanges == [0]
+    assert tracking.filamentChanges == 1
 
 
 def test_serial_prints_are_left_to_the_gcode_hook(tmp_path):

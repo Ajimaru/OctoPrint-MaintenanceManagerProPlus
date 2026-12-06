@@ -13,7 +13,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Ajimaru/OctoPrint-MaintenanceManagerProPlus/total?style=flat-square&logo=github&logoColor=white)](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases)
 [![Made with Love](https://img.shields.io/badge/made_with-%E2%9D%A4%EF%B8%8F-ff69b4?style=flat-square)](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus)
 
-**An odometer for your printer: print time, heater and fan hours, axis and extruder travel.**\
+**An odometer for your printer: print time, heater and fan hours, axis and extruder travel, tool changes.**\
 **Maintenance tasks on those counters or on days tell you when belts, rails or the nozzle are due.**
 
 <!-- markdownlint-disable MD033 -->
@@ -35,7 +35,7 @@
 
 ## Highlights
 
-- ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z and extruder travel, on serial, Klipper and Bambu printers
+- ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z travel, extruder travel and tool changes per tool head, filament changes, on serial, Klipper and Bambu printers
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first
 - 📅 **Schedule** – a month view with done tasks and projected due dates
 - 🔔 **Alerts** – browser notices, MQTT messages and a warning at print start

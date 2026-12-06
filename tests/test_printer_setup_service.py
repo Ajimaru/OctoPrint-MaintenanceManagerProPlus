@@ -169,9 +169,16 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
         "axisZ",
         "heater:tool0",
         "extrusion",
+        "toolChanges:tool0",
         "heater:tool1",
+        "extrusion:tool1",
+        "toolChanges:tool1",
         "heater:tool2",
+        "extrusion:tool2",
+        "toolChanges:tool2",
         "heater:tool3",
+        "extrusion:tool3",
+        "toolChanges:tool3",
         "heater:bed",
         "heater:chamber",
         "fan:fan",
@@ -242,9 +249,11 @@ def test_detect_reads_the_bambu_connector():
         "heater:tool0",
         "extrusion",
         "heater:bed",
+        "filamentChanges",
         "fan:part",
         "fan:heatbreak",
     ]
+    assert service.toolConfig() == (1, True)
 
 
 def test_bambu_falls_back_to_the_firmware_model():

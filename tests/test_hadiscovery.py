@@ -426,3 +426,78 @@ def test_fan_labels_follow_the_tab():
     assert fanLabel(fanEntry("aux", "aux"), 1) == "Auxiliary fan"
     assert fanLabel(fanEntry("fan2", "other"), 1) == "Fan 2"
     assert fanLabel(fanEntry("cavity_fan", "other"), 4) == "cavity_fan"
+
+
+# ~~ tool heads
+
+U1_ACTIVE = [
+    "printTime",
+    "heater:tool0",
+    "extrusion",
+    "toolChanges:tool0",
+    "heater:tool1",
+    "extrusion:tool1",
+    "toolChanges:tool1",
+]
+U1_VALUES = {
+    **VALUES,
+    "extrusion": [152.3, 20.5],
+    "toolChanges": [3, 4],
+    "filamentChanges": 0,
+}
+
+
+def test_the_counter_payload_has_each_tool_head():
+    payload = mqttpayloads.mqttCounters(U1_VALUES, U1_ACTIVE)
+
+    assert payload["axis_movement"] == {"e": 152.3}
+    assert payload["extrusion"] == {"tool1": 20.5}
+    assert payload["tool_changes"] == {"tool0": 3, "tool1": 4}
+    assert "filament_changes" not in payload
+
+
+def test_one_head_has_neither_head_extrusion_nor_changes_in_the_payload():
+    values = {**VALUES, "toolChanges": [0], "filamentChanges": 0}
+    payload = mqttpayloads.mqttCounters(values)
+
+    assert payload["axis_movement"]["e"] == 152.3
+    assert "extrusion" not in payload
+    assert "tool_changes" not in payload
+    assert "filament_changes" not in payload
+    assert mqttpayloads.mqttCounters(values, ["filamentChanges"]) == {
+        "heater_on_time": {},
+        "fan_on_time": {},
+        "filament_changes": 0,
+    }
+
+
+def test_one_sensor_per_tool_head_and_change_counter():
+    found = configs(heaters=["tool0", "tool1"], active=U1_ACTIVE)
+    sensor = "homeassistant/sensor/mmpp_k9/"
+    counters = json.loads(json.dumps(mqttpayloads.countersMessage(U1_VALUES)))
+
+    first = found[sensor + "extruder/config"]
+    second = found[sensor + "extruder_tool1/config"]
+    changes = found[sensor + "tool_changes_tool1/config"]
+    assert first["name"] == "Extruder 1"
+    assert second["name"] == "Extruder 2"
+    assert second["unit_of_measurement"] == "mm"
+    assert changes["name"] == "Tool changes 2"
+    assert "unit_of_measurement" not in changes
+    assert "device_class" not in changes
+    assert changes["state_class"] == "total_increasing"
+    assert render(second["value_template"], counters) == "20.5"
+    assert render(changes["value_template"], counters) == "4"
+    assert render(changes["value_template"], {}) == "None"
+    assert not any("filament_changes" in topic for topic in found)
+
+
+def test_a_filament_changer_has_one_sensor():
+    found = configs(active=["extrusion", "filamentChanges"])
+    sensor = found["homeassistant/sensor/mmpp_k9/filament_changes/config"]
+    counters = json.loads(
+        json.dumps(mqttpayloads.countersMessage({**VALUES, "filamentChanges": 5}))
+    )
+    assert sensor["name"] == "Filament changes"
+    assert found["homeassistant/sensor/mmpp_k9/extruder/config"]["name"] == "Extruder"
+    assert render(sensor["value_template"], counters) == "5"

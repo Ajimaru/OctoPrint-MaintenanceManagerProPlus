@@ -1,8 +1,10 @@
-"""Counts axis and extruder travel of Bambu and Moonraker prints from the print file.
+"""Counts axis and extruder travel of prints whose G-code OctoPrint does not send.
 
-These connectors pass on no G-code, so the job's file is fetched and followed up
-to the point the printer has reached: Klipper's byte position, Bambu's layer.
-Moves sent by hand (jog, terminal) are not counted.
+Bambu and Moonraker pass on no G-code, so the job's file is fetched and followed up
+to the point the printer has reached: Klipper's byte position, Bambu's layer. A
+serial printer printing from its SD card reports its byte position too; its file
+cannot be fetched, so the support points kept from the upload stand in for it.
+Moves sent by hand (jog, terminal) are not counted on Bambu and Moonraker.
 """
 
 import logging
@@ -13,14 +15,19 @@ import time
 
 from octoprint.util import RepeatedTimer
 
-from octoprint_MaintenanceManagerProPlus.utils import gcodefile, moonraker
+from octoprint_MaintenanceManagerProPlus.utils import gcodefile, moonraker, sdprint
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import (
     CONNECTOR_BAMBU,
     CONNECTOR_MOONRAKER,
+    CONNECTOR_SERIAL,
 )
 
 CONNECTORS = (CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
+# A serial print from the printer's SD card.
+SD_CARD = "sdcard"
+# Jobs whose progress is a byte position in the file.
+POSITION_KINDS = (CONNECTOR_MOONRAKER, SD_CARD)
 # OctoPrint's name for files on the printer.
 STORAGE_PRINTER = "printer"
 # The Bambu connector's job before it knows the file.
@@ -34,7 +41,11 @@ class _Job:
         # Names the job's files, so a job still fetching never meets the next one's.
         self.number = number
         self.connection = connection
+        # The connector, or SD_CARD.
         self.connector = connector
+        # The file on the SD card and its size there.
+        self.path = None
+        self.size = None
         # The progress reached; it never goes back within a job.
         self.marks = dict.fromkeys(MARKS, 0)
         # Values read at the start that may belong to the print before; they
@@ -55,6 +66,8 @@ class JobTravelService:
     # Fetching the file: tries and the wait between them, in seconds.
     FETCH_ATTEMPTS = 24
     FETCH_DELAY = 5.0
+    # Waiting for the analysis of an SD upload: tries, FETCH_DELAY apart.
+    ANALYSIS_ATTEMPTS = 120
     MOONRAKER_TIMEOUT = 4.0
     # A Moonraker print printing longer than this (s) when seen first was running.
     RUNNING_SECONDS = 60.0
@@ -62,9 +75,13 @@ class JobTravelService:
     RUNNING_LAYER = 1
     CONNECT_GRACE = 60.0
 
-    def __init__(self, plugin, trackingService, folder, logger=None, clock=None):
+    def __init__(
+        self, plugin, trackingService, folder, logger=None, clock=None, sdUploads=None
+    ):
         self._plugin = plugin
         self._trackingService = trackingService
+        # SdUploadService: the support points of files uploaded to an SD card.
+        self._sdUploads = sdUploads
         self._folder = folder
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock or time.monotonic
@@ -94,13 +111,18 @@ class JobTravelService:
         self._connectedAt = self._clock()
 
     def jobStarted(self):
-        """A print started; on Bambu and Moonraker its file is fetched and followed."""
+        """A print started; on Bambu and Moonraker its file is fetched and followed,
+        from a serial printer's SD card its upload's support points."""
         connection = self._connection()
-        connector = getattr(connection, "connector", None)
-        if connector not in CONNECTORS:
+        connector = _jobKind(connection)
+        if connector is None:
             return
         self._jobs += 1
         job = _Job(connection, connector, self._jobs)
+        if connector == SD_CARD:
+            printJob = getattr(connection, "current_job", None)
+            job.path = getattr(printJob, "path", None)
+            job.size = getattr(printJob, "size", None)
         marks = self._progress(job)
         if self._wasRunning(job, marks):
             job.skip = marks
@@ -170,7 +192,7 @@ class JobTravelService:
 
     def _target(self, job, marks):
         """The byte offset the printer has reached."""
-        if job.connector == CONNECTOR_MOONRAKER:
+        if job.connector in POSITION_KINDS:
             return marks["position"]
         if job.layers:
             return gcodefile.layerOffset(job.layers, marks["layer"])
@@ -192,7 +214,7 @@ class JobTravelService:
         """The progress the printer reports now; missing fields are left out."""
         marks = {}
         try:
-            if job.connector == CONNECTOR_MOONRAKER:
+            if job.connector in POSITION_KINDS:
                 progress = getattr(job.connection, "job_progress", None)
                 position = getattr(progress, "pos", None)
                 if _isNumber(position):
@@ -212,7 +234,7 @@ class JobTravelService:
 
     def _wasRunning(self, job, marks):
         """Whether the print ran before it was seen, e.g. across a restart."""
-        if job.connector == CONNECTOR_MOONRAKER:
+        if job.connector in POSITION_KINDS:
             progress = getattr(job.connection, "job_progress", None)
             elapsed = getattr(progress, "elapsed", None)
             return _isNumber(elapsed) and elapsed > self.RUNNING_SECONDS
@@ -226,6 +248,9 @@ class JobTravelService:
 
     def _prepare(self, job):
         """Fetches the print's G-code and opens it; runs on its own thread."""
+        if job.connector == SD_CARD:
+            self._prepareSdCard(job)
+            return
         try:
             path = self._fetch(job)
         except Exception:
@@ -250,6 +275,58 @@ class JobTravelService:
                     job.cursor.size,
                 )
         self.poll()
+
+    def _prepareSdCard(self, job):
+        """Takes the support points kept from the upload; runs on its own thread."""
+        try:
+            analysis = self._waitForAnalysis(job)
+        except Exception:
+            self._logger.exception("Reading the analysis of the SD file failed")
+            analysis = None
+        with self._lock:
+            if self._job is not job:
+                return
+            end = sdprint.lineEnd(analysis, job.size) if analysis else None
+            if analysis is None:
+                job.failed = True
+                self._logger.info(
+                    "The SD file %s was not uploaded through OctoPrint; axis and "
+                    "extruder travel of this print are not counted",
+                    job.path,
+                )
+            elif end is None:
+                job.failed = True
+                self._logger.warning(
+                    "The SD file %s (%s bytes) is not the one uploaded through "
+                    "OctoPrint; axis and extruder travel of this print are not counted",
+                    job.path,
+                    job.size,
+                )
+            else:
+                job.cursor = sdprint.PointCursor(analysis, end)
+                self._logger.info(
+                    "Counting axis and extruder travel of the SD print %s from its "
+                    "upload (%d support points)",
+                    job.path,
+                    len(analysis.get("points") or ()),
+                )
+        self.poll()
+
+    def _waitForAnalysis(self, job):
+        """The analysis of the job's SD file; waits while its upload is analysed."""
+        uploads = self._sdUploads
+        if uploads is None or not job.path:
+            return None
+        for attempt in range(self.ANALYSIS_ATTEMPTS):
+            with self._lock:
+                if self._job is not job:
+                    return None
+            if attempt:
+                self._sleep(self.FETCH_DELAY)
+            analysis = uploads.lookup(job.path)
+            if analysis is not None or not uploads.isPending(job.path):
+                return analysis
+        return None
 
     def _fetch(self, job):
         """The path of the job's G-code on disk, or None."""
@@ -367,6 +444,18 @@ class JobTravelService:
     def _connection(self):
         printer = getattr(self._plugin, "_printer", None)
         return getattr(printer, "current_connection", None)
+
+
+def _jobKind(connection):
+    """The connector of a job followed here, SD_CARD, or None."""
+    connector = getattr(connection, "connector", None)
+    if connector in CONNECTORS:
+        return connector
+    if connector == CONNECTOR_SERIAL:
+        printJob = getattr(connection, "current_job", None)
+        if getattr(printJob, "storage", None) == STORAGE_PRINTER:
+            return SD_CARD
+    return None
 
 
 def _isNumber(value):

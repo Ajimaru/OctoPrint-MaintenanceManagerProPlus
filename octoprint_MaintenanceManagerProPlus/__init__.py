@@ -6,6 +6,7 @@ import octoprint.plugin
 from flask_babel import gettext
 from octoprint.access import ADMIN_GROUP
 from octoprint.events import Events
+from octoprint.filemanager import valid_file_type
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import (
@@ -22,6 +23,9 @@ from octoprint_MaintenanceManagerProPlus.services.MqttService import (
 )
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
+)
+from octoprint_MaintenanceManagerProPlus.services.SdUploadService import (
+    SdUploadService,
 )
 from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
@@ -54,6 +58,7 @@ class MaintenanceManagerProPlusPlugin(
         self.setupService = None
         self.fanService = None
         self.jobTravelService = None
+        self.sdUploadService = None
         self._instanceName = None
 
     def initialize(self):
@@ -80,11 +85,17 @@ class MaintenanceManagerProPlusPlugin(
         self.fanService = FanService(
             self, self.trackingService, self.setupService, self._logger
         )
+        self.sdUploadService = SdUploadService(
+            self.trackingService,
+            os.path.join(self.get_plugin_data_folder(), "sduploads"),
+            self._logger,
+        )
         self.jobTravelService = JobTravelService(
             self,
             self.trackingService,
             os.path.join(self.get_plugin_data_folder(), "jobtravel"),
             self._logger,
+            sdUploads=self.sdUploadService,
         )
         self.temperatureListener = TemperatureListener(
             self.trackingService, self._countedHeaters, self.fanService.noteTemperatures
@@ -186,6 +197,8 @@ class MaintenanceManagerProPlusPlugin(
         self._printer.register_callback(self.temperatureListener)
         if self.fanService is not None:
             self.fanService.start()
+        if self.sdUploadService is not None:
+            self.sdUploadService.start()
         if self.jobTravelService is not None:
             self.jobTravelService.start()
         # A printer connected before the plugin started.
@@ -321,6 +334,9 @@ class MaintenanceManagerProPlusPlugin(
                 if getattr(self._printer, "current_connection", None) is not None:
                     self.setupService.detectSoon()
             return
+        if event in (Events.FILE_ADDED, Events.FILE_REMOVED, Events.TRANSFER_FAILED):
+            self._noteSdUpload(event, payload or {})
+            return
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
             if self.jobTravelService is not None:
@@ -345,6 +361,46 @@ class MaintenanceManagerProPlusPlugin(
                     self.jobTravelService.jobStopped()
             self.trackingService.stopTracking()
             return
+
+    def _noteSdUpload(self, event, payload):
+        uploads = self.sdUploadService
+        if uploads is None:
+            return
+        if event == Events.FILE_ADDED:
+            uploads.onFileAdded(payload.get("storage"), payload.get("path"))
+        elif event == Events.FILE_REMOVED:
+            uploads.onFileRemoved(payload.get("storage"), payload.get("path"))
+        else:
+            uploads.onTransferFailed(payload.get("remote"))
+
+    def filePreprocessorHook(self, path, file_object, *args, **kwargs):
+        """Copies G-code uploads while the printer's storage cannot hand files back."""
+        # Every upload passes here, whatever its storage; FILE_ADDED tells later.
+        try:
+            uploads = self.sdUploadService
+            if uploads is None or not self._storageCannotBeReadBack():
+                return file_object
+            if not valid_file_type(path, type="gcode"):
+                return file_object
+            return uploads.wrapUpload(path, file_object)
+        except Exception:
+            self._logger.exception("Could not copy the upload %s", path)
+            return file_object
+
+    def _storageCannotBeReadBack(self):
+        """True for a serial printer's SD card: it takes files but cannot return them."""
+        connection = getattr(self._printer, "current_connection", None)
+        if connection is None:
+            return False
+        # A property on the connectors; it says whether uploads to the card are on.
+        capabilities = getattr(connection, "current_storage_capabilities", None)
+        if callable(capabilities):
+            capabilities = capabilities()
+        if capabilities is None:
+            capabilities = getattr(connection, "storage_capabilities", None)
+        return bool(getattr(capabilities, "write_file", False)) and not getattr(
+            capabilities, "read_file", False
+        )
 
     def capabilityReportHook(self, comm_instance, capabilities, *args, **kwargs):
         # Serial only: what the firmware's M115 answer says it supports.
@@ -519,5 +575,6 @@ def __plugin_load__():
         "octoprint.plugin.softwareupdate.check_config": __plugin_implementation__.get_update_information,
         "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.sentGCodeHook,
         "octoprint.comm.protocol.firmware.capability_report": __plugin_implementation__.capabilityReportHook,
+        "octoprint.filemanager.preprocessor": __plugin_implementation__.filePreprocessorHook,
         "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
     }

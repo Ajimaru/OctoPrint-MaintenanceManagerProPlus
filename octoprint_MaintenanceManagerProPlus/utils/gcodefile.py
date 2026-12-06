@@ -129,14 +129,7 @@ class GCodeCursor:
         totals = self._totals()
         before = self._taken
         self._taken = totals
-        return (
-            totals[0] - before[0],
-            totals[1] - before[1],
-            totals[2] - before[2],
-            _listDelta(totals[3], before[3]),
-            _listDelta(totals[4], before[4]),
-            totals[5] - before[5],
-        )
+        return travelDelta(totals, before)
 
     def _totals(self):
         axis = self.odometer.getTotalAxisTraveling()
@@ -148,6 +141,18 @@ class GCodeCursor:
             list(self.odometer.getToolChanges()),
             self.odometer.getFilamentChanges(),
         )
+
+
+def travelDelta(totals, before):
+    """What was added from before to totals, both shaped like take()'s result."""
+    return (
+        totals[0] - before[0],
+        totals[1] - before[1],
+        totals[2] - before[2],
+        _listDelta(totals[3], before[3]),
+        _listDelta(totals[4], before[4]),
+        totals[5] - before[5],
+    )
 
 
 def _listDelta(now, before):

@@ -5,10 +5,12 @@ import os
 import re
 import time
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 import flask
 import octoprint.plugin
+import pytest
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
 from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
@@ -1262,7 +1264,8 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
         "key": "axisZ",
         "available": True,
         "reason": None,
-        "note": None,
+        # The firmware did not say it has no SD card.
+        "note": "sdUpload",
         "defaultOn": True,
         "enabled": True,
         "tasks": 1,
@@ -1309,3 +1312,78 @@ def test_print_events_reach_the_job_travel_before_the_job_ends():
         "tracking.stopTracking",
         "travel.jobStopped",
     ]
+
+
+# ~~ uploads to a serial printer's SD card
+
+
+@pytest.fixture
+def gcodeFiles(monkeypatch):
+    # OctoPrint's check needs the plugin manager for its file types.
+    monkeypatch.setattr(
+        plugin_module,
+        "valid_file_type",
+        lambda path, type=None: path.endswith((".gcode", ".gco")),
+    )
+
+
+def sdPlugin(capabilities):
+    plugin = make_plugin()
+    plugin.sdUploadService = mock.Mock()
+    plugin.sdUploadService.wrapUpload.return_value = "wrapped"
+    plugin._printer = SimpleNamespace(
+        current_connection=SimpleNamespace(current_storage_capabilities=capabilities)
+    )
+    return plugin
+
+
+def test_uploads_are_copied_while_the_card_cannot_hand_files_back(gcodeFiles):
+    from octoprint.filemanager.storage.common import StorageCapabilities
+
+    card = StorageCapabilities(write_file=True)
+    plugin = sdPlugin(card)
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "wrapped"
+    plugin.sdUploadService.wrapUpload.assert_called_once_with("print.gcode", "file")
+
+    # Not G-code, uploads to the card switched off, or a printer that can read back.
+    assert plugin.filePreprocessorHook("model.stl", "file") == "file"
+    for capabilities in (
+        StorageCapabilities(write_file=False),
+        StorageCapabilities(write_file=True, read_file=True),
+        None,
+    ):
+        plugin = sdPlugin(capabilities)
+        assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+        plugin.sdUploadService.wrapUpload.assert_not_called()
+
+
+def test_a_failing_copy_leaves_the_upload_as_it_is(gcodeFiles):
+    from octoprint.filemanager.storage.common import StorageCapabilities
+
+    plugin = sdPlugin(StorageCapabilities(write_file=True))
+    plugin.sdUploadService.wrapUpload.side_effect = OSError("disk full")
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+
+    plugin._printer = SimpleNamespace(current_connection=None)
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+
+
+def test_file_events_reach_the_sd_uploads():
+    plugin = make_plugin()
+    plugin.sdUploadService = mock.Mock()
+    Events = plugin_module.Events
+
+    plugin.on_event(Events.FILE_ADDED, {"storage": "printer", "path": "a.gco"})
+    plugin.on_event(Events.FILE_REMOVED, {"storage": "printer", "path": "a.gco"})
+    plugin.on_event(Events.TRANSFER_FAILED, {"local": "a.gco", "remote": "a.gco"})
+
+    uploads = plugin.sdUploadService
+    uploads.onFileAdded.assert_called_once_with("printer", "a.gco")
+    uploads.onFileRemoved.assert_called_once_with("printer", "a.gco")
+    uploads.onTransferFailed.assert_called_once_with("a.gco")
+
+
+def test_the_file_preprocessor_hook_is_registered():
+    plugin_module.__plugin_load__()
+    hooks = plugin_module.__plugin_hooks__
+    assert hooks["octoprint.filemanager.preprocessor"].__name__ == "filePreprocessorHook"

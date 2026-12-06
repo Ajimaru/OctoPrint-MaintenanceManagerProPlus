@@ -62,7 +62,8 @@ printer. Arcs are measured along the curve, so arc fitting in the slicer or ArcW
 no difference. Moves from OctoPrint's *Control* tab count as well. Not counted:
 
 - homing, and moves started on the printer's own display
-- prints running from the printer's SD card (their print time is counted)
+- prints from the printer's SD card of files that did not come through OctoPrint (see
+  below; their print time is counted)
 
 ### Tool heads and filament changes
 
@@ -84,6 +85,19 @@ from the print file instead: it is fetched at print start and followed up to Kli
 position or Bambu's current layer. Prints started on the printer count too; moves sent by
 hand (*Control* tab, terminal) do not. A cancelled print counts up to where it stopped; a
 print already running when OctoPrint starts counts from there on.
+
+### Prints from a serial printer's SD card
+
+A print running from the printer's SD card gets no G-code from OctoPrint either, and the
+printer cannot hand the file back. So the file is read while it is uploaded through
+OctoPrint (*Upload to SD*); the plugin keeps support points along it and follows the
+printer's position in the file (`M27`) during the print. A cancelled print counts up to
+where it stopped.
+
+Files written to the card some other way (on a computer, or copied or moved there from
+OctoPrint's own storage) are not known: their travel is not counted, and the log says so
+at print start. A file on the card that no longer matches its upload (another size) is
+not counted either. The printer setup notes this on a serial printer's travel counters.
 
 ## Navbar menu
 
@@ -267,7 +281,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 
 | Symptom | Cause and fix |
 | --- | --- |
-| Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched |
+| Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched; an SD print counts only files uploaded through OctoPrint |
 | A heater is not counted | it is not in the printer profile, or the connector passes on no temperature for it |
 | A fan is missing | only part cooling and hotend fans count from the start; switch the others on in the printer setup |
 | Task shows *Counter off* | its counter is switched off in the printer setup; the task waits on its days only |

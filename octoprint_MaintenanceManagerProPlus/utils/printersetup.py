@@ -44,6 +44,9 @@ FILE_CONNECTORS = (CONNECTOR_BAMBU, CONNECTOR_MOONRAKER)
 REASON_CONNECTOR = "connector"
 # Note on a counter taken from the print file: manual moves are not counted.
 NOTE_PRINT_FILE = "printFile"
+# Note on a serial printer with an SD card: its prints count only files uploaded
+# through OctoPrint.
+NOTE_SD_UPLOAD = "sdUpload"
 
 SOURCE_PROFILE = "profile"
 SOURCE_PRINTER = "printer"
@@ -149,6 +152,8 @@ def fromSerial(firmwareData=None, capabilities=None):
         facts["chamberHeater"] = (
             "chamber" if capabilities["CHAMBER_TEMPERATURE"] else None
         )
+    if "SDCARD" in capabilities:
+        facts["sdCard"] = bool(capabilities["SDCARD"])
     return facts
 
 
@@ -381,10 +386,15 @@ def counterAvailable(key, connector):
     return True
 
 
-def counterNote(key, connector):
+def counterNote(key, connector, facts=None):
     """What to know about where the counter comes from on this connection, or None."""
-    if isGcodeCounter(key) and connector in FILE_CONNECTORS:
+    if not isGcodeCounter(key):
+        return None
+    if connector in FILE_CONNECTORS:
         return NOTE_PRINT_FILE
+    # Shown unless the firmware reports that it has no SD card.
+    if connector == CONNECTOR_SERIAL and (facts or {}).get("sdCard") is not False:
+        return NOTE_SD_UPLOAD
     return None
 
 
@@ -436,7 +446,7 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), override
             "key": key,
             "available": available,
             "reason": None if available else REASON_CONNECTOR,
-            "note": counterNote(key, connector),
+            "note": counterNote(key, connector, facts),
             "defaultOn": defaultOn,
             "enabled": available and switchedOn,
             "tasks": int(taskUsage.get(key, 0)),

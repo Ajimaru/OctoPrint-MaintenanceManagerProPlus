@@ -282,10 +282,21 @@ def test_bambu_and_moonraker_count_travel_from_the_print_file():
 
 
 def test_serial_counts_travel_from_the_gcode_it_sends():
-    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    facts = {"connector": "serial", **setup.fromSerial(capabilities={"SDCARD": False})}
+    entries = counters(setup.buildParts(K9_PROFILE, facts))
     for key in setup.GCODE_COUNTERS:
         assert entries[key]["enabled"] is True
         assert entries[key]["note"] is None
+    assert entries["printTime"]["note"] is None
+
+
+def test_serial_with_an_sd_card_says_which_sd_prints_count():
+    assert setup.fromSerial(capabilities={"SDCARD": 1}) == {"sdCard": True}
+    for facts in ({"sdCard": True}, {}):
+        entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial", **facts}))
+        for key in setup.GCODE_COUNTERS:
+            assert entries[key]["note"] == setup.NOTE_SD_UPLOAD
+        assert entries["printTime"]["note"] is None
 
 
 def test_other_connectors_cannot_feed_the_gcode_counters():
@@ -398,7 +409,7 @@ def test_a_shared_nozzle_counts_filament_changes():
 
     changer = [part for part in parts if part["key"] == "filamentChanger"]
     assert [entry["key"] for entry in changer[0]["counters"]] == ["filamentChanges"]
-    assert changer[0]["counters"][0]["note"] is None
+    assert changer[0]["counters"][0]["note"] == setup.NOTE_SD_UPLOAD
     assert "filamentChanges" in setup.activeCounters(profile, facts)
     assert setup.toolConfig(profile, facts) == (1, True)
 

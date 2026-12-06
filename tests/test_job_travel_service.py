@@ -433,3 +433,150 @@ def test_a_failed_download_says_so(tmp_path):
     assert not service_module.moonraker.downloadFile(
         connection, "p.gcode", str(tmp_path / "out.gcode")
     )
+
+
+# ~~ SD card of a serial printer
+
+
+class FakeUploads:
+    def __init__(self, analyses=None, pending=()):
+        self.analyses = dict(analyses or {})
+        self.pending = set(pending)
+
+    def lookup(self, path):
+        return self.analyses.get(path)
+
+    def isPending(self, path):
+        return path in self.pending
+
+
+def cardSize(lines=LINES):
+    """Bytes on the card: lines as streamed, each ended with "\\r\\n"."""
+    sent = [service_module.sdprint.streamedLine(line) for line in lines]
+    return sum(len(line.encode()) + 2 for line in sent if line)
+
+
+def sdCard(tmp_path, pos=0, elapsed=0.0, size=None, storage="printer", uploads=None):
+    upload = tmp_path / "upload.gcode"
+    upload.write_bytes(GCODE)
+    analysis = service_module.sdprint.analyse(str(upload))
+    connection = SimpleNamespace(
+        connector="serial",
+        current_job=SimpleNamespace(
+            storage=storage, path="print.gco", size=cardSize() if size is None else size
+        ),
+        job_progress=SimpleNamespace(pos=pos, elapsed=elapsed),
+    )
+    if uploads is None:
+        uploads = FakeUploads({"print.gco": analysis})
+    return connection, uploads
+
+
+def makeSd(tmp_path, connection, uploads, clock=None):
+    service, tracking, folder = make(tmp_path, connection, clock)
+    service._sdUploads = uploads
+    return service, tracking
+
+
+def test_sd_card_print_follows_the_position_on_the_card(tmp_path):
+    connection, uploads = sdCard(tmp_path)
+    service, tracking = makeSd(tmp_path, connection, uploads)
+
+    service.jobStarted()
+    assert service._job.cursor is not None
+    assert counted(tracking) == [0, 0, 0, 0]
+
+    connection.job_progress.pos = cardSize(START)
+    service.poll()
+    assert counted(tracking) == [5, 0, 0, 1]
+
+    connection.job_progress.pos = cardSize(START + LAYER_1)
+    service.poll()
+    assert counted(tracking) == [10, 10, 0, 3]
+
+    service.jobDone()
+    assert counted(tracking) == [20, 20, 0.4, 4]
+    assert service._job is None
+
+
+def test_sd_card_cancel_counts_up_to_the_last_position(tmp_path):
+    connection, uploads = sdCard(tmp_path)
+    service, tracking = makeSd(tmp_path, connection, uploads)
+    service.jobStarted()
+    connection.job_progress.pos = cardSize(START)
+    service.poll()
+
+    # OctoPrint deselects the job once the print ends.
+    connection.job_progress = None
+    connection.current_job = None
+    service.jobStopped()
+    assert counted(tracking) == [5, 0, 0, 1]
+    assert service._job is None
+
+
+def test_sd_card_print_found_running_counts_from_its_position(tmp_path):
+    connection, uploads = sdCard(tmp_path, pos=cardSize(START), elapsed=600.0)
+    service, tracking = makeSd(tmp_path, connection, uploads)
+
+    service.jobStarted()
+    service.jobDone()
+    assert counted(tracking) == [15, 20, 0.4, 3]
+
+
+def test_sd_card_file_not_uploaded_through_octoprint_counts_nothing(tmp_path, caplog):
+    connection, _ = sdCard(tmp_path)
+    service, tracking = makeSd(tmp_path, connection, FakeUploads())
+
+    with caplog.at_level("INFO"):
+        service.jobStarted()
+    connection.job_progress.pos = cardSize()
+    service.jobDone()
+    assert counted(tracking) == [0, 0, 0, 0]
+    assert service._job is None
+    assert "was not uploaded through OctoPrint" in caplog.text
+
+
+def test_sd_card_file_of_another_size_counts_nothing(tmp_path, caplog):
+    connection, uploads = sdCard(tmp_path, size=10 * cardSize())
+    service, tracking = makeSd(tmp_path, connection, uploads)
+
+    service.jobStarted()
+    service.jobDone()
+    assert counted(tracking) == [0, 0, 0, 0]
+    assert "is not the one uploaded through OctoPrint" in caplog.text
+
+
+def test_sd_card_print_waits_for_the_analysis_of_its_upload(tmp_path):
+    connection, ready = sdCard(tmp_path)
+    uploads = FakeUploads(pending={"print.gco"})
+    service, tracking = makeSd(tmp_path, connection, uploads)
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        uploads.analyses = ready.analyses
+        uploads.pending = set()
+
+    service._sleep = sleep
+    service.jobStarted()
+    assert waits == [service.FETCH_DELAY]
+    service.jobDone()
+    assert counted(tracking) == [20, 20, 0.4, 4]
+
+
+def test_serial_print_from_local_storage_is_left_to_the_gcode_hook(tmp_path):
+    connection, uploads = sdCard(tmp_path, storage="local")
+    service, tracking = makeSd(tmp_path, connection, uploads)
+    service.jobStarted()
+    assert service._job is None
+    service.jobDone()
+    assert counted(tracking) == [0, 0, 0, 0]
+
+
+def test_sd_card_print_without_the_upload_service_counts_nothing(tmp_path):
+    connection, _ = sdCard(tmp_path)
+    service, tracking = makeSd(tmp_path, connection, None)
+    service.jobStarted()
+    service.jobDone()
+    assert counted(tracking) == [0, 0, 0, 0]
+    assert service._job is None

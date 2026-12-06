@@ -59,6 +59,8 @@ Every counter can be switched off here; the tab tells how many tasks use each co
 - On Bambu and Moonraker connections, axis and extruder travel, tool and filament changes
   come from the print file; manual moves are not counted. Bambu has no per-head counters:
   its print files name filament slots, not nozzles.
+- On a serial printer, prints from its SD card count these counters only for files
+  uploaded through OctoPrint; the note shows unless the firmware reports no SD card.
 
 ## Display
 

@@ -333,6 +333,27 @@ test("a counter from the print file with tasks names the tasks", () => {
     assert.equal(axis.note, "Used by 1 task");
 });
 
+test("a serial counter says which SD prints count", () => {
+    const data = {
+        ...U1,
+        connector: "serial",
+        parts: [
+            {
+                key: "motion",
+                source: "profile",
+                counters: [counter("axisX", {note: "sdUpload"})]
+            }
+        ]
+    };
+    const axis = setup.partRows(data, {disabled: [], overrides: {}}, options)[0]
+        .counters[0];
+
+    assert.equal(
+        axis.note,
+        "Prints from the SD card count only files uploaded through OctoPrint"
+    );
+});
+
 test("overrides add and remove the parts without counters", () => {
     const rows = setup.partRows(
         U1,

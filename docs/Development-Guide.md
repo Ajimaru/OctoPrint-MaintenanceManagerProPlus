@@ -35,11 +35,13 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
 | `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state. |
-| `services/JobTravelService.py` | Travel of Bambu and Moonraker prints, from the fetched print file. |
+| `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points. |
+| `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
+| `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
 | `utils/heatertime.py`, `utils/fantime.py`, `utils/trips.py` | Heater, fan and trip bookkeeping. |
 | `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
@@ -101,11 +103,13 @@ flowchart LR
 | Hook or event | Used for |
 | --- | --- |
 | `octoprint.comm.protocol.gcode.sent` | travel (odometer) and serial fan states |
-| `octoprint.comm.protocol.firmware.capability_report` | extruder count and chamber heater from `M115` |
+| `octoprint.comm.protocol.firmware.capability_report` | extruder count, chamber heater and SD card from `M115` |
+| `octoprint.filemanager.preprocessor` | copy of G-code uploads while the printer's storage cannot hand files back (serial SD card) |
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling |
 | `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file and the print start warning |
+| `FileAdded`, `FileRemoved`, `TransferFailed` | SD uploads: analyse the copy of a file sent to the card, drop it when it is gone |
 
 ## REST API
 

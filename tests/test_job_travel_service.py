@@ -27,17 +27,24 @@ def offsetAfter(count):
 
 
 class FakeTracking:
-    def __init__(self, tools=1, changer=False):
+    def __init__(self, tools=1, changer=False, motorModel=None):
         self.total = [0.0, 0.0, 0.0, 0.0]
         self.extrusion = []
         self.toolChanges = []
         self.filamentChanges = 0
+        self.motors = {}
         self.tools = (tools, changer)
+        self.model = motorModel
 
     def toolConfig(self):
         return self.tools
 
-    def addTravel(self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0):
+    def motorModel(self):
+        return self.model
+
+    def addTravel(
+        self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0, motors=None
+    ):
         for index, value in enumerate((x, y, z, sum(extrusion))):
             self.total[index] += value
         for name, values in (("extrusion", extrusion), ("toolChanges", toolChanges)):
@@ -46,6 +53,8 @@ class FakeTracking:
             for index, value in enumerate(values):
                 totals[index] += value
         self.filamentChanges += filamentChanges
+        for motor, mm in (motors or {}).items():
+            self.motors[motor] = self.motors.get(motor, 0.0) + mm
 
 
 class FakeClock:
@@ -56,9 +65,9 @@ class FakeClock:
         return self.value
 
 
-def make(tmp_path, connection, clock=None, tools=1, changer=False):
+def make(tmp_path, connection, clock=None, tools=1, changer=False, motorModel=None):
     plugin = SimpleNamespace(_printer=SimpleNamespace(current_connection=connection))
-    tracking = FakeTracking(tools, changer)
+    tracking = FakeTracking(tools, changer, motorModel)
     folder = str(tmp_path / "jobtravel")
     service = JobTravelService(plugin, tracking, folder, clock=clock or FakeClock())
     # The file is fetched at once and retries do not wait.
@@ -580,3 +589,31 @@ def test_sd_card_print_without_the_upload_service_counts_nothing(tmp_path):
     service.jobDone()
     assert counted(tracking) == [0, 0, 0, 0]
     assert service._job is None
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_moonraker_counts_the_motors_of_a_corexy(tmp_path, monkeypatch):
+    connection, _ = moonraker(monkeypatch)
+    service, tracking, _ = make(tmp_path, connection, motorModel="corexy")
+
+    service.jobStarted()
+    connection.job_progress.pos = offsetAfter(len(START) + len(LAYER_1))
+    service.poll()
+    assert tracking.motors == pytest.approx({"a": 20, "b": 20})
+
+    service.jobDone()
+    assert tracking.motors == pytest.approx({"a": 40, "b": 40})
+
+
+def test_sd_card_print_counts_the_motors_analysed_with_the_upload(tmp_path):
+    upload = tmp_path / "upload.gcode"
+    upload.write_bytes(GCODE)
+    analysis = service_module.sdprint.analyse(str(upload), motorModel="corexy")
+    connection, uploads = sdCard(tmp_path, uploads=FakeUploads({"print.gco": analysis}))
+    service, tracking = makeSd(tmp_path, connection, uploads)
+
+    service.jobStarted()
+    service.jobDone()
+    assert tracking.motors == pytest.approx({"a": 40, "b": 40}, abs=1e-3)

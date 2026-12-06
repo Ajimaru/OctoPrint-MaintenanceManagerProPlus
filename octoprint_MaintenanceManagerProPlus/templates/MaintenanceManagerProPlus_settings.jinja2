@@ -164,7 +164,7 @@
         {% set mqtt_texts = {
             "description": _("The counters, the task states and the alerts."),
             "interval": _("Only changed values are sent: while printing at most once per interval, at a pause or the end of a print at once. A task that becomes due soon or due goes out at once."),
-            "discovery": _("with print time, X/Y/Z axis, extruders, tool and filament changes, heater on-times, tracking start, due tasks, one sensor per task and an alert event.")
+            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan run times, tracking start, due tasks, one sensor per task and an alert event.")
         } %}
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}

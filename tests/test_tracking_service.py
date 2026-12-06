@@ -1027,3 +1027,52 @@ def test_added_filament_changes_count_when_switched_on(make_service):
     assert values["extrusion"] == [0.0]
     assert values["filamentChanges"] == 2
     assert service.toolConfig() == (1, True)
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_corexy_motors_count_and_survive_a_restart(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.startTracking()
+    for line in ("G1 X10", "G1 Y10"):
+        service.processGCodeLine(line)
+    service.stopTracking()
+
+    values = service.getCounters()
+    assert values["motorTravel"] == {"a": 20, "b": 20}
+    assert job(service)["counters"]["motorTravel"] == {"a": 20, "b": 20}
+    assert stored(service)["motorTravel"] == {"a": 20, "b": 20}
+    service.shutdown()
+
+    restarted = make_service()
+    assert restarted.getCounters()["motorTravel"] == {"a": 20, "b": 20}
+    assert restarted.motorModel() is None
+
+
+def test_a_cartesian_printer_counts_no_motors(make_service):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+    assert service.getCounters()["motorTravel"] == {}
+
+
+def test_switched_off_motor_counters_keep_their_value(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.setActiveCounters(["axisX", "axisY", "motor:a"])
+    service.processGCodeLine("G1 X10 Y10")
+
+    values = service.getCounters()
+    assert values["motorTravel"] == {"a": 20, "b": 0}
+    assert (values["axisX"], values["axisY"]) == (10, 10)
+
+
+def test_added_travel_counts_per_motor(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.setActiveCounters(["motor:a"])
+    service.addTravel(0, 0, 0, motors={"a": 5.0, "b": 7.0})
+    service.addTravel(0, 0, 0, motors={"a": 1.0})
+
+    assert service.getCounters()["motorTravel"] == {"a": 6.0, "b": 0.0}

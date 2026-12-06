@@ -571,3 +571,22 @@ test("a failed load shows an error", async () => {
     assert.deepEqual(tab.disabled(), []);
     assert.equal(tab.overrides().kinematics, "auto");
 });
+
+test("a motor counter names the axes it follows", () => {
+    const data = {
+        ...U1,
+        parts: [
+            {
+                key: "motion",
+                source: "profile",
+                detail: null,
+                counters: [counter("axisX"), counter("motor:a", {formula: "X+Y"})]
+            }
+        ]
+    };
+    const rows = setup.partRows(data, {overrides: {}}, options);
+    assert.deepEqual(
+        rows[0].counters.map((row) => row.label),
+        ["label:axisX", "label:motor:a (X+Y)"]
+    );
+});

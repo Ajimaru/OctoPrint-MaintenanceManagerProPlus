@@ -136,6 +136,7 @@ class MaintenanceManagerProPlusPlugin(
         setupService = getattr(self, "setupService", None)
         if setupService is not None:
             trackingService.setTools(*setupService.toolConfig())
+            trackingService.setMotorModel(setupService.motorModel())
         trackingService.setActiveCounters(active)
 
     def _resolveInstanceName(self):

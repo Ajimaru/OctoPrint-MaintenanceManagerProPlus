@@ -207,7 +207,12 @@ class SdUploadService:
         key = _key(path)
         try:
             tools, changer = self._trackingService.toolConfig()
-            analysis = sdprint.analyse(entry["copyPath"], tools, changer)
+            analysis = sdprint.analyse(
+                entry["copyPath"],
+                tools,
+                changer,
+                motorModel=self._trackingService.motorModel(),
+            )
         except Exception:
             self._logger.exception("Could not analyse the upload %s", path)
             with self._lock:

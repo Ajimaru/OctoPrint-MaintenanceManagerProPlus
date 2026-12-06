@@ -190,9 +190,16 @@
                           count: counter.tasks
                       });
         }
+        var label = options.counterLabel
+            ? options.counterLabel(counter.key)
+            : counter.key;
+        // A motor that drives several axes names them: "Motor A (X+Y)".
+        if (counter.formula) {
+            label += " (" + counter.formula + ")";
+        }
         return {
             key: counter.key,
-            label: options.counterLabel ? options.counterLabel(counter.key) : counter.key,
+            label: label,
             available: Boolean(counter.available),
             defaultOn: counter.defaultOn !== false,
             on: on,

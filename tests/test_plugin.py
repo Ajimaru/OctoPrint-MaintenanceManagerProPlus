@@ -26,6 +26,7 @@ VALUES = {
     "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan0": 3000},
+    "motorTravel": {"a": 1780.0, "b": 440.0},
 }
 
 JOB_COUNTERS = {
@@ -38,6 +39,7 @@ JOB_COUNTERS = {
     "filamentChanges": 0,
     "heaterTime": {"bed": 700, "tool0": 650},
     "fanTime": {"fan0": 500},
+    "motorTravel": {"a": 180.0, "b": 40.0},
 }
 TRIPS = {
     "job": {
@@ -365,6 +367,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "filamentChanges": 0,
         "heaterTime": {"bed": 5400, "tool0": 4000},
         "fanTime": {"fan0": 3000},
+        "motorTravel": {"a": 1780.0, "b": 440.0},
     }
 
 
@@ -1183,12 +1186,14 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
     plugin.setupService.countedHeaters.return_value = {"bed"}
     plugin.setupService.toolConfig.return_value = (2, False)
+    plugin.setupService.motorModel.return_value = "corexy"
     plugin.setupService.fans.return_value = [
         {"id": "fan0", "role": "part", "tool": 0, "source": "M106 P0", "assumed": False}
     ]
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
     plugin.trackingService.setTools.assert_called_once_with(2, False)
+    plugin.trackingService.setMotorModel.assert_called_once_with("corexy")
     plugin.trackingService.setActiveCounters.assert_called_once_with(
         ["printTime", "heater:bed"]
     )

@@ -21,6 +21,7 @@ BASE = {
     "extrusion": [100.0],
     "heaterTime": {"bed": 2000, "tool0": 1500},
     "fanTime": {"fan": 300},
+    "motorTravel": {"a": 100.0},
 }
 NOW = {
     "trackingStarted": STARTED,
@@ -31,6 +32,7 @@ NOW = {
     "extrusion": [130.0],
     "heaterTime": {"bed": 2700, "tool0": 2100},
     "fanTime": {"fan": 500, "e1_fan": 40},
+    "motorTravel": {"a": 160.0, "b": 20.0},
 }
 
 
@@ -54,6 +56,8 @@ def test_difference_is_what_was_counted_since():
         "extrusion": [30.0],
         "heaterTime": {"bed": 700, "tool0": 600},
         "fanTime": {"fan": 200, "e1_fan": 40},
+        # A motor the baseline lacks counts from zero.
+        "motorTravel": {"a": 60.0, "b": 20.0},
     }
 
 

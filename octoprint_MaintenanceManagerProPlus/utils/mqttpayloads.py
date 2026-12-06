@@ -7,6 +7,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FAN_PREFIX,
     FILAMENT_CHANGES,
     HEATER_PREFIX,
+    MOTOR_PREFIX,
     TOOL_PREFIX,
     availableCounters,
     extrusionKey,
@@ -47,6 +48,14 @@ def mqttCounters(values, active=None):
         axes["e"] = extrusion[0] if extrusion else 0.0
     if axes:
         payload["axis_movement"] = axes
+    # Motors that drive several axes (CoreXY and the like), by motor id.
+    motors = {
+        name: mm
+        for name, mm in (values.get("motorTravel") or {}).items()
+        if counted(MOTOR_PREFIX + name)
+    }
+    if motors:
+        payload["motor_travel"] = motors
     heads = {
         TOOL_PREFIX + str(index): mm
         for index, mm in enumerate(extrusion)

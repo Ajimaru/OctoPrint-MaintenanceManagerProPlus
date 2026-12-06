@@ -34,7 +34,7 @@ def travel(values):
 
 def axes(taken):
     """x, y, z and the extrusion of all heads from a take()."""
-    x, y, z, extrusion, _changes, _filament = taken
+    x, y, z, extrusion, _changes, _filament, _motors = taken
     return (x, y, z, sum(extrusion))
 
 
@@ -178,6 +178,6 @@ def test_take_hands_out_extrusion_and_changes_per_tool_head(tmp_path):
     lines = ["M83\n", "T0\n", "G1 E1\n", "T1\n", "G1 E2\n", "T0\n"]
     cursor = gcodefile.GCodeCursor(str(write(tmp_path, lines)), Odometer(tools=2))
     cursor.advanceTo(offsetAfter(lines, 5))
-    assert cursor.take() == (0, 0, 0, [1, 2], [0, 1], 0)
+    assert cursor.take() == (0, 0, 0, [1, 2], [0, 1], 0, {})
     cursor.advanceToEnd()
-    assert cursor.take() == (0, 0, 0, [0, 0], [1, 0], 0)
+    assert cursor.take() == (0, 0, 0, [0, 0], [1, 0], 0, {})

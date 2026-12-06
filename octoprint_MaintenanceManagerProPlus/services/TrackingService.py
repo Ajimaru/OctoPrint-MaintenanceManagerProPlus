@@ -5,11 +5,13 @@ from time import perf_counter as now
 
 from octoprint.util import RepeatedTimer
 
+from octoprint_MaintenanceManagerProPlus.utils import kinematics
 from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
+    MOTOR_PREFIX,
     extrusionKey,
     toolChangesKey,
 )
@@ -44,8 +46,11 @@ class TrackingService:
         self.extrusionTraveling = None
         self.toolChanges = None
         self.filamentChanges = 0
+        self.motorTravel = None
         # Tool heads and filament changer, see Odometer.setTools().
         self._tools = (1, False)
+        # Motor model, see Odometer.setKinematics(); None counts the axes only.
+        self._motorModel = None
         self.heaterTime = HeaterTime()
         self.fanTime = FanTime()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
@@ -89,6 +94,7 @@ class TrackingService:
             totalExtrusionTraveleing=self.extrusionTraveling,
             toolChanges=self.toolChanges,
             filamentChanges=self.filamentChanges,
+            motorTravel=self.motorTravel,
         )
         if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
@@ -215,10 +221,25 @@ class TrackingService:
         """(tool heads, filament changer) as set by setTools()."""
         return self._tools
 
+    def setMotorModel(self, model):
+        """The printer's motor model (utils/kinematics.py); None counts the axes only."""
+        with self._lock:
+            if model == self._motorModel:
+                return
+            self._motorModel = model
+            self.odometer.setKinematics(model)
+            self._odometerOff = self._switchedOffOdometerKeys()
+        self._pushPending = True
+
+    def motorModel(self):
+        """The motor model as set by setMotorModel()."""
+        return self._motorModel
+
     def _odometerKeys(self):
         """The counters the odometer can change with the current tool setup."""
         tools, changer = self._tools
         keys = ["axisX", "axisY", "axisZ"]
+        keys += [MOTOR_PREFIX + motor for motor in kinematics.motorIds(self._motorModel)]
         keys += [extrusionKey(index) for index in range(tools)]
         if tools > 1:
             keys += [toolChangesKey(index) for index in range(tools)]
@@ -249,6 +270,8 @@ class TrackingService:
         odometer = self.odometer
         if key == FILAMENT_CHANGES:
             return odometer.filamentChanges
+        if key.startswith(MOTOR_PREFIX):
+            return odometer.getMotorTravel().get(key[len(MOTOR_PREFIX) :])
         if key.startswith("axis"):
             return getattr(odometer.getTotalAxisTraveling(), key[-1].lower())
         values, index = self._odometerList(key)
@@ -260,6 +283,8 @@ class TrackingService:
         odometer = self.odometer
         if key == FILAMENT_CHANGES:
             odometer.filamentChanges = value
+        elif key.startswith(MOTOR_PREFIX):
+            odometer.getMotorTravel()[key[len(MOTOR_PREFIX) :]] = value
         elif key.startswith("axis"):
             setattr(odometer.getTotalAxisTraveling(), key[-1].lower(), value)
         else:
@@ -277,10 +302,12 @@ class TrackingService:
                 return self.odometer.toolChanges, index
         return [], 0
 
-    def addTravel(self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0):
+    def addTravel(
+        self, x, y, z, extrusion=(), toolChanges=(), filamentChanges=0, motors=None
+    ):
         """Adds what was worked out elsewhere, such as from the print file: axis
-        travel and extrusion per tool head (mm), tool changes per head and filament
-        changes; switched off counters keep their value."""
+        travel and extrusion per tool head (mm), tool changes per head, filament
+        changes and travel per motor id (mm); switched off counters keep their value."""
         with self._lock:
             axis = self.odometer.getTotalAxisTraveling()
             if self.counts("axisX"):
@@ -301,6 +328,10 @@ class TrackingService:
                     changes[index] += count
             if filamentChanges and self.counts(FILAMENT_CHANGES):
                 self.odometer.filamentChanges += filamentChanges
+            motorTotals = self.odometer.getMotorTravel()
+            for motor, mm in (motors or {}).items():
+                if mm and self.counts(MOTOR_PREFIX + motor):
+                    motorTotals[motor] = motorTotals.get(motor, 0.0) + mm
 
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""
@@ -393,6 +424,7 @@ class TrackingService:
             "extrusion": list(self.getExtrusionTraveling()),
             "toolChanges": list(self.odometer.getToolChanges()),
             "filamentChanges": self.odometer.getFilamentChanges(),
+            "motorTravel": dict(self.odometer.getMotorTravel()),
             # Whole seconds, so a push or save follows a visible change only.
             "heaterTime": {
                 name: int(seconds) for name, seconds in self.heaterTime.totals().items()
@@ -521,6 +553,7 @@ class TrackingService:
         self.extrusionTraveling = list(values["extrusion"])
         self.toolChanges = list(values.get("toolChanges") or [])
         self.filamentChanges = values.get("filamentChanges") or 0
+        self.motorTravel = dict(values.get("motorTravel") or {})
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
 

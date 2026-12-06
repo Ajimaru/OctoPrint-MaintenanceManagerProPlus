@@ -70,6 +70,14 @@ def test_fans_are_trigger_counters():
     assert availableCounters(FAN_COUNTERS)[-2:] == ["fan:e1_fan", "fan:fan"]
 
 
+def test_motors_are_trigger_counters():
+    counters = {**COUNTERS, "motorTravel": {"b": 20.0, "a": 30.0}}
+    assert counterValue(counters, "motor:a") == 30.0
+    assert counterValue(counters, "motor:c") is None
+    assert counterValue(COUNTERS, "motor:a") is None
+    assert availableCounters(counters)[-2:] == ["motor:a", "motor:b"]
+
+
 def test_no_extrusion_value_without_an_extruder():
     assert counterValue({**COUNTERS, "extrusion": []}, "extrusion") is None
 

@@ -343,6 +343,8 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
         "axisX",
         "axisY",
         "axisZ",
+        "motor:a",
+        "motor:b",
         "heater:tool0",
         "extrusion",
         "toolChanges:tool0",
@@ -550,3 +552,77 @@ def test_bambu_facts_list_the_fans_of_the_model():
     facts = setup.fromBambu("a1_mini", {"has_ams": False})
 
     assert [fan["id"] for fan in facts["fans"]] == ["part", "heatbreak"]
+
+
+# ~~ motors of CoreXY and the like
+
+
+def klipper(kinematics):
+    return {
+        "connector": "moonraker",
+        **setup.fromMoonraker({**U1_SETTINGS, "printer": {"kinematics": kinematics}}),
+    }
+
+
+def motion(parts):
+    return next(part for part in parts if part["key"] == "motion")["counters"]
+
+
+def test_klipper_names_the_motor_model():
+    assert setup.motorModel(klipper("corexy")) == "corexy"
+    assert setup.motorModel(klipper("limited_corexz")) == "corexz"
+    assert setup.motorModel(klipper("hybrid_corexy")) == "hybrid_corexy"
+    assert setup.motorModel(klipper("cartesian")) is None
+    assert setup.motorModel(klipper("delta")) is None
+
+
+def test_the_override_sets_the_motor_model():
+    serial = {"connector": "serial", **setup.fromProfile(K9_PROFILE)}
+    assert setup.motorModel(serial) is None
+    assert setup.motorModel(serial, {"kinematics": "corexy"}) == "corexy"
+    # Klipper's own name holds while the override names the detected kinematics.
+    assert setup.motorModel(klipper("corexz"), {"kinematics": "corexy"}) == "corexz"
+    assert setup.motorModel(klipper("corexz"), {"kinematics": "cartesian"}) is None
+
+
+def test_bambu_corexy_models_count_both_motors():
+    facts = {"connector": "bambu", **setup.fromBambu("p1s")}
+    assert setup.motorModel(facts) == "corexy"
+    assert setup.motorModel({"connector": "bambu", **setup.fromBambu("a1_mini")}) is None
+
+
+def test_corexy_motors_join_the_motion_system():
+    entries = motion(setup.buildParts(U1_PROFILE, klipper("corexy")))
+
+    assert [entry["key"] for entry in entries] == [
+        "axisX",
+        "axisY",
+        "axisZ",
+        "motor:a",
+        "motor:b",
+    ]
+    motors = {entry["key"]: entry for entry in entries}
+    assert motors["motor:a"]["formula"] == "X+Y"
+    assert motors["motor:b"]["formula"] == "X-Y"
+    assert motors["motor:a"]["enabled"] is True
+    assert motors["motor:a"]["note"] == "printFile"
+
+
+def test_a_hybrid_corexy_counts_only_the_motor_that_drives_two_axes():
+    entries = motion(setup.buildParts(U1_PROFILE, klipper("hybrid_corexy")))
+    assert [entry["key"] for entry in entries][3:] == ["motor:a"]
+    assert entries[3]["formula"] == "X-Y"
+
+
+def test_cartesian_printers_have_no_motor_counters():
+    entries = motion(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    assert [entry["key"] for entry in entries] == ["axisX", "axisY", "axisZ"]
+
+
+def test_motor_counters_can_be_switched_off_and_follow_the_connector():
+    active = setup.activeCounters(U1_PROFILE, klipper("corexy"), disabled=["motor:b"])
+    assert "motor:a" in active
+    assert "motor:b" not in active
+    assert setup.isGcodeCounter("motor:a")
+    assert setup.counterAvailable("motor:a", "bambu")
+    assert not setup.counterAvailable("motor:a", "other")

@@ -17,6 +17,7 @@ from octoprint_MaintenanceManagerProPlus.models.MaintenanceLogModel import (
 from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
     MaintenanceTaskModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.MotorTravelModel import MotorTravelModel
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
@@ -33,7 +34,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 9
+CURRENT_DATABASE_SCHEME_VERSION = 10
 
 MODELS = [
     PluginMetaDataModel,
@@ -46,6 +47,7 @@ MODELS = [
     PrinterSetupModel,
     FanTimeModel,
     ToolCountersModel,
+    MotorTravelModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -128,6 +130,10 @@ class DatabaseManager:
                 ToolCountersModel.instanceName == self.instanceName
             )
             heads = {tool.tool: tool for tool in tools}
+            motors = MotorTravelModel.select().where(
+                MotorTravelModel.instanceName == self.instanceName
+            )
+            motorTravel = {motor.motor: motor.travel for motor in motors}
         count = max(heads) + 1 if heads else 1
         return {
             "trackingStarted": row.trackingStarted,
@@ -146,6 +152,7 @@ class DatabaseManager:
             "filamentChanges": row.filamentChanges,
             "heaterTime": heaterTime,
             "fanTime": fanTime,
+            "motorTravel": motorTravel,
         }
 
     def saveCounters(self, values):
@@ -175,6 +182,8 @@ class DatabaseManager:
                     self._saveHeaterTime(heater, seconds, fields["updated"])
                 for fan, seconds in values.get("fanTime", {}).items():
                     self._saveFanTime(fan, seconds, fields["updated"])
+                for motor, travel in (values.get("motorTravel") or {}).items():
+                    self._saveMotorTravel(motor, travel, fields["updated"])
                 for tool in range(max(len(extrusion), len(toolChanges))):
                     self._saveToolCounters(
                         tool,
@@ -223,6 +232,23 @@ class DatabaseManager:
                 instanceName=self.instanceName,
                 fan=fan,
                 seconds=seconds,
+                updated=updated,
+            )
+
+    def _saveMotorTravel(self, motor, travel, updated):
+        changed = (
+            MotorTravelModel.update(travel=travel, updated=updated)
+            .where(
+                (MotorTravelModel.instanceName == self.instanceName)
+                & (MotorTravelModel.motor == motor)
+            )
+            .execute()
+        )
+        if changed == 0:
+            MotorTravelModel.create(
+                instanceName=self.instanceName,
+                motor=motor,
+                travel=travel,
                 updated=updated,
             )
 
@@ -505,6 +531,7 @@ class DatabaseManager:
             6: self._upgradeFrom6To7,
             7: self._upgradeFrom7To8,
             8: self._upgradeFrom8To9,
+            9: self._upgradeFrom9To10,
         }
         version = fromVersion
         try:
@@ -591,6 +618,10 @@ class DatabaseManager:
                     updated=updated or datetime.now(),
                 )
         migrate(migrator.drop_column(table, LEGACY_EXTRUSION_COLUMN))
+
+    def _upgradeFrom9To10(self):
+        # The motor travel table is new; create_tables has already made it.
+        pass
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

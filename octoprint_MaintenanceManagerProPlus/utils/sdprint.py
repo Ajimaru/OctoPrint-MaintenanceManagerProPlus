@@ -21,8 +21,9 @@ DEFAULT_LINE_END = 2.0
 # end; beyond this the file on the card is not the one analysed.
 MAX_LINE_END = 8.0
 
-# Fields of a support point: the totals after that line.
-BYTES, LINES, X, Y, Z, EXTRUSION, TOOL_CHANGES, FILAMENT_CHANGES = range(8)
+# Fields of a support point: the totals after that line. Points stored before motors
+# were counted end with FILAMENT_CHANGES.
+BYTES, LINES, X, Y, Z, EXTRUSION, TOOL_CHANGES, FILAMENT_CHANGES, MOTORS = range(9)
 
 
 def stripComment(line):
@@ -44,13 +45,15 @@ def streamedLine(line):
     return stripComment(line).strip() or None
 
 
-def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES):
+def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=None):
     """Runs a G-code file through an odometer and returns its support points.
 
     The result: bytes and lines sent to the card (without line ends), the tool setup
-    used, and the points, the last one at the end of the file.
+    and motor model used, and the points, the last one at the end of the file.
     """
-    odometer = Odometer(tools=tools, filamentChanger=filamentChanger)
+    odometer = Odometer(
+        tools=tools, filamentChanger=filamentChanger, kinematicsModel=motorModel
+    )
     # Sampled along the upload, so comments do not thin out the points.
     step = max(1, os.path.getsize(path) // max(1, samples))
     read = 0
@@ -78,6 +81,7 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES):
         "lines": lines,
         "tools": odometer.tools,
         "changer": odometer.filamentChanger,
+        "motorModel": odometer.kinematics,
         "points": points,
     }
 
@@ -93,6 +97,7 @@ def _point(odometer, content, lines):
         [round(value, 3) for value in odometer.getTotalExtrusionTraveling()],
         list(odometer.getToolChanges()),
         odometer.getFilamentChanges(),
+        {motor: round(mm, 3) for motor, mm in odometer.getMotorTravel().items()},
     ]
 
 
@@ -149,7 +154,7 @@ class PointCursor:
 
     def _totalsAt(self, offset):
         if not self._points:
-            return (0.0, 0.0, 0.0, [], [], 0)
+            return (0.0, 0.0, 0.0, [], [], 0, {})
         index = bisect.bisect_right(self._offsets, offset)
         if index >= len(self._points):
             return _totals(self._points[-1])
@@ -163,6 +168,7 @@ class PointCursor:
         span = self._offsets[index] - start
         share = (offset - start) / span if span > 0 else 0.0
         base = _totals(before) if before else _zero(after)
+        motors = _motors(after)
         return (
             _between(base[0], after[X], share),
             _between(base[1], after[Y], share),
@@ -173,7 +179,15 @@ class PointCursor:
             ],
             list(base[4]),
             base[5],
+            {
+                motor: _between(base[6].get(motor, 0.0), mm, share)
+                for motor, mm in motors.items()
+            },
         )
+
+
+def _motors(point):
+    return dict(point[MOTORS]) if len(point) > MOTORS else {}
 
 
 def _totals(point):
@@ -184,6 +198,7 @@ def _totals(point):
         list(point[EXTRUSION]),
         list(point[TOOL_CHANGES]),
         point[FILAMENT_CHANGES],
+        _motors(point),
     )
 
 
@@ -195,6 +210,7 @@ def _zero(point):
         [0.0] * len(point[EXTRUSION]),
         [0] * len(point[TOOL_CHANGES]),
         0,
+        {motor: 0.0 for motor in _motors(point)},
     )
 
 

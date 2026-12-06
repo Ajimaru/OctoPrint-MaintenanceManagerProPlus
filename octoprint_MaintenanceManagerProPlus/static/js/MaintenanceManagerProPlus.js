@@ -65,6 +65,7 @@ $(function () {
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
+            motor: gettext("Motor"),
             extruder: gettext("Extruder"),
             toolChanges: gettext("Tool changes"),
             filamentChanges: gettext("Filament changes"),
@@ -1438,6 +1439,7 @@ $(function () {
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
+            motor: gettext("Motor"),
             extruder: gettext("Extruder"),
             toolChanges: gettext("Tool changes"),
             filamentChanges: gettext("Filament changes")

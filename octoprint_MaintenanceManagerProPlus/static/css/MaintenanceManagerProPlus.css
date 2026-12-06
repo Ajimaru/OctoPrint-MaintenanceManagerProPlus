@@ -476,3 +476,53 @@
 .mmpp-setup .mmpp-setup-table .mmpp-setup-unavailable {
     opacity: 0.6;
 }
+
+/* Air filters: switch and running mark in the counter table. */
+.mmpp-counter-table .mmpp-filter-switch {
+    margin-left: 6px;
+    padding: 0 5px;
+    vertical-align: baseline;
+}
+
+.mmpp-tab .mmpp-counter-table .mmpp-filter-switch.active {
+    color: #fff;
+    background: #2e7d32;
+    border-color: #2e7d32;
+    background-image: none;
+}
+
+.mmpp-counter-table .mmpp-filter-running {
+    margin-left: 6px;
+    color: #2e7d32;
+    font-size: 85%;
+}
+
+/* Air filters in the printer setup: buttons beside the counter, suggestions, editor. */
+.mmpp-setup .mmpp-setup-counter-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.mmpp-setup .mmpp-setup-filter-actions {
+    white-space: nowrap;
+}
+
+.mmpp-setup .mmpp-setup-suggestion {
+    margin: 4px 0;
+}
+
+.mmpp-setup .mmpp-setup-suggestion .btn {
+    margin-left: 6px;
+}
+
+.mmpp-setup .mmpp-setup-add-filter {
+    margin-top: 6px;
+}
+
+.mmpp-setup .mmpp-filter-editor {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 4px;
+    padding: 0 12px 4px;
+    margin-top: 12px;
+}

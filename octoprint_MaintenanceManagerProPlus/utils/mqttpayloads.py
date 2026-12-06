@@ -6,6 +6,7 @@ from datetime import datetime
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FAN_PREFIX,
     FILAMENT_CHANGES,
+    FILTER_PREFIX,
     HEATER_PREFIX,
     MOTOR_PREFIX,
     TOOL_PREFIX,
@@ -85,7 +86,25 @@ def mqttCounters(values, active=None):
         for name, seconds in (values.get("fanTime") or {}).items()
         if counted(FAN_PREFIX + name)
     }
+    # Seconds the air filter ran, by filter id.
+    filters = {
+        name: seconds
+        for name, seconds in (values.get("filterTime") or {}).items()
+        if counted(FILTER_PREFIX + name)
+    }
+    if filters:
+        payload["filter_on_time"] = filters
     return payload
+
+
+def filterSwitches(filters, active=None):
+    """ON or OFF of every counted air filter run by hand, by filter id."""
+    return {
+        str(entry["id"]): "ON" if entry.get("manual") else "OFF"
+        for entry in filters or ()
+        if entry.get("manual") is not None
+        and (active is None or FILTER_PREFIX + str(entry["id"]) in active)
+    }
 
 
 def mqttTrips(trips, active=None):
@@ -110,14 +129,18 @@ def mqttTrips(trips, active=None):
     return payload
 
 
-def countersMessage(values, trips=None, active=None):
-    """The message on the state topic."""
-    return {
+def countersMessage(values, trips=None, active=None, filters=None):
+    """The message on the state topic; filters (plugin filterInfo) give the switches."""
+    message = {
         "tracking_started_datetime": isoDate(values["trackingStarted"]),
         **mqttCounters(values, active),
         **(mqttTrips(trips, active) if trips is not None else {}),
-        "_timestamp": time.time(),
     }
+    switches = filterSwitches(filters, active)
+    if switches:
+        message["filter_switch"] = switches
+    message["_timestamp"] = time.time()
+    return message
 
 
 def taskStatus(task):

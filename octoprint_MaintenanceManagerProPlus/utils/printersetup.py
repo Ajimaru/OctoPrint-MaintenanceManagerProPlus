@@ -7,7 +7,7 @@ changer, air filter, fans) and decides which counters it can feed at all.
 
 import re
 
-from octoprint_MaintenanceManagerProPlus.utils import fantime, kinematics
+from octoprint_MaintenanceManagerProPlus.utils import fantime, filtertime, kinematics
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     EXTRUSION_PREFIX,
@@ -17,6 +17,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     MOTOR_PREFIX,
     TOOL_CHANGES_PREFIX,
     extrusionKey,
+    filterKey,
     toolChangesKey,
 )
 
@@ -48,6 +49,8 @@ NOTE_PRINT_FILE = "printFile"
 # Note on a serial printer with an SD card: its prints count only files uploaded
 # through OctoPrint.
 NOTE_SD_UPLOAD = "sdUpload"
+# Note on an air filter whose source this printer does not offer (now).
+NOTE_SOURCE_MISSING = "sourceMissing"
 
 SOURCE_PROFILE = "profile"
 SOURCE_PRINTER = "printer"
@@ -223,6 +226,10 @@ def fromMoonraker(settings):
         if filters
         else fact("none", SOURCE_PRINTER)
     )
+    # Klipper objects an air filter can read: the purifier's own run time counter
+    # and the Panda Breath's state.
+    facts["purifier"] = filtertime.KLIPPER_PURIFIER in settings
+    facts["pandaBreathObject"] = filtertime.KLIPPER_PANDA in settings
     return facts
 
 
@@ -363,6 +370,103 @@ def fanList(facts, profile=None):
     return [fan for _, fan in sorted(enumerate(fans), key=order)]
 
 
+# ~~ air filters
+
+HEATER_ORDER = {"bed": 1, "chamber": 2}
+
+
+def _heaterOrder(name):
+    if name.startswith("tool") and name[4:].isdigit():
+        return (0, int(name[4:]))
+    return (HEATER_ORDER.get(name, 3), 0)
+
+
+def filterChoices(facts, profile=None):
+    """The sources an air filter can run on with this printer.
+
+    fans and heaters list what a fan or heater source may name; the other sources
+    map to whether this printer offers them.
+    """
+    facts = facts or {}
+    heater = propertiesPayload(facts)["externalChamberHeater"]
+    panda = heater["value"] == "pandaBreath" and bool(
+        facts.get("pandaBreathObject")
+        or heater["source"] == SOURCE_PLUGIN
+        or heater["plugin"]
+    )
+    return {
+        "fans": [fan["id"] for fan in fanList(facts, profile)],
+        "heaters": sorted(profileHeaters(profile) or {"tool0"}, key=_heaterOrder),
+        filtertime.SOURCE_PRINT: True,
+        filtertime.SOURCE_MANUAL: True,
+        filtertime.SOURCE_PANDA_BREATH: panda,
+        filtertime.SOURCE_PRINTER_COUNTER: bool(facts.get("purifier")),
+    }
+
+
+def filterSourceAvailable(airFilter, choices):
+    """Whether this printer offers what the filter runs on."""
+    source = airFilter.get("source")
+    if source == filtertime.SOURCE_FAN:
+        return airFilter.get("ref") in (choices.get("fans") or ())
+    if source == filtertime.SOURCE_HEATER:
+        return airFilter.get("ref") in (choices.get("heaters") or ())
+    return bool(choices.get(source))
+
+
+def filterSuggestions(facts, profile=None, filters=(), overrides=None):
+    """Air filters the printer reports, with the source to count them by.
+
+    kind tells the UI how to name one: purifier (the printer's own counter), filterFan
+    (a Klipper fan named like a filter), exhaust (a Bambu printer's chamber fan) or
+    pandaBreath. A suggestion goes once a filter runs on its source; none are made
+    while the air filter property is set to none.
+    """
+    facts = facts or {}
+    if cleanOverrides(overrides).get("airFilter") == "none":
+        return []
+    choices = filterChoices(facts, profile)
+    filters = list(filters or ())
+    taken = {(entry.get("source"), entry.get("ref")) for entry in filters}
+    takenSources = {entry.get("source") for entry in filters}
+    suggestions = []
+
+    def add(kind, source, ref=None, detail=None):
+        if ref is None and source in takenSources:
+            return
+        if ref is not None and (source, ref) in taken:
+            return
+        suggestions.append(
+            {
+                "key": "%s:%s" % (source, ref or ""),
+                "kind": kind,
+                "source": source,
+                "ref": ref,
+                "detail": detail,
+            }
+        )
+
+    if choices[filtertime.SOURCE_PRINTER_COUNTER]:
+        add("purifier", filtertime.SOURCE_PRINTER_COUNTER, detail="purifier")
+    for fan in fanList(facts, profile):
+        section = str(fan.get("source") or "").lower()
+        if section.startswith(KLIPPER_FAN_PREFIXES) and any(
+            word in section for word in KLIPPER_FILTER_WORDS
+        ):
+            add("filterFan", filtertime.SOURCE_FAN, fan["id"], section)
+    airFilter = propertiesPayload(facts)["airFilter"]
+    if (
+        facts.get("connector") == CONNECTOR_BAMBU
+        and airFilter["value"] == "present"
+        and airFilter["source"] == SOURCE_PRINTER
+        and "chamber" in choices["fans"]
+    ):
+        add("exhaust", filtertime.SOURCE_FAN, "chamber")
+    if choices[filtertime.SOURCE_PANDA_BREATH]:
+        add("pandaBreath", filtertime.SOURCE_PANDA_BREATH)
+    return suggestions
+
+
 def isGcodeCounter(key):
     """Whether the counter is worked out from G-code, sent or in the print file."""
     return (
@@ -440,14 +544,24 @@ def profileTools(profile):
     return 1 if extruder.get("sharedNozzle") else count
 
 
-def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), overrides=None):
+def buildParts(
+    profile,
+    facts,
+    disabled=(),
+    taskUsage=None,
+    enabled=(),
+    overrides=None,
+    filters=(),
+):
     """The counted parts with their counters, in display order.
 
     Each counter: key, available (the connection feeds it), reason when not,
-    note on where a counter comes from on this connection, defaultOn, enabled (available and switched on) and the number of open tasks
-    on it; a motor counter also has the axes it follows (formula). A counter that is
-    on by default is switched on unless in disabled, one that is off by default only
-    when in enabled.
+    note on where a counter comes from on this connection, defaultOn, enabled
+    (available and switched on) and the number of open tasks on it; a motor counter
+    also has the axes it follows (formula), an air filter counter its filter. A
+    counter that is on by default is switched on unless in disabled, one that is off
+    by default only when in enabled. The air filter part is always there, so filters
+    can be added.
     """
     facts = facts or {}
     disabled = cleanDisabled(disabled)
@@ -558,15 +672,42 @@ def buildParts(profile, facts, disabled=(), taskUsage=None, enabled=(), override
                 ],
             }
         )
+    choices = filterChoices(facts, profile)
+    filterCounters = []
+    for airFilter in filters or ():
+        entry = counter(
+            filterKey(airFilter["id"]),
+            filter={
+                name: airFilter.get(name)
+                for name in ("id", "name", "place", "source", "ref")
+            },
+        )
+        # A filter stays counted when its source is gone for now; it shows why it stands.
+        if not filterSourceAvailable(airFilter, choices):
+            entry["note"] = NOTE_SOURCE_MISSING
+        filterCounters.append(entry)
+    parts.append(
+        {
+            "key": "airFilter",
+            "source": None,
+            "detail": None,
+            "counters": filterCounters,
+        }
+    )
     return parts
 
 
-def activeCounters(profile, facts, disabled=(), enabled=(), overrides=None):
+def activeCounters(profile, facts, disabled=(), enabled=(), overrides=None, filters=()):
     """The keys of every counter that is counted, shown and published."""
     return [
         entry["key"]
         for part in buildParts(
-            profile, facts, disabled, enabled=enabled, overrides=overrides
+            profile,
+            facts,
+            disabled,
+            enabled=enabled,
+            overrides=overrides,
+            filters=filters,
         )
         for entry in part["counters"]
         if entry["enabled"]

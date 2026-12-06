@@ -495,3 +495,126 @@ def test_counted_fans_get_an_entity_named_like_the_tab(mqtt, clock):
         "fan_hotend1": "Hotend fan 2",
     }
     assert CONFIG + "fan_fan1/config" not in mqtt.retained
+
+
+# ~~ air filters
+
+FILTERS = [
+    {
+        "id": "1",
+        "name": "HEPA",
+        "place": "lid",
+        "source": "manual",
+        "ref": None,
+        "manual": True,
+        "running": True,
+    },
+    {
+        "id": "2",
+        "name": "Carbon",
+        "place": "",
+        "source": "print",
+        "ref": None,
+        "manual": None,
+        "running": False,
+    },
+]
+
+
+def with_filters(plugin, active=None):
+    switched = []
+    plugin.filterInfo = lambda: [dict(entry) for entry in FILTERS]
+    plugin.activeCounters = lambda: active
+    plugin.set_filter_manual = lambda filterId, on: (
+        switched.append((filterId, on)) or True
+    )
+    return switched
+
+
+def test_air_filters_get_a_sensor_and_a_switch_when_run_by_hand(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_filters(plugin)
+    settle(service, clock)
+
+    sensor = json.loads(mqtt.retained["homeassistant/sensor/mmpp_k9/filter_1/config"])
+    assert sensor["name"] == "HEPA"
+    assert sensor["device_class"] == "duration"
+    assert (
+        sensor["value_template"] == "{{ value_json.get('filter_on_time', {}).get('1') }}"
+    )
+    switch = json.loads(
+        mqtt.retained["homeassistant/switch/mmpp_k9/filter_1_switch/config"]
+    )
+    assert switch["command_topic"] == BASE + "/filter/1/set"
+    assert switch["state_topic"] == BASE
+    assert "_commandFilter" not in switch
+    assert "homeassistant/sensor/mmpp_k9/filter_2/config" in mqtt.retained
+    assert "homeassistant/switch/mmpp_k9/filter_2_switch/config" not in mqtt.retained
+
+
+def test_only_counted_air_filters_get_entities(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_filters(plugin, active=["printTime", "filter:2"])
+    settle(service, clock)
+
+    assert "homeassistant/sensor/mmpp_k9/filter_1/config" not in mqtt.retained
+    assert "homeassistant/sensor/mmpp_k9/filter_2/config" in mqtt.retained
+
+
+def test_the_counters_message_has_the_run_time_and_the_switches(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_filters(plugin)
+    settle(service, clock)
+
+    assert service.publishCounters({**VALUES, "filterTime": {"1": 3600, "2": 60}})
+    message = sentTo(mqtt, BASE)[-1]
+    assert message["filter_on_time"] == {"1": 3600, "2": 60}
+    assert message["filter_switch"] == {"1": "ON"}
+
+
+def test_home_assistant_switches_a_filter_on_the_next_tick(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    switched = with_filters(plugin)
+    settle(service, clock)
+
+    assert any(topic == BASE + "/filter/+/set" for topic, _ in mqtt.subscriptions)
+    mqtt.deliver(BASE + "/filter/1/set", b"off")
+    mqtt.deliver(BASE + "/filter/1/set", "ON", retained=True)
+    mqtt.deliver(BASE + "/filter/1/set", "toggle")
+    mqtt.deliver(BASE + "/filter/x/set", "ON")
+    assert switched == []
+
+    service.tick()
+
+    assert switched == [("1", False)]
+
+
+def test_switch_commands_wait_while_mqtt_is_off(mqtt, clock):
+    plugin, service = make(mqtt, clock, mqttEnabled=False)
+    switched = with_filters(plugin)
+    settle(service, clock)
+
+    mqtt.deliver(BASE + "/filter/1/set", "ON")
+    service.tick()
+
+    assert switched == []
+
+
+def test_a_new_topic_is_subscribed_once_and_the_old_one_kept(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_filters(plugin)
+    settle(service, clock)
+    service.tick()
+
+    plugin._settings.values["mqttInstanceName"] = "U1"
+    service.reconfigure()
+    service.tick()
+    service.tick()
+
+    commands = [
+        topic for topic, _ in mqtt.subscriptions if topic.endswith("/filter/+/set")
+    ]
+    assert commands == [
+        BASE + "/filter/+/set",
+        "octoprint/plugin/MaintenanceManagerProPlus/u1/filter/+/set",
+    ]

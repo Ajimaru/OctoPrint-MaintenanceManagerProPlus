@@ -250,6 +250,7 @@ def test_a_serial_printer_counts_everything():
         "tool0",
         "bed",
         "fans",
+        "airFilter",
     ]
     assert parts[0]["detail"] == "Easythreed K9"
     assert all(
@@ -327,7 +328,10 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
         "bed",
         "chamber",
         "fans",
+        "airFilter",
     ]
+    assert parts[-1]["counters"] == []
+    parts = parts[:-1]
     assert parts[-2]["detail"] == "panda_breath"
     assert [entry["key"] for entry in parts[-1]["counters"]] == [
         "fan:fan",
@@ -626,3 +630,147 @@ def test_motor_counters_can_be_switched_off_and_follow_the_connector():
     assert setup.isGcodeCounter("motor:a")
     assert setup.counterAvailable("motor:a", "bambu")
     assert not setup.counterAvailable("motor:a", "other")
+
+
+# ~~ air filters
+
+
+def u1_facts():
+    return {"connector": "moonraker", **setup.fromMoonraker(U1_SETTINGS)}
+
+
+def test_klipper_tells_which_objects_an_air_filter_can_read():
+    facts = setup.fromMoonraker(U1_SETTINGS)
+
+    assert facts["purifier"] is True
+    assert facts["pandaBreathObject"] is True
+    plain = setup.fromMoonraker({"printer": {"kinematics": "corexy"}})
+    assert plain["purifier"] is False
+    assert plain["pandaBreathObject"] is False
+
+
+def test_the_u1_offers_every_air_filter_source():
+    choices = setup.filterChoices(u1_facts(), U1_PROFILE)
+
+    assert "fan" in choices["fans"]
+    assert "exhaust_fan" in choices["fans"]
+    assert choices["heaters"] == ["tool0", "tool1", "tool2", "tool3", "bed", "chamber"]
+    assert choices["print"] is True
+    assert choices["manual"] is True
+    assert choices["pandaBreath"] is True
+    assert choices["printerCounter"] is True
+
+
+def test_a_serial_printer_offers_no_printer_counter_or_panda_breath():
+    choices = setup.filterChoices({"connector": "serial"}, K9_PROFILE)
+
+    assert choices["heaters"] == ["tool0", "bed"]
+    assert choices["pandaBreath"] is False
+    assert choices["printerCounter"] is False
+    # The Panda Breath plugin makes it a source on any printer.
+    plugin = setup.mergeFacts(setup.fromPandaBreathPlugin(True))
+    assert setup.filterChoices(plugin, K9_PROFILE)["pandaBreath"] is True
+
+
+def test_the_u1_suggests_its_purifier_and_the_panda_breath():
+    suggestions = setup.filterSuggestions(u1_facts(), U1_PROFILE)
+
+    assert [(entry["kind"], entry["source"], entry["ref"]) for entry in suggestions] == [
+        ("purifier", "printerCounter", None),
+        ("pandaBreath", "pandaBreath", None),
+    ]
+    assert suggestions[0]["key"] == "printerCounter:"
+
+
+def test_a_klipper_fan_named_like_a_filter_is_suggested():
+    facts = setup.fromMoonraker(
+        {
+            "printer": {"kinematics": "corexy"},
+            "fan_generic nevermore": {},
+            "fan_generic exhaust": {},
+        }
+    )
+
+    suggestions = setup.filterSuggestions({"connector": "moonraker", **facts}, U1_PROFILE)
+
+    assert [(entry["kind"], entry["ref"]) for entry in suggestions] == [
+        ("filterFan", "nevermore")
+    ]
+
+
+def test_bambu_suggests_its_chamber_fan_only_when_it_has_one():
+    p1s = {
+        "connector": "bambu",
+        **setup.fromBambu("p1s", {"has_air_filtration": True}, []),
+    }
+    a1 = {
+        "connector": "bambu",
+        **setup.fromBambu("a1", {"has_air_filtration": True}, []),
+    }
+
+    assert [entry["ref"] for entry in setup.filterSuggestions(p1s, K9_PROFILE)] == [
+        "chamber"
+    ]
+    # Without a chamber fan nothing could count it.
+    assert setup.filterSuggestions(a1, K9_PROFILE) == []
+
+
+def test_a_suggestion_goes_once_a_filter_runs_on_its_source():
+    filters = [{"id": "1", "source": "printerCounter", "ref": None}]
+
+    suggestions = setup.filterSuggestions(u1_facts(), U1_PROFILE, filters)
+
+    assert [entry["kind"] for entry in suggestions] == ["pandaBreath"]
+
+
+def test_no_suggestions_while_the_air_filter_is_set_to_none():
+    overrides = {"airFilter": "none"}
+
+    assert setup.filterSuggestions(u1_facts(), U1_PROFILE, (), overrides) == []
+
+
+def test_each_air_filter_is_a_counter_of_its_part():
+    filters = [
+        {
+            "id": "1",
+            "name": "Purifier",
+            "place": "",
+            "source": "printerCounter",
+            "ref": None,
+        },
+        {"id": "2", "name": "Old", "place": "lid", "source": "fan", "ref": "gone_fan"},
+    ]
+
+    parts = setup.buildParts(
+        U1_PROFILE, u1_facts(), disabled=["filter:2"], filters=filters
+    )
+
+    part = parts[-1]
+    assert part["key"] == "airFilter"
+    first, second = part["counters"]
+    assert first["key"] == "filter:1"
+    assert first["enabled"] is True
+    assert first["note"] is None
+    assert first["filter"] == {
+        "id": "1",
+        "name": "Purifier",
+        "place": "",
+        "source": "printerCounter",
+        "ref": None,
+    }
+    assert second["enabled"] is False
+    assert second["note"] == "sourceMissing"
+    assert "filter:1" in setup.activeCounters(U1_PROFILE, u1_facts(), filters=filters)
+    assert "filter:2" not in setup.activeCounters(
+        U1_PROFILE, u1_facts(), disabled=["filter:2"], filters=filters
+    )
+
+
+def test_whether_a_filter_source_is_there():
+    choices = setup.filterChoices(u1_facts(), U1_PROFILE)
+
+    assert setup.filterSourceAvailable({"source": "fan", "ref": "fan"}, choices)
+    assert not setup.filterSourceAvailable({"source": "fan", "ref": "nope"}, choices)
+    assert setup.filterSourceAvailable({"source": "heater", "ref": "chamber"}, choices)
+    assert setup.filterSourceAvailable({"source": "manual"}, choices)
+    assert not setup.filterSourceAvailable({"source": "bogus"}, choices)

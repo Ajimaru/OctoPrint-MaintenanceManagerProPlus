@@ -36,6 +36,7 @@
 ## Highlights
 
 - ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z travel, CoreXY motor travel, extruder travel and tool changes per tool head, filament changes, on serial, Klipper and Bambu printers
+- 🌬️ **Air filters** – run time per filter from a fan, a heater, the print, a Panda Breath, the printer's own counter or a switch, with a replacement task
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first
 - 📅 **Schedule** – a month view with done tasks and projected due dates
 - 🔔 **Alerts** – browser notices, MQTT messages and a warning at print start

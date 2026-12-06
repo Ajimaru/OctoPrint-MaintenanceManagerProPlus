@@ -17,6 +17,7 @@ def core(snapshot):
         "heaterTime": dict(snapshot["heaterTime"]),
         "fanTime": dict(snapshot.get("fanTime") or {}),
         "motorTravel": dict(snapshot.get("motorTravel") or {}),
+        "filterTime": dict(snapshot.get("filterTime") or {}),
     }
     if "toolChanges" in snapshot:
         result["toolChanges"] = list(snapshot["toolChanges"])
@@ -28,14 +29,16 @@ def core(snapshot):
 def difference(current, baseline):
     """What current counted since baseline, in the same form; nothing goes below zero.
 
-    A counter that baseline lacks (a heater, fan, motor or tool head reported later) counts
-    from zero; one that current lacks (stored before it was counted) is left out.
+    A counter that baseline lacks (a heater, fan, motor, air filter or tool head added
+    later) counts from zero; one that current lacks (stored before it was counted) is
+    left out.
     """
     baseline = baseline or {}
     baseExtrusion = baseline.get("extrusion")
     baseHeaters = baseline.get("heaterTime") or {}
     baseFans = baseline.get("fanTime") or {}
     baseMotors = baseline.get("motorTravel") or {}
+    baseFilters = baseline.get("filterTime") or {}
     result = {
         "printTime": _minus(current["printTime"], baseline.get("printTime")),
         "axisX": _minus(current["axisX"], baseline.get("axisX")),
@@ -53,6 +56,10 @@ def difference(current, baseline):
         "motorTravel": {
             name: _minus(mm, baseMotors.get(name))
             for name, mm in (current.get("motorTravel") or {}).items()
+        },
+        "filterTime": {
+            name: _minus(seconds, baseFilters.get(name))
+            for name, seconds in (current.get("filterTime") or {}).items()
         },
     }
     if "toolChanges" in current:

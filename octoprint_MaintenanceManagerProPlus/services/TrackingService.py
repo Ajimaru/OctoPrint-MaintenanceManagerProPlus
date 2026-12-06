@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from datetime import datetime
 from time import perf_counter as now
 
@@ -7,6 +8,11 @@ from octoprint.util import RepeatedTimer
 
 from octoprint_MaintenanceManagerProPlus.utils import kinematics
 from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
+from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
+    READING_IMPLAUSIBLE,
+    READING_RESET,
+    FilterTime,
+)
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
@@ -53,6 +59,7 @@ class TrackingService:
         self._motorModel = None
         self.heaterTime = HeaterTime()
         self.fanTime = FanTime()
+        self.filterTime = FilterTime()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
         self.trips = {}
         # Counted keys (printer setup); None counts everything.
@@ -346,6 +353,50 @@ class TrackingService:
         with self._lock:
             self.fanTime.update(speeds, timestamp)
 
+    def processFilterStates(self, on, readings=None):
+        """Takes the ids of the running air filters and the printer counter readings.
+
+        readings maps filter ids to the seconds the printer counted itself.
+        """
+        timestamp = now()
+        wallTime = time.time()
+        with self._lock:
+            self.filterTime.update(on, timestamp)
+            for filterId, raw in (readings or {}).items():
+                result = self.filterTime.addReading(filterId, raw, wallTime)
+                if result == READING_RESET:
+                    self._logger.info(
+                        "The printer's counter of air filter %s went back; counting "
+                        "goes on from its new value",
+                        filterId,
+                    )
+                elif result == READING_IMPLAUSIBLE:
+                    self._logger.info(
+                        "The printer's counter of air filter %s ran ahead of the clock; "
+                        "that part is not counted",
+                        filterId,
+                    )
+
+    def addFilter(self, filterId):
+        """Starts counting a new air filter from zero."""
+        with self._lock:
+            self.filterTime.add(filterId)
+        self._pushPending = True
+
+    def removeFilter(self, filterId):
+        with self._lock:
+            self.filterTime.remove(filterId)
+        self._pushPending = True
+
+    def forgetFilterBase(self, filterId):
+        """The printer counter of this filter starts again with its next reading."""
+        with self._lock:
+            self.filterTime.forgetBase(filterId)
+
+    def requestPush(self):
+        """Sends the counters to the browsers with the next tick, changed or not."""
+        self._pushPending = True
+
     def getTrackingSince(self):
         return self.trackingStartedDateTime
 
@@ -432,6 +483,9 @@ class TrackingService:
             "fanTime": {
                 name: int(seconds) for name, seconds in self.fanTime.totals().items()
             },
+            "filterTime": {
+                name: int(seconds) for name, seconds in self.filterTime.totals().items()
+            },
         }
 
     def _tripStates(self, values):
@@ -478,6 +532,11 @@ class TrackingService:
 
     def _storageTimerFunction(self):
         # RepeatedTimer ends its thread on an exception, so none may escape.
+        try:
+            # Air filters first, so their time is in this tick's save and push.
+            self.maintenance_manager.filter_tick()
+        except Exception:
+            self._logger.exception("Counting the air filters failed")
         try:
             self._saveValues()
             if self.maintenance_manager.mqtt_tick():
@@ -556,6 +615,7 @@ class TrackingService:
         self.motorTravel = dict(values.get("motorTravel") or {})
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
+        self.filterTime = FilterTime(values.get("filterTime"), values.get("filterBases"))
 
     def _loadTrips(self):
         if self._readOnly:
@@ -595,7 +655,10 @@ class TrackingService:
             # A failed write is retried after SAVE_INTERVAL, not on every tick.
             self._lastSaveTime = now()
             try:
-                self.database.saveCounters(values)
+                # The printer counter readings go with the seconds they belong to.
+                self.database.saveCounters(
+                    {**values, "filterBases": self.filterTime.bases()}
+                )
             except Exception:
                 self._logger.exception("Saving the counters failed")
                 return

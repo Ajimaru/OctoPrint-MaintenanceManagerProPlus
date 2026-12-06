@@ -13,12 +13,14 @@ STATUS_DUE = "due"
 STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
 # Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>",
-# fans as "fan:<id>", motors that drive several axes as "motor:<id>". "extrusion" is the first tool head, the others follow as
+# fans as "fan:<id>", motors that drive several axes as "motor:<id>", air filters as
+# "filter:<id>". "extrusion" is the first tool head, the others follow as
 # "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
 MOTOR_PREFIX = "motor:"
+FILTER_PREFIX = "filter:"
 EXTRUSION = "extrusion"
 EXTRUSION_PREFIX = "extrusion:"
 TOOL_CHANGES_PREFIX = "toolChanges:"
@@ -48,6 +50,21 @@ def extrusionKey(index):
 def toolChangesKey(index):
     """The counter of how often a tool head was picked up."""
     return "%s%s%d" % (TOOL_CHANGES_PREFIX, TOOL_PREFIX, index)
+
+
+def filterKey(filterId):
+    """The run time counter of an air filter."""
+    return "%s%s" % (FILTER_PREFIX, filterId)
+
+
+def filterId(key):
+    """The air filter id (a string) of a filter counter, or None."""
+    if not isinstance(key, str) or not key.startswith(FILTER_PREFIX):
+        return None
+    digits = key[len(FILTER_PREFIX) :]
+    if not digits.isdigit() or (len(digits) > 1 and digits[0] == "0"):
+        return None
+    return digits
 
 
 def toolIndex(key, prefix):
@@ -87,6 +104,8 @@ def counterValue(counters, key):
         value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
     elif key.startswith(MOTOR_PREFIX):
         value = (counters.get("motorTravel") or {}).get(key[len(MOTOR_PREFIX) :])
+    elif key.startswith(FILTER_PREFIX):
+        value = (counters.get("filterTime") or {}).get(key[len(FILTER_PREFIX) :])
     elif key == EXTRUSION or key.startswith(EXTRUSION_PREFIX):
         value = _listValue(counters.get("extrusion"), extrusionIndex(key))
     elif key.startswith(TOOL_CHANGES_PREFIX):
@@ -100,14 +119,15 @@ def counterValue(counters, key):
 
 def availableCounters(counters, active=None):
     """The counters a task can use: the counted ones (active, printer setup), or
-    without a setup the fixed ones and every heater, fan, motor and tool head counted
-    so far."""
+    without a setup the fixed ones and every heater, fan, motor, air filter and tool
+    head counted so far."""
     if active is not None:
         return list(active)
     counters = counters or {}
     heaters = sorted(counters.get("heaterTime") or {})
     fans = sorted(counters.get("fanTime") or {})
     motors = sorted(counters.get("motorTravel") or {})
+    filters = sorted(counters.get("filterTime") or {}, key=_numericFirst)
     heads = len(counters.get("extrusion") or [])
     changes = len(counters.get("toolChanges") or [])
     keys = (
@@ -116,6 +136,7 @@ def availableCounters(counters, active=None):
         + [HEATER_PREFIX + name for name in heaters]
         + [FAN_PREFIX + name for name in fans]
         + [MOTOR_PREFIX + name for name in motors]
+        + [filterKey(name) for name in filters]
     )
     # Changes count only between several heads.
     if changes > 1:
@@ -123,6 +144,10 @@ def availableCounters(counters, active=None):
     if counters.get(FILAMENT_CHANGES):
         keys.append(FILAMENT_CHANGES)
     return keys
+
+
+def _numericFirst(name):
+    return (0, int(name), "") if str(name).isdigit() else (1, 0, str(name))
 
 
 def triggerValues(counters):

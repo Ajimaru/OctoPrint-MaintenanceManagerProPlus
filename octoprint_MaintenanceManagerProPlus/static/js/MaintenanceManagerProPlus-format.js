@@ -94,6 +94,7 @@
 
     var FAN_PREFIX = "fan:";
     var MOTOR_PREFIX = "motor:";
+    var FILTER_PREFIX = "filter:";
     var EXTRUSION_PREFIX = "extrusion:";
     var TOOL_CHANGES_PREFIX = "toolChanges:";
     var FILAMENT_CHANGES = "filamentChanges";
@@ -228,12 +229,41 @@
         return fans;
     }
 
+    // The air filters (labels.filters) in their order, then filters that only the
+    // counters know.
+    function filterList(counters, labels) {
+        var filters = Array.isArray(labels.filters) ? labels.filters.slice() : [];
+        var known = {};
+        filters.forEach(function (entry) {
+            known[String(entry.id)] = true;
+        });
+        Object.keys((counters && counters.filterTime) || {})
+            .sort(function (a, b) {
+                return Number(a) - Number(b);
+            })
+            .forEach(function (id) {
+                if (!known[id]) {
+                    filters.push({id: id});
+                }
+            });
+        return filters;
+    }
+
+    /** Names an air filter: its name and, if given, its place. */
+    function filterLabel(entry, labels) {
+        if (!entry || !entry.name) {
+            return labels.removedFilter || labels.airFilter || "";
+        }
+        return entry.place ? entry.name + " (" + entry.place + ")" : entry.name;
+    }
+
     // The counters to show, times first, then distances and counts; each with its key
     // and how to read its value. active lists the counted keys (printer setup): only
     // those show, heaters included before they are reported. Without it heaters appear
     // once the printer has reported them. Hotends and extruders are numbered from 1
     // unless the first one is the only one. Fans (labels.fans), motors and the tool
-    // and filament changes are only listed with withFans (the counter table).
+    // and filament changes are only listed with withFans (the counter table); air
+    // filters everywhere.
     function counterSpecs(counters, labels, active, withFans) {
         var heaters = {};
         Object.keys(counters.heaterTime || {}).forEach(function (name) {
@@ -321,6 +351,18 @@
                 });
             });
         }
+        filterList(counters, labels).forEach(function (entry) {
+            var id = String(entry.id);
+            specs.push({
+                key: FILTER_PREFIX + id,
+                label: filterLabel(entry, labels),
+                kind: "time",
+                filter: entry,
+                value: function (values) {
+                    return (values.filterTime || {})[id];
+                }
+            });
+        });
 
         specs.push({
             key: "axisX",
@@ -407,6 +449,18 @@
         return formatDistance(value, options.locale);
     }
 
+    // What a table row knows of its air filter: id, whether it is switched by hand
+    // (true or false, null for other sources) and whether it runs. Every row has the
+    // fields, as the bindings read them all.
+    function filterFields(spec) {
+        var entry = spec.filter;
+        return {
+            filterId: entry ? String(entry.id) : null,
+            manual: entry && typeof entry.manual === "boolean" ? entry.manual : null,
+            running: Boolean(entry && entry.running)
+        };
+    }
+
     /** The rows shown in navbar and popup: the lifetime counters. */
     function counterRows(counters, options) {
         if (!counters) {
@@ -443,16 +497,16 @@
         );
         return counterSpecs(counters, options.labels, options.active, true).map(
             function (spec) {
-                return {
-                    label: spec.label,
-                    cells: sets.map(function (values) {
-                        if (!values) {
-                            return "-";
-                        }
-                        var value = spec.value(values);
-                        return specText(spec, isNumber(value) ? value : 0, options);
-                    })
-                };
+                var row = filterFields(spec);
+                row.label = spec.label;
+                row.cells = sets.map(function (values) {
+                    if (!values) {
+                        return "-";
+                    }
+                    var value = spec.value(values);
+                    return specText(spec, isNumber(value) ? value : 0, options);
+                });
+                return row;
             }
         );
     }
@@ -529,7 +583,8 @@
         if (
             key === "printTime" ||
             String(key).indexOf(HEATER_PREFIX) === 0 ||
-            String(key).indexOf(FAN_PREFIX) === 0
+            String(key).indexOf(FAN_PREFIX) === 0 ||
+            String(key).indexOf(FILTER_PREFIX) === 0
         ) {
             return "time";
         }
@@ -552,7 +607,7 @@
 
     /**
      * Names a trigger counter like the counter rows; tools counts the tool heaters,
-     * labels.fans lists the fans of the printer setup.
+     * labels.fans lists the fans of the printer setup, labels.filters the air filters.
      */
     function counterLabel(key, labels, tools) {
         var fixed = {
@@ -583,6 +638,16 @@
                 return entry.id === id;
             })[0];
             return fanLabel(fan || {id: id}, labels, fanToolCount(fans));
+        }
+        if (String(key).indexOf(FILTER_PREFIX) === 0) {
+            var filterId = key.slice(FILTER_PREFIX.length);
+            var filters = Array.isArray(labels.filters) ? labels.filters : [];
+            return filterLabel(
+                filters.filter(function (entry) {
+                    return String(entry.id) === filterId;
+                })[0],
+                labels
+            );
         }
         var heater =
             String(key).indexOf(HEATER_PREFIX) === 0
@@ -1235,6 +1300,7 @@
         counterLabel: counterLabel,
         fanLabel: fanLabel,
         fanToolCount: fanToolCount,
+        filterLabel: filterLabel,
         toolHeaterCount: toolHeaterCount,
         toDialogUnits: toDialogUnits,
         fromDialogUnits: fromDialogUnits,

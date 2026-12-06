@@ -34,6 +34,8 @@ $(function () {
         self.activeCounters = ko.observable(null);
         // The fans of the printer setup (id, role, tool, assumed), for their names.
         self.fans = ko.observableArray([]);
+        // The air filters (id, name, place, source, ref, manual, running).
+        self.filters = ko.observableArray([]);
 
         self._pluginSettings = function () {
             var settings = self.settingsViewModel.settings;
@@ -69,6 +71,8 @@ $(function () {
             extruder: gettext("Extruder"),
             toolChanges: gettext("Tool changes"),
             filamentChanges: gettext("Filament changes"),
+            airFilter: gettext("Air filter"),
+            removedFilter: gettext("Deleted air filter"),
             counterOff: gettext("Counter off"),
             days: gettext("Days"),
             noCounter: gettext("None (days only)"),
@@ -77,9 +81,12 @@ $(function () {
             left: gettext("%(amount)s left")
         };
 
-        // The labels with the fans of the printer setup, which name the fan counters.
+        // The labels with the fans and air filters, which name their counters.
         self.formatLabels = ko.pureComputed(function () {
-            return _.extend({}, self.labels, {fans: self.fans()});
+            return _.extend({}, self.labels, {
+                fans: self.fans(),
+                filters: self.filters()
+            });
         });
 
         self.rows = ko.pureComputed(function () {
@@ -163,6 +170,33 @@ $(function () {
                         });
                 }
             });
+        };
+
+        /**
+         * Switches an air filter run by hand (permission Manage maintenance).
+         *
+         * @param {Object} row - Counter row of the filter.
+         */
+        self.toggleFilter = function (row) {
+            if (!row || row.manual === null || !self.canManage()) {
+                return;
+            }
+            self.apiClient
+                .setFilterManual(row.filterId, !row.manual)
+                .done(function (data) {
+                    if (data && data.filters) {
+                        self.filters(data.filters);
+                    }
+                })
+                .fail(function (jqXHR) {
+                    self._notifyError(jqXHR, gettext("Air filter"));
+                });
+        };
+
+        self.filterSwitchTitle = function (row) {
+            return row.manual
+                ? gettext("Running: click to switch off")
+                : gettext("Off: click to switch on");
         };
 
         // ~~ maintenance tasks
@@ -852,6 +886,7 @@ $(function () {
                     self.trips(data.trips || null);
                     self.activeCounters(data.active || null);
                     self.fans(data.fans || []);
+                    self.filters(data.filters || []);
                 }
             });
         };
@@ -1343,6 +1378,9 @@ $(function () {
                 if (data.fans !== undefined) {
                     self.fans(data.fans || []);
                 }
+                if (data.filters !== undefined) {
+                    self.filters(data.filters || []);
+                }
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);
@@ -1408,7 +1446,16 @@ $(function () {
                             "alerts, never retained; switched in the Alerts tab"
                         )
                     },
-                    {suffix: "status", note: gettext("online / offline, always retained")}
+                    {
+                        suffix: "status",
+                        note: gettext("online / offline, always retained")
+                    },
+                    {
+                        suffix: "filter/+/set",
+                        note: gettext(
+                            "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
+                        )
+                    }
                 ];
             },
             fetchStatus: function () {
@@ -1442,7 +1489,12 @@ $(function () {
             motor: gettext("Motor"),
             extruder: gettext("Extruder"),
             toolChanges: gettext("Tool changes"),
-            filamentChanges: gettext("Filament changes")
+            filamentChanges: gettext("Filament changes"),
+            airFilter: gettext("Air filter"),
+            removedFilter: gettext("Deleted air filter")
+        };
+        var blueprint = function (path) {
+            return OctoPrint.getBlueprintUrl(PLUGIN_ID) + path;
         };
 
         self.setup = MaintenanceManagerProPlusSetup.createSettings(ko, {
@@ -1468,9 +1520,30 @@ $(function () {
                 var data = self.setup ? self.setup.data() : null;
                 var tools = data && data.profile ? data.profile.tools : 1;
                 var labels = _.extend({}, counterLabels, {
-                    fans: (data && data.fans) || []
+                    fans: (data && data.fans) || [],
+                    filters: (data && data.airFilters && data.airFilters.filters) || []
                 });
                 return format.counterLabel(key, labels, tools);
+            },
+            createFilter: function (body) {
+                return OctoPrint.postJson(blueprint("filters"), body);
+            },
+            updateFilter: function (id, body) {
+                return OctoPrint.putJson(
+                    blueprint("filters/" + encodeURIComponent(id)),
+                    body
+                );
+            },
+            deleteFilter: function (id) {
+                return OctoPrint.delete(blueprint("filters/" + encodeURIComponent(id)));
+            },
+            confirm: function (message, onProceed) {
+                showConfirmationDialog({
+                    title: gettext("Delete air filter"),
+                    message: _.escape(message),
+                    proceed: gettext("Delete"),
+                    onproceed: onProceed
+                });
             },
             formatDate: function (timestamp) {
                 return formatDate(timestamp);

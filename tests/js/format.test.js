@@ -194,6 +194,9 @@ test("no counters, no table", () => {
 
 test("each row has the lifetime, job and trip values", () => {
     assert.deepEqual(table(COUNTERS, TRIPS)[0], {
+        filterId: null,
+        manual: null,
+        running: false,
         label: "Print time",
         cells: ["1h 00m 00s", "10m 00s", "20m 00s", "1h 00m 00s"]
     });
@@ -1322,4 +1325,74 @@ test("only the counted motors show and name the task counters", () => {
     assert.equal(format.counterLabel("motor:a", MOTOR_LABELS, 1), "Motor A");
     assert.equal(format.counterKind("motor:a"), "distance");
     assert.equal(format.dialogUnit("motor:b"), "m");
+});
+
+// Air filters as the plugin sends them: one switched by hand, one on a fan.
+const FILTER_LABELS = {
+    ...LABELS,
+    airFilter: "Air filter",
+    removedFilter: "Deleted air filter",
+    filters: [
+        {
+            id: "2",
+            name: "HEPA",
+            place: "lid",
+            source: "manual",
+            manual: true,
+            running: true
+        },
+        {id: "10", name: "Carbon", place: "", source: "fan", manual: null, running: false}
+    ]
+};
+
+test("air filters show in the navbar and the table, after the times", () => {
+    const counters = {...COUNTERS, filterTime: {2: 7200, 10: 60, 7: 30}};
+    const trips = {
+        ...TRIPS,
+        a: {startedAt: 1, counters: {...JOB_COUNTERS, filterTime: {2: 600}}}
+    };
+    const options = {labels: FILTER_LABELS, locale: "en", timeFormat: "dhms"};
+
+    const navbar = format.counterRows(counters, options).map((row) => row.label);
+    assert.deepEqual(navbar.slice(3, 7), [
+        "HEPA (lid)",
+        "Carbon",
+        "Deleted air filter",
+        "X axis"
+    ]);
+    const tableRows = format.counterTable(counters, trips, options);
+    const hepa = tableRows.find((row) => row.label === "HEPA (lid)");
+    assert.deepEqual(hepa, {
+        filterId: "2",
+        manual: true,
+        running: true,
+        label: "HEPA (lid)",
+        cells: ["2h 00m 00s", "0s", "10m 00s", "0s"]
+    });
+    const carbon = tableRows.find((row) => row.label === "Carbon");
+    assert.equal(carbon.manual, null);
+    assert.equal(carbon.running, false);
+});
+
+test("only the counted air filters show", () => {
+    const counters = {...COUNTERS, filterTime: {2: 7200, 10: 60}};
+    const labels = format
+        .counterRows(counters, {
+            labels: FILTER_LABELS,
+            locale: "en",
+            timeFormat: "dhms",
+            active: ["printTime", "filter:10"]
+        })
+        .map((row) => row.label);
+    assert.deepEqual(labels, ["Print time", "Carbon"]);
+});
+
+test("air filter counters are times named like their rows", () => {
+    assert.equal(format.counterKind("filter:2"), "time");
+    assert.equal(format.counterLabel("filter:2", FILTER_LABELS, 1), "HEPA (lid)");
+    assert.equal(
+        format.counterLabel("filter:99", FILTER_LABELS, 1),
+        "Deleted air filter"
+    );
+    assert.equal(format.toDialogUnits("filter:2", 7200), 2);
 });

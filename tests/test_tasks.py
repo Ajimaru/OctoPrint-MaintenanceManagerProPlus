@@ -10,6 +10,8 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     alertTransition,
     availableCounters,
     counterValue,
+    filterId,
+    filterKey,
     taskState,
     validateDone,
     validateTask,
@@ -68,6 +70,24 @@ def test_fans_are_trigger_counters():
     assert counterValue(FAN_COUNTERS, "fan:fan") == 3000.0
     assert counterValue(FAN_COUNTERS, "fan:e2_fan") is None
     assert availableCounters(FAN_COUNTERS)[-2:] == ["fan:e1_fan", "fan:fan"]
+
+
+def test_air_filters_are_trigger_counters():
+    counters = {**COUNTERS, "filterTime": {"10": 50, "2": 3600}}
+    assert counterValue(counters, "filter:2") == 3600.0
+    assert counterValue(counters, "filter:3") is None
+    assert counterValue(COUNTERS, "filter:2") is None
+    # By id as a number, so filter 10 follows filter 2.
+    assert availableCounters(counters)[-2:] == ["filter:2", "filter:10"]
+
+
+def test_air_filter_keys():
+    assert filterKey(7) == "filter:7"
+    assert filterId("filter:7") == "7"
+    assert filterId("filter:07") is None
+    assert filterId("filter:") is None
+    assert filterId("fan:7") is None
+    assert filterId(None) is None
 
 
 def test_motors_are_trigger_counters():

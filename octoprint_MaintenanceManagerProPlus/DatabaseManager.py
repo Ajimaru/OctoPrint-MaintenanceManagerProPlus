@@ -8,6 +8,7 @@ from datetime import datetime
 from peewee import DatabaseError, OperationalError, SqliteDatabase
 from playhouse.migrate import SchemaMigrator, migrate
 
+from octoprint_MaintenanceManagerProPlus.models.AirFilterModel import AirFilterModel
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
 from octoprint_MaintenanceManagerProPlus.models.FanTimeModel import FanTimeModel
 from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
@@ -34,7 +35,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 10
+CURRENT_DATABASE_SCHEME_VERSION = 11
 
 MODELS = [
     PluginMetaDataModel,
@@ -48,6 +49,7 @@ MODELS = [
     FanTimeModel,
     ToolCountersModel,
     MotorTravelModel,
+    AirFilterModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -69,6 +71,8 @@ TASK_FIELDS = (
 SCHEME_5_TASK_COLUMNS = ("alerts", "alertedStatus", "alertedAt")
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
+# Air filter fields a caller may set; seconds and the printer counter come with the counters.
+FILTER_FIELDS = ("name", "place", "source", "ref", "manualOn")
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = ("doneAt", "note", "counter", "counterUsed", "secondsUsed")
 # Journal files belong to their database and move with it.
@@ -134,6 +138,13 @@ class DatabaseManager:
                 MotorTravelModel.instanceName == self.instanceName
             )
             motorTravel = {motor.motor: motor.travel for motor in motors}
+            filters = list(self._ownFilters())
+        filterTime = {str(row.databaseId): row.seconds for row in filters}
+        filterBases = {
+            str(row.databaseId): (row.printerRaw, row.printerRawAt)
+            for row in filters
+            if row.printerRaw is not None and row.printerRawAt is not None
+        }
         count = max(heads) + 1 if heads else 1
         return {
             "trackingStarted": row.trackingStarted,
@@ -153,6 +164,8 @@ class DatabaseManager:
             "heaterTime": heaterTime,
             "fanTime": fanTime,
             "motorTravel": motorTravel,
+            "filterTime": filterTime,
+            "filterBases": filterBases,
         }
 
     def saveCounters(self, values):
@@ -184,6 +197,11 @@ class DatabaseManager:
                     self._saveFanTime(fan, seconds, fields["updated"])
                 for motor, travel in (values.get("motorTravel") or {}).items():
                     self._saveMotorTravel(motor, travel, fields["updated"])
+                bases = values.get("filterBases") or {}
+                for filterId, seconds in (values.get("filterTime") or {}).items():
+                    self._saveFilterTime(
+                        filterId, seconds, bases.get(filterId), fields["updated"]
+                    )
                 for tool in range(max(len(extrusion), len(toolChanges))):
                     self._saveToolCounters(
                         tool,
@@ -251,6 +269,13 @@ class DatabaseManager:
                 travel=travel,
                 updated=updated,
             )
+
+    def _saveFilterTime(self, filterId, seconds, base, updated):
+        # Update only: the filter's row is made with it, and a deleted one stays gone.
+        fields = {"seconds": int(seconds), "updated": updated}
+        if base is not None:
+            fields["printerRaw"], fields["printerRawAt"] = base
+        AirFilterModel.update(**fields).where(self._ownFilter(filterId)).execute()
 
     def _saveToolCounters(self, tool, extrusion, toolChanges, updated):
         changed = (
@@ -371,6 +396,89 @@ class DatabaseManager:
                 changed = PrinterSetupModel.update(**fields).where(own).execute()
                 if changed == 0:
                     PrinterSetupModel.create(instanceName=self.instanceName, **fields)
+
+    # ~~ air filters
+
+    def loadFilters(self):
+        """The air filters of this instance, oldest first."""
+        with self._database.connection_context():
+            return [self._filterDict(row) for row in self._ownFilters()]
+
+    def createFilter(self, fields):
+        """Stores a new air filter; its run time starts at zero. Returns it with its id."""
+        with self._database.connection_context():
+            row = AirFilterModel.create(
+                instanceName=self.instanceName,
+                updated=datetime.now(),
+                **self._filterFields(fields),
+            )
+            return self._filterDict(row)
+
+    def updateFilter(self, filterId, fields, forgetBase=False):
+        """Changes an air filter; returns it, or None if this instance has no such filter.
+
+        forgetBase drops the last reading of a printer counter.
+        """
+        values = {"updated": datetime.now(), **self._filterFields(fields)}
+        if forgetBase:
+            values["printerRaw"] = None
+            values["printerRawAt"] = None
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = (
+                    AirFilterModel.update(**values)
+                    .where(self._ownFilter(filterId))
+                    .execute()
+                )
+                if changed == 0:
+                    return None
+                return self._filterDict(AirFilterModel.get(self._ownFilter(filterId)))
+
+    def deleteFilter(self, filterId):
+        """Deletes an air filter; returns False if there was none."""
+        with self._database.connection_context():
+            now = datetime.now()
+            return (
+                AirFilterModel.update(deleted=now, updated=now)
+                .where(self._ownFilter(filterId))
+                .execute()
+                > 0
+            )
+
+    def _ownFilters(self):
+        return (
+            AirFilterModel.select()
+            .where(
+                (AirFilterModel.instanceName == self.instanceName)
+                & AirFilterModel.deleted.is_null()
+            )
+            .order_by(AirFilterModel.databaseId)
+        )
+
+    def _ownFilter(self, filterId):
+        try:
+            databaseId = int(filterId)
+        except (TypeError, ValueError):
+            databaseId = -1
+        return (
+            (AirFilterModel.databaseId == databaseId)
+            & (AirFilterModel.instanceName == self.instanceName)
+            & AirFilterModel.deleted.is_null()
+        )
+
+    @staticmethod
+    def _filterFields(fields):
+        unknown = set(fields) - set(FILTER_FIELDS)
+        if unknown:
+            raise ValueError("Unknown air filter fields: {}".format(sorted(unknown)))
+        return dict(fields)
+
+    @staticmethod
+    def _filterDict(row):
+        airFilter = {name: getattr(row, name) for name in FILTER_FIELDS}
+        airFilter["id"] = str(row.databaseId)
+        airFilter["seconds"] = row.seconds
+        return airFilter
 
     # ~~ maintenance tasks
 
@@ -532,6 +640,7 @@ class DatabaseManager:
             7: self._upgradeFrom7To8,
             8: self._upgradeFrom8To9,
             9: self._upgradeFrom9To10,
+            10: self._upgradeFrom10To11,
         }
         version = fromVersion
         try:
@@ -621,6 +730,10 @@ class DatabaseManager:
 
     def _upgradeFrom9To10(self):
         # The motor travel table is new; create_tables has already made it.
+        pass
+
+    def _upgradeFrom10To11(self):
+        # The air filter table is new; create_tables has already made it.
         pass
 
     def _isReadable(self):

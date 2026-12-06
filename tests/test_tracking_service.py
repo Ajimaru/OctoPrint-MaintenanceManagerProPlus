@@ -1,5 +1,7 @@
 """Tests for TrackingService: print-time accounting, storage and MQTT publishing."""
 
+import logging
+
 import pytest
 
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
@@ -53,6 +55,14 @@ class FakePlugin:
         # What mqtt_tick() answers next: True asks for a republish of the counters.
         self.republish = False
         self.mqttTicks = 0
+        self.filterTicks = 0
+        # Called on every filter tick, as the air filter service would.
+        self.onFilterTick = None
+
+    def filter_tick(self):
+        self.filterTicks += 1
+        if self.onFilterTick is not None:
+            self.onFilterTick()
 
     def mqtt_tick(self):
         self.mqttTicks += 1
@@ -1076,3 +1086,134 @@ def test_added_travel_counts_per_motor(make_service):
     service.addTravel(0, 0, 0, motors={"a": 1.0})
 
     assert service.getCounters()["motorTravel"] == {"a": 6.0, "b": 0.0}
+
+
+# ~~ air filters
+
+
+def run_filters(service, clock, seconds, on, step=1):
+    """Air filter ticks every second, as the storage timer runs them."""
+    service.processFilterStates(on)
+    for _ in range(int(seconds // step)):
+        clock.advance(step)
+        service.processFilterStates(on)
+
+
+def test_a_running_air_filter_counts_whole_seconds(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    service.addFilter("2")
+
+    run_filters(service, clock, 90, {"1"})
+    clock.advance(0.6)
+    service.processFilterStates(set())
+
+    assert service.getCounters()["filterTime"] == {"1": 90, "2": 0}
+
+
+def test_air_filter_time_is_saved_and_survives_a_restart(make_service, clock, timers):
+    service = make_service()
+    service.database.createFilter(
+        {"name": "HEPA", "place": "", "source": "manual", "ref": None, "manualOn": True}
+    )
+    service.addFilter("1")
+    run_filters(service, clock, TrackingService.SAVE_INTERVAL, {"1"})
+    tick(timers)
+
+    assert stored(service)["filterTime"] == {"1": 60}
+    restarted = make_service()
+    # The time OctoPrint was off does not count.
+    clock.advance(3600)
+    run_filters(restarted, clock, 5, {"1"})
+    assert restarted.getCounters()["filterTime"] == {"1": 65}
+
+
+def test_a_removed_air_filter_is_neither_counted_nor_saved(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    run_filters(service, clock, 10, {"1"})
+    service.removeFilter("1")
+    run_filters(service, clock, 10, {"1"})
+
+    assert service.getCounters()["filterTime"] == {}
+
+
+def test_the_printer_counter_is_saved_with_its_reading(
+    make_service, clock, timers, monkeypatch
+):
+    wall = {"now": 1000.0}
+    monkeypatch.setattr(tracking_module.time, "time", lambda: wall["now"])
+    service = make_service()
+    service.database.createFilter(
+        {
+            "name": "Purifier",
+            "place": "",
+            "source": "printerCounter",
+            "ref": None,
+            "manualOn": False,
+        }
+    )
+    service.addFilter("1")
+
+    service.processFilterStates(set(), {"1": 50000.0})
+    wall["now"] += 120
+    service.processFilterStates(set(), {"1": 50100.0})
+    service._saveValues(force=True)
+
+    assert stored(service)["filterTime"] == {"1": 100}
+    assert stored(service)["filterBases"] == {"1": (50100.0, 1120.0)}
+    # After a restart the printer's count while OctoPrint was off is added.
+    restarted = make_service()
+    wall["now"] += 3600
+    restarted.processFilterStates(set(), {"1": 53700.0})
+    assert restarted.getCounters()["filterTime"] == {"1": 3700}
+
+
+def test_a_reset_printer_counter_is_logged_and_not_counted(make_service, caplog):
+    service = make_service()
+    service.addFilter("1")
+    service.processFilterStates(set(), {"1": 500.0})
+
+    with caplog.at_level(logging.INFO):
+        service.processFilterStates(set(), {"1": 10.0})
+
+    assert "went back" in caplog.text
+    assert service.getCounters()["filterTime"] == {"1": 0}
+
+
+def test_a_job_and_the_trips_count_air_filter_time(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    run_filters(service, clock, 100, {"1"})
+    service.startTracking()
+    run_filters(service, clock, 40, {"1"})
+    service.stopTracking()
+
+    trips = service.getTrips()
+    assert trips["job"]["counters"]["filterTime"] == {"1": 40}
+    assert trips["a"]["counters"]["filterTime"] == {"1": 140}
+
+
+def test_the_air_filters_tick_before_the_counters_are_saved(make_service, timers):
+    service = make_service()
+    order = []
+    service.maintenance_manager.onFilterTick = lambda: order.append("filters")
+    service.maintenance_manager.mqtt_tick = lambda: order.append("mqtt") or False
+
+    tick(timers)
+
+    assert order == ["filters", "mqtt"]
+
+
+def test_a_failing_air_filter_tick_does_not_stop_the_save(make_service, timers, writes):
+    service = make_service()
+
+    def fail():
+        raise RuntimeError("boom")
+
+    service.maintenance_manager.onFilterTick = fail
+    service.addFilter("1")
+    service.requestPush()
+    tick(timers)
+
+    assert service.maintenance_manager.pushed

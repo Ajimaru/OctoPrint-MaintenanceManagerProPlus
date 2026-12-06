@@ -34,7 +34,8 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
-| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state. |
+| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state; also reads what the air filters need. |
+| `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points. |
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
@@ -43,7 +44,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
-| `utils/heatertime.py`, `utils/fantime.py`, `utils/trips.py` | Heater, fan and trip bookkeeping. |
+| `utils/heatertime.py`, `utils/fantime.py`, `utils/filtertime.py`, `utils/trips.py` | Heater, fan, air filter and trip bookkeeping. |
 | `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
@@ -68,6 +69,10 @@ flowchart LR
     temps --> tracking
     temps --> fans
     fans --> tracking
+    fans --> filters["AirFilterService"]
+    temps --> filters
+    plugins["Plugin messages<br/>OctoPrint-PandaBreath"] --> filters
+    filters -->|"1 s tick"| tracking
     events --> tracking
     caps --> setup["PrinterSetupService"]
     setup -->|"active counters"| tracking
@@ -90,9 +95,16 @@ flowchart LR
   `TaskService` check task states and alerts, since the day intervals move with the time.
 - **Counters by key:** `printTime`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
   head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
-  `heater:<name>`, `fan:<id>`. The printer setup decides which keys are active; inactive
-  counters keep their value. Per-head values are lists indexed by head, stored as one row
-  per head in `mmpp_toolcountersmodel` (database scheme 9).
+  `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which
+  keys are active; inactive counters keep their value. Per-head values are lists indexed by
+  head, stored as one row per head in `mmpp_toolcountersmodel` (database scheme 9).
+- **Air filters:** `mmpp_airfiltermodel` (database scheme 11) holds each filter's
+  definition, its seconds, the switch of a filter run by hand and the last reading of the
+  printer's own counter. A deleted filter keeps its row (`deleted` set), so its id is never
+  given again. `AirFilterService` only stores what its sources report (fan speeds, the
+  temperature update, Klipper's `panda_breath` and `purifier` objects from the same query
+  as the fans, OctoPrint-PandaBreath's `status` messages via `register_message_receiver`)
+  and works out which filters run on the one-second tick, before the save.
 - **Status thresholds:** `utils/tasks.py` marks a task `soon` from 90 % (`SOON`) and `due`
   from 100 %; a task's progress is the higher of its counter and day triggers.
 - **Robust storage:** an unreadable database is renamed to `.damaged-<date>` and a new one
@@ -107,7 +119,8 @@ flowchart LR
 | `octoprint.filemanager.preprocessor` | copy of G-code uploads while the printer's storage cannot hand files back (serial SD card) |
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
-| `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling |
+| `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling, air filter sources |
+| Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters |
 | `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file and the print start warning |
 | `FileAdded`, `FileRemoved`, `TransferFailed` | SD uploads: analyse the copy of a file sent to the card, drop it when it is gone |
 
@@ -130,7 +143,8 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "toolChanges": [0],
     "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
-    "fanTime": {"fan0": 3000, "hotend0": 4100}
+    "fanTime": {"fan0": 3000, "hotend0": 4100},
+    "filterTime": {"1": 7200}
   },
   "trips": {
     "job": {"startedAt": 1764421320.0, "endedAt": 1764421920.0, "running": false, "counters": {"printTime": 600, "...": "..."}},
@@ -141,6 +155,9 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
   "fans": [
     {"id": "fan0", "role": "part", "tool": 0, "assumed": false},
     {"id": "hotend0", "role": "hotend", "tool": 0, "assumed": true}
+  ],
+  "filters": [
+    {"id": "1", "name": "HEPA", "place": "lid", "source": "manual", "ref": null, "manual": true, "running": true}
   ]
 }
 ```
@@ -150,8 +167,11 @@ the counters as above but without `trackingStarted`. `active` lists the counted 
 [printer setup](Configuration.md#printer-setup) (see the counter keys above); the UI leaves
 the others out. `fans` lists every fan of the
 printer setup with its role (`part`, `hotend`, `aux`, `chamber` or `other`) and tool head,
-which name the fans in the UI. Changes reach the browser as plugin messages with the same
-`counters`, `trips`, `active` and `fans`, at most once a second. With the
+which name the fans in the UI. `filters` lists the air filters with their source (`fan`,
+`heater`, `print`, `pandaBreath`, `printerCounter` or `manual`, and `ref` naming the fan or
+heater), `manual` (the switch, `null` for other sources) and whether each one `running`.
+Changes reach the browser as plugin messages with the same `counters`, `trips`, `active`,
+`fans` and `filters`, at most once a second. With the
 *Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
 answers with the new `trips`; an unknown trip gives `404`.
 
@@ -236,8 +256,21 @@ shows: the connection (`connected`, `connector`, `connectorName`, `firmware`), `
 `kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `fans`, the
 `parts` with their counters (`key`, `available`, `reason`, `defaultOn`, `enabled`, `tasks`;
 fans also `assumed`) and
-`warnings` where printer and printer profile differ. `POST /printersetup/detect` reads the
-connected printer again and returns the same.
+`warnings` where printer and printer profile differ. `airFilters` holds the `filters`, the
+`choices` (fans and heaters a filter can follow, and which other sources this printer
+offers), the `suggestions` of detected filters and `printerCounterSeconds`, the printer's
+own count used to prefill a new filter. The `parts` end with `airFilter`, one counter
+`filter:<id>` per filter with its `filter` and the note `sourceMissing` when its source is
+gone. `POST /printersetup/detect` reads the connected printer again and returns the same.
+
+Air filters (settings permission; answers with the printer setup as above): `POST
+/filters` adds one (`name`, `place`, `source`, `ref`; optionally `replaceAfterHours`,
+`alreadyRanHours` and `taskName` for a recurring replacement task, which also needs *Manage
+maintenance*; the answer adds `id`, `taskId` and `taskErrors`), `PUT /filters/<id>` changes
+name, place and source, keeping the run time, and `DELETE /filters/<id>` deletes one with
+its run time. With *Manage maintenance*, `POST /filters/<id>/manual` with `{"on": true}`
+switches a filter run by hand and answers with `filters`. Invalid input gives `400`, an
+unknown filter `404`, unreadable stored counters `409`.
 
 ### Plugin messages
 
@@ -245,7 +278,7 @@ The server pushes to the browsers with `send_plugin_message`:
 
 | Key | When | Content |
 | --- | --- | --- |
-| `counters`, `trips`, `active`, `fans` | counters changed (at most once a second) | as in `GET /counters` |
+| `counters`, `trips`, `active`, `fans`, `filters` | counters changed or an air filter started or stopped (at most once a second) | as in `GET /counters` |
 | `tasks` | task states changed | as in `GET /tasks` |
 | `alerts` | a task became due soon or due | `id`, `name`, `status`, `previous`, `alertedAt` |
 | `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |

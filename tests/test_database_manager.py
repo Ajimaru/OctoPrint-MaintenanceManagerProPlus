@@ -33,6 +33,8 @@ VALUES = {
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan": 1200, "e0_nozzle_fan": 3000},
     "motorTravel": {"a": 1780.0, "b": 440.0},
+    "filterTime": {},
+    "filterBases": {},
 }
 
 
@@ -1006,7 +1008,11 @@ def test_a_scheme_9_database_gets_the_motor_travel_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 10" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == {**VALUES, "motorTravel": {}}
     manager.saveCounters(VALUES)
     assert manager.loadCounters() == VALUES
@@ -1024,3 +1030,107 @@ def test_motor_travel_is_kept_per_motor_and_instance(tmp_path):
         "b": 3.0,
     }
     assert u1.loadCounters()["motorTravel"] == {"a": 7.0}
+
+
+# ~~ air filters and scheme 11
+
+
+def test_a_scheme_10_database_gets_the_air_filter_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_airfiltermodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='10' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 11" in caplog.text
+    assert manager.loadCounters() == VALUES
+    assert manager.loadFilters() == []
+
+
+FILTER = {
+    "name": "HEPA",
+    "place": "lid",
+    "source": "fan",
+    "ref": "exhaust_fan",
+    "manualOn": False,
+}
+
+
+def test_air_filters_are_stored_with_their_run_time(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    created = manager.createFilter(FILTER)
+
+    assert created == {**FILTER, "id": "1", "seconds": 0}
+    manager.saveCounters(
+        {
+            **VALUES,
+            "filterTime": {"1": 3600},
+            "filterBases": {"1": (50355.7, 1764347000.0)},
+        }
+    )
+    manager.close()
+
+    manager = open_manager(tmp_path)
+    counters = manager.loadCounters()
+    assert counters["filterTime"] == {"1": 3600}
+    assert counters["filterBases"] == {"1": (50355.7, 1764347000.0)}
+    assert manager.loadFilters() == [{**FILTER, "id": "1", "seconds": 3600}]
+
+
+def test_changing_an_air_filter_keeps_its_run_time(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.createFilter(FILTER)
+    manager.saveCounters(
+        {**VALUES, "filterTime": {"1": 60}, "filterBases": {"1": (10.0, 20.0)}}
+    )
+
+    changed = manager.updateFilter(
+        "1", {"name": "Carbon", "source": "manual", "ref": None}, forgetBase=True
+    )
+
+    assert changed["name"] == "Carbon"
+    assert changed["seconds"] == 60
+    assert manager.loadCounters()["filterBases"] == {}
+    assert manager.updateFilter("7", {"name": "x"}) is None
+    with pytest.raises(ValueError):
+        manager.updateFilter("1", {"seconds": 0})
+
+
+def test_a_deleted_air_filter_stays_gone_and_its_id_is_not_given_again(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.createFilter(FILTER)
+    manager.createFilter({**FILTER, "name": "Carbon"})
+
+    assert manager.deleteFilter("2") is True
+    assert manager.deleteFilter("2") is False
+    # A save that still holds the deleted filter does not bring it back.
+    manager.saveCounters({**VALUES, "filterTime": {"1": 5, "2": 9}})
+    assert manager.loadCounters()["filterTime"] == {"1": 5}
+    assert [entry["id"] for entry in manager.loadFilters()] == ["1"]
+
+    assert manager.createFilter(FILTER)["id"] == "3"
+
+
+def test_air_filters_are_kept_apart_per_instance(tmp_path):
+    first = open_manager(tmp_path, "K9")
+    first.saveCounters(VALUES)
+    first.createFilter(FILTER)
+    first.close()
+
+    second = open_manager(tmp_path, "U1")
+    second.saveCounters(VALUES)
+    assert second.loadFilters() == []
+    assert second.loadCounters()["filterTime"] == {}
+    assert second.updateFilter("1", {"name": "x"}) is None
+    assert second.deleteFilter("1") is False

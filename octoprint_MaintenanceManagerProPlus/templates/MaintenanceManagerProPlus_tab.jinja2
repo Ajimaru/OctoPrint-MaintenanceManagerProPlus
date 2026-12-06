@@ -46,7 +46,21 @@
                     </thead>
                     <tbody data-bind="foreach: tableRows">
                         <tr>
-                            <th data-bind="text: label"></th>
+                            <th>
+                                <span data-bind="text: label"></span>
+                                <!-- ko if: manual !== null -->
+                                <button type="button"
+                                        class="btn btn-mini mmpp-filter-switch"
+                                        data-bind="click: $root.toggleFilter, enable: $root.canManage(), css: {active: manual}, attr: {title: $root.filterSwitchTitle($data), 'aria-label': $root.filterSwitchTitle($data), 'aria-pressed': manual ? 'true' : 'false'}">
+                                    <i class="fas fa-power-off"></i>
+                                </button>
+                                <!-- /ko -->
+                                <!-- ko if: manual === null && running -->
+                                <i class="fas fa-fan mmpp-filter-running"
+                                   title="{{ _('Running') }}"
+                                   aria-label="{{ _('Running') }}"></i>
+                                <!-- /ko -->
+                            </th>
                             <!-- ko foreach: cells -->
                             <td data-bind="text: $data"></td>
                             <!-- /ko -->
@@ -59,6 +73,7 @@
                 {{ _("Job: the running print, or the last one until the next print starts.") }}
                 {{ _("Trip A and B: since their last reset.") }}
                 {{ _("Moves from the Control tab count as well; a heater counts while its target temperature is above zero and a fan while it runs, printing or not.") }}
+                {{ _("An air filter counts while its source runs; one switched by hand runs while its switch is on. Air filters are added in the settings, tab Printer setup.") }}
             </p>
         </div>
 

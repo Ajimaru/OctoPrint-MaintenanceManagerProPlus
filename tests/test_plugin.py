@@ -40,6 +40,7 @@ JOB_COUNTERS = {
     "heaterTime": {"bed": 700, "tool0": 650},
     "fanTime": {"fan0": 500},
     "motorTravel": {"a": 180.0, "b": 40.0},
+    "filterTime": {},
 }
 TRIPS = {
     "job": {
@@ -368,6 +369,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "heaterTime": {"bed": 5400, "tool0": 4000},
         "fanTime": {"fan0": 3000},
         "motorTravel": {"a": 1780.0, "b": 440.0},
+        "filterTime": {},
     }
 
 
@@ -393,6 +395,7 @@ def test_push_sends_the_payload_as_plugin_message():
             "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
             "active": None,
             "fans": [],
+            "filters": [],
         },
     )
 
@@ -410,6 +413,7 @@ def test_counters_api_returns_the_raw_payload():
         "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
         "active": None,
         "fans": [],
+        "filters": [],
     }
 
 
@@ -424,6 +428,7 @@ def test_counters_api_before_initialisation():
         "trips": None,
         "active": None,
         "fans": [],
+        "filters": [],
     }
 
 
@@ -1263,6 +1268,7 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
         "tool0",
         "bed",
         "fans",
+        "airFilter",
     ]
     axisZ = body["parts"][1]["counters"][2]
     assert axisZ == {
@@ -1392,3 +1398,215 @@ def test_the_file_preprocessor_hook_is_registered():
     plugin_module.__plugin_load__()
     hooks = plugin_module.__plugin_hooks__
     assert hooks["octoprint.filemanager.preprocessor"].__name__ == "filePreprocessorHook"
+
+
+# ~~ air filters
+
+
+class FilterTracking(FakeTracking):
+    TRACKING_STATE_STOPPED = "stopped"
+
+    def __init__(self):
+        super().__init__()
+        self.values["filterTime"] = {}
+        self.currentTrackingState = "stopped"
+        self.readOnly = False
+        self.on = set()
+
+    def addFilter(self, filterId):
+        self.values["filterTime"].setdefault(filterId, 0)
+
+    def removeFilter(self, filterId):
+        self.values["filterTime"].pop(filterId, None)
+
+    def forgetFilterBase(self, filterId):
+        pass
+
+    def processFilterStates(self, on, readings=None):
+        self.on = set(on)
+
+    def requestPush(self):
+        pass
+
+    def republish(self):
+        pass
+
+
+def make_filter_plugin(tmp_path, monkeypatch, canManage=True, settings=True):
+    from octoprint.access.permissions import Permissions
+
+    from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+        AirFilterService,
+    )
+
+    plugin = make_setup_plugin(tmp_path)
+    plugin._canManage = lambda: canManage
+    tracking = FilterTracking()
+    plugin.trackingService = tracking
+    plugin.taskService.trackingService = tracking
+    plugin.airFilterService = AirFilterService(
+        plugin, plugin.taskService.database, tracking, plugin._logger
+    )
+    plugin.airFilterService.initialize()
+    plugin.setupService._filters = plugin.airFilterService.definitions
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: settings)
+    return plugin
+
+
+HEPA = {"name": "HEPA", "place": "lid", "source": "manual"}
+
+
+def test_an_air_filter_is_added_with_its_replacement_task(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+
+    response = call(
+        plugin,
+        "createFilter",
+        "POST",
+        {
+            **HEPA,
+            "replaceAfterHours": 300,
+            "alreadyRanHours": 12,
+            "taskName": "Replace HEPA",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == "1"
+    assert body["taskErrors"] == []
+    assert body["parts"][-1]["counters"][0]["key"] == "filter:1"
+    task = plugin.taskService.states()[0]
+    assert task["id"] == body["taskId"]
+    assert task["counter"] == "filter:1"
+    assert task["interval"] == 300 * 3600.0
+    assert task["state"]["counter"]["used"] == 12 * 3600.0
+    message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
+    assert message["tasks"][0]["name"] == "Replace HEPA"
+    assert plugin.filterInfo()[0]["manual"] is False
+
+
+def test_a_replacement_task_needs_the_manage_permission(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch, canManage=False)
+
+    refused = call(
+        plugin,
+        "createFilter",
+        "POST",
+        {**HEPA, "replaceAfterHours": 300, "taskName": "T"},
+    )
+    added = call(plugin, "createFilter", "POST", HEPA)
+
+    assert refused.status_code == 403
+    assert added.status_code == 201
+    assert [entry["id"] for entry in plugin.filterInfo()] == ["1"]
+
+
+def test_air_filters_are_set_up_with_the_settings_permission(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch, settings=False)
+
+    assert call(plugin, "createFilter", "POST", HEPA).status_code == 403
+    assert call(plugin, "updateFilter", "PUT", HEPA, filterId=1).status_code == 403
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 403
+
+
+def test_an_invalid_air_filter_is_refused(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+
+    response = call(plugin, "createFilter", "POST", {"name": "", "source": "smartPlug"})
+
+    assert response.status_code == 400
+    assert "A name is required" in response.get_json()["errors"]
+    assert plugin.filterInfo() == []
+
+
+def test_an_air_filter_is_changed_and_deleted(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+
+    changed = call(
+        plugin,
+        "updateFilter",
+        "PUT",
+        {**HEPA, "name": "Carbon", "source": "print"},
+        filterId=1,
+    )
+    assert changed.status_code == 200
+    assert plugin.filterInfo()[0]["name"] == "Carbon"
+    assert plugin.filterInfo()[0]["manual"] is None
+    assert call(plugin, "updateFilter", "PUT", HEPA, filterId=9).status_code == 404
+
+    deleted = call(plugin, "deleteFilter", "DELETE", filterId=1)
+    assert deleted.status_code == 200
+    assert plugin.filterInfo() == []
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 404
+
+
+def test_a_filter_run_by_hand_is_switched_with_the_manage_permission(
+    tmp_path, monkeypatch
+):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+    call(plugin, "createFilter", "POST", {**HEPA, "source": "print"})
+
+    response = call(plugin, "switchFilter", "POST", {"on": True}, filterId=1)
+    assert response.status_code == 200
+    assert response.get_json()["filters"][0]["manual"] is True
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": "yes"}, filterId=1).status_code == 400
+    )
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=2).status_code == 400
+    )
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=9).status_code == 404
+    )
+
+    plugin._canManage = lambda: False
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": False}, filterId=1).status_code == 403
+    )
+
+
+def test_nothing_is_stored_while_the_counters_are_unreadable(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+    plugin.trackingService.readOnly = True
+
+    assert call(plugin, "createFilter", "POST", HEPA).status_code == 409
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=1).status_code == 409
+    )
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 409
+
+
+def test_mqtt_switches_go_through_the_air_filter_service(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+
+    assert plugin.set_filter_manual("1", True) is True
+    assert plugin.filterInfo()[0]["manual"] is True
+    assert plugin.set_filter_manual("9", True) is False
+    plugin.airFilterService = None
+    assert plugin.set_filter_manual("1", False) is False
+
+
+def test_the_temperature_listeners_get_every_update_first():
+    from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+        TemperatureListener,
+    )
+
+    service = mock.Mock()
+    seen = []
+
+    def failing(data):
+        raise RuntimeError("boom")
+
+    listener = TemperatureListener(
+        service, lambda: {"bed"}, (failing, seen.append), logging.getLogger("test")
+    )
+    data = {"bed": {"target": 60.0}, "chamber": {"target": 40.0}}
+    listener.on_printer_add_temperature(data)
+
+    assert seen == [data]
+    service.processTemperatures.assert_called_once_with({"bed": {"target": 60.0}})

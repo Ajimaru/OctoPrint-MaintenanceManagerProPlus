@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime
 
-from octoprint_MaintenanceManagerProPlus.utils import moonraker
+from octoprint_MaintenanceManagerProPlus.utils import filtertime, moonraker
 from octoprint_MaintenanceManagerProPlus.utils import printersetup as setup
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
 
@@ -15,11 +15,16 @@ DETECT_DELAYS = (2, 3, 5, 10, 10)
 
 
 class PrinterSetupService:
-    def __init__(self, plugin, database, logger=None, sleep=time.sleep):
+    # Seconds to wait for the printer's own air filter counter in the settings dialog.
+    PURIFIER_TIMEOUT = 3.0
+
+    def __init__(self, plugin, database, logger=None, sleep=time.sleep, filters=None):
         self._plugin = plugin
         self._database = database
         self._logger = logger or logging.getLogger(__name__)
         self._sleep = sleep
+        # Returns the air filters; their counters belong to the setup.
+        self._filters = filters or (lambda: [])
         # Guards the facts and the active counters.
         self._lock = threading.RLock()
         self._facts = {}
@@ -107,13 +112,29 @@ class PrinterSetupService:
         active = set(self.activeCounters() or [])
         return [fan for fan in self.fans() if FAN_PREFIX + fan["id"] in active]
 
+    def airFilters(self):
+        try:
+            return list(self._filters() or [])
+        except Exception:
+            self._logger.exception("Could not read the air filters")
+            return []
+
+    def filterChoices(self):
+        """The sources an air filter can run on with this printer."""
+        return setup.filterChoices(self.facts(), self.profile())
+
     def apply(self):
         """Works the counted counters out anew; hands them on when they changed."""
         profile = self.profile()
         facts = self.facts()
         overrides = self.overrides()
         active = setup.activeCounters(
-            profile, facts, self.disabled(), self.enabled(), overrides
+            profile,
+            facts,
+            self.disabled(),
+            self.enabled(),
+            overrides,
+            self.airFilters(),
         )
         tools = setup.toolConfig(profile, facts, overrides)
         motorModel = setup.motorModel(facts, overrides)
@@ -320,12 +341,34 @@ class PrinterSetupService:
         host = str(get(["plugins", "pandabreath", "client_host"]) or "").strip()
         return transport != "client" or bool(host)
 
+    def _purifierSeconds(self, connection, facts):
+        # The printer's own air filter count, to start a new filter from.
+        if not facts.get("purifier") or connection is None:
+            return None
+        if getattr(connection, "connector", None) != setup.CONNECTOR_MOONRAKER:
+            return None
+        try:
+            status = moonraker.queryObjects(
+                connection,
+                {
+                    filtertime.KLIPPER_PURIFIER: [filtertime.PURIFIER_SECONDS],
+                },
+                timeout=self.PURIFIER_TIMEOUT,
+                logger=self._logger,
+            )
+        except Exception:
+            self._logger.debug("Could not read the purifier", exc_info=True)
+            return None
+        return filtertime.purifierSeconds((status or {}).get(filtertime.KLIPPER_PURIFIER))
+
     # ~~ settings dialog
 
     def payload(self, taskUsage=None):
         """What the settings tab shows: connection, profile, properties and parts."""
         facts = self.facts()
         profile = self.profile()
+        filters = self.airFilters()
+        overrides = self.overrides()
         with self._lock:
             detectedAt = self._detectedAt
         connection = getattr(self._plugin._printer, "current_connection", None)
@@ -355,7 +398,22 @@ class PrinterSetupService:
                 self.disabled(),
                 taskUsage,
                 self.enabled(),
-                self.overrides(),
+                overrides,
+                filters,
             ),
             "warnings": setup.profileWarnings(profile, facts),
+            "airFilters": {
+                "filters": [
+                    {
+                        name: airFilter.get(name)
+                        for name in ("id", "name", "place", "source", "ref")
+                    }
+                    for airFilter in filters
+                ],
+                "choices": setup.filterChoices(facts, profile),
+                "suggestions": setup.filterSuggestions(
+                    facts, profile, filters, overrides
+                ),
+                "printerCounterSeconds": self._purifierSeconds(connection, facts),
+            },
         }

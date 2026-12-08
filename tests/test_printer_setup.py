@@ -156,6 +156,32 @@ def test_bambu_names_its_ams_units():
     }
 
 
+def test_bambu_ams_data_alone_is_no_ams():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [], amsConnected=0)
+    assert facts["filamentChanger"] == {
+        "value": "none",
+        "source": "printer",
+        "detail": None,
+    }
+
+
+def test_bambu_attached_ams_of_an_unknown_model():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [], amsConnected=1)
+    assert facts["filamentChanger"] == {
+        "value": "ams",
+        "source": "printer",
+        "detail": None,
+    }
+    # Named units win over the count.
+    named = setup.fromBambu("a1_mini", {"has_ams": True}, ["AMS_LITE"], amsConnected=0)
+    assert named["filamentChanger"]["detail"] == "AMS lite"
+
+
+def test_bambu_without_the_unit_count_trusts_has_ams():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [])
+    assert facts["filamentChanger"]["value"] == "ams"
+
+
 def test_bambu_h2d_has_two_nozzles_and_a_chamber_heater():
     facts = setup.fromBambu(
         "h2d", {"has_ams": True, "has_air_filtration": True}, ["AMS_2_PRO", "AMS_HT"]

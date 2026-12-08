@@ -305,8 +305,13 @@ def bambuModel(value):
     return key if key in BAMBU_MODELS else None
 
 
-def fromBambu(model, capabilities=None, amsModels=None):
-    """Facts from the Bambu connector: model, capabilities and AMS units."""
+def fromBambu(model, capabilities=None, amsModels=None, amsConnected=None):
+    """Facts from the Bambu connector: model, capabilities and AMS units.
+
+    amsConnected is the number of AMS units the printer reports as attached, None
+    where unknown. The has_ams capability only says the printer sends AMS data,
+    which it does without an AMS too; it counts only without that number.
+    """
     capabilities = capabilities or {}
     key = bambuModel(model)
     if key is None and not capabilities:
@@ -329,6 +334,10 @@ def fromBambu(model, capabilities=None, amsModels=None):
             names.append(label)
     if names:
         facts["filamentChanger"] = fact("ams", SOURCE_PRINTER, ", ".join(names))
+    elif amsConnected is not None:
+        facts["filamentChanger"] = fact(
+            "ams" if amsConnected > 0 else "none", SOURCE_PRINTER
+        )
     elif capabilities.get("has_ams"):
         facts["filamentChanger"] = fact("ams", SOURCE_PRINTER)
     elif key is not None:

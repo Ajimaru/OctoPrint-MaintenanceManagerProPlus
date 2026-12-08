@@ -358,16 +358,33 @@ class PrinterSetupService:
             )
         except Exception:
             capabilities = {}
+        state = getattr(client, "printer_state", None)
         try:
-            units = (
-                getattr(getattr(client, "printer_state", None), "ams_units", None) or []
-            )
+            units = getattr(state, "ams_units", None) or []
         except Exception:
             units = []
         amsModels = [
             getattr(getattr(unit, "model", None), "name", None) for unit in units
         ]
-        return setup.fromBambu(model, capabilities, [name for name in amsModels if name])
+        return setup.fromBambu(
+            model,
+            capabilities,
+            [name for name in amsModels if name],
+            PrinterSetupService._amsConnected(state),
+        )
+
+    @staticmethod
+    def _amsConnected(state):
+        # The printer's mask of attached AMS units, as an int or a hex string.
+        try:
+            bits = getattr(state, "ams_exist_bits", None)
+            if isinstance(bits, str):
+                bits = int(bits, 16)
+            if isinstance(bits, bool) or not isinstance(bits, int) or bits < 0:
+                return None
+            return bin(bits).count("1")
+        except Exception:
+            return None
 
     def _pandaBreathConfigured(self):
         try:

@@ -85,15 +85,16 @@ class Capabilities:
     has_dual_extruder: bool = False
 
 
-def bambu(ams=()):
+def bambu(ams=(), hasAms=None, existBits=None):
+    state = SimpleNamespace(ams_units=[SimpleNamespace(model=model) for model in ams])
+    if existBits is not None:
+        state.ams_exist_bits = existBits
     client = SimpleNamespace(
         config=SimpleNamespace(
             printer_model=PrinterModel.A1_MINI,
-            capabilities=Capabilities(has_ams=bool(ams)),
+            capabilities=Capabilities(has_ams=bool(ams) if hasAms is None else hasAms),
         ),
-        printer_state=SimpleNamespace(
-            ams_units=[SimpleNamespace(model=model) for model in ams]
-        ),
+        printer_state=state,
     )
     return SimpleNamespace(connector="bambu", name="Bambu (local)", _client=client)
 
@@ -566,3 +567,36 @@ def test_picking_another_chamber_heater_applies_the_setup_anew():
     assert len(plugin.changes) == before + 1
     assert service.chamberHeater()["kind"] == "printer"
     assert "chamber" in service.countedHeaters()
+
+
+def test_bambu_ams_data_without_an_attached_unit_is_no_filament_changer():
+    # The printer sends its AMS block without an AMS too, which sets has_ams.
+    service, plugin, _ = make(A1MINI_PROFILE, bambu(hasAms=True, existBits=0))
+    service.initialize()
+
+    facts = service.detect()
+
+    assert facts["filamentChanger"] == {
+        "value": "none",
+        "source": "printer",
+        "detail": None,
+    }
+    assert "filamentChanges" not in plugin.changes[-1]
+
+
+def test_bambu_counts_attached_units_from_their_mask():
+    service, _, _ = make(A1MINI_PROFILE, bambu(hasAms=True, existBits="1"))
+    service.initialize()
+
+    assert service.detect()["filamentChanger"]["value"] == "ams"
+    for bits, expected in (
+        (0, 0),
+        (5, 2),
+        ("3", 2),
+        ("zz", None),
+        (-1, None),
+        (True, None),
+    ):
+        state = SimpleNamespace(ams_exist_bits=bits)
+        assert PrinterSetupService._amsConnected(state) == expected
+    assert PrinterSetupService._amsConnected(SimpleNamespace()) is None

@@ -17,6 +17,9 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     AirFilterService,
 )
+from octoprint_MaintenanceManagerProPlus.services.ChamberHeaterService import (
+    ChamberHeaterService,
+)
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
 from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
     JobTravelService,
@@ -84,6 +87,7 @@ class MaintenanceManagerProPlusPlugin(
         self.mqttService = None
         self.setupService = None
         self.airFilterService = None
+        self.chamberHeaterService = None
         self.fanService = None
         self.jobTravelService = None
         self.sdUploadService = None
@@ -126,12 +130,16 @@ class MaintenanceManagerProPlusPlugin(
             filters=self.airFilterService.definitions,
         )
         self.setupService.initialize()
+        self.chamberHeaterService = ChamberHeaterService(
+            self, self.trackingService, self.setupService.chamberHeater, self._logger
+        )
         self.fanService = FanService(
             self,
             self.trackingService,
             self.setupService,
             self._logger,
             airFilters=self.airFilterService,
+            klipperReaders=(self.chamberHeaterService,),
         )
         self.sdUploadService = SdUploadService(
             self.trackingService,
@@ -148,7 +156,11 @@ class MaintenanceManagerProPlusPlugin(
         self.temperatureListener = TemperatureListener(
             self.trackingService,
             self._countedHeaters,
-            (self.fanService.noteTemperatures, self.airFilterService.noteTemperatures),
+            (
+                self.fanService.noteTemperatures,
+                self.airFilterService.noteTemperatures,
+                self.chamberHeaterService.noteTemperatures,
+            ),
             self._logger,
         )
 
@@ -187,7 +199,14 @@ class MaintenanceManagerProPlusPlugin(
         return airFilterService.info()
 
     def filter_tick(self):
-        """Runs on the counter timer: works out which air filters run."""
+        """Runs on the counter timer: works out which air filters run and hands the
+        chamber heater read by the plugin itself on."""
+        chamberHeaterService = getattr(self, "chamberHeaterService", None)
+        if chamberHeaterService is not None:
+            try:
+                chamberHeaterService.tick()
+            except Exception:
+                self._logger.exception("Counting the chamber heater failed")
         airFilterService = getattr(self, "airFilterService", None)
         if airFilterService is not None:
             airFilterService.tick()
@@ -391,6 +410,8 @@ class MaintenanceManagerProPlusPlugin(
         self._guardPrintStart()
         if self.airFilterService is not None:
             self.airFilterService.start()
+        if self.chamberHeaterService is not None:
+            self.chamberHeaterService.start()
         if self.fanService is not None:
             self.fanService.start()
         if self.sdUploadService is not None:
@@ -410,6 +431,8 @@ class MaintenanceManagerProPlusPlugin(
             self.jobTravelService.shutdown()
         if self.airFilterService is not None:
             self.airFilterService.shutdown()
+        if self.chamberHeaterService is not None:
+            self.chamberHeaterService.shutdown()
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         if self.mqttService is not None:
@@ -525,6 +548,8 @@ class MaintenanceManagerProPlusPlugin(
         if event == Events.CONNECTED:
             if self.airFilterService is not None:
                 self.airFilterService.connected()
+            if self.chamberHeaterService is not None:
+                self.chamberHeaterService.connected()
             if self.fanService is not None:
                 self.fanService.connected()
             if self.jobTravelService is not None:
@@ -535,6 +560,8 @@ class MaintenanceManagerProPlusPlugin(
         if event == Events.DISCONNECTED:
             if self.airFilterService is not None:
                 self.airFilterService.disconnected()
+            if self.chamberHeaterService is not None:
+                self.chamberHeaterService.disconnected()
             if self.fanService is not None:
                 self.fanService.disconnected()
             if self.jobTravelService is not None:

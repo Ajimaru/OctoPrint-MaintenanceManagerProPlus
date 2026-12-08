@@ -27,11 +27,22 @@ AUTO = "auto"
 PROPERTY_VALUES = {
     "kinematics": ("cartesian", "corexy", "delta", "other"),
     "filamentChanger": ("none", "ams", "mmu", "other"),
-    "externalChamberHeater": ("none", "pandaBreath", "other"),
+    "externalChamberHeater": ("none", "pandaBreath", "dragonBreath", "other"),
     "airFilter": ("none", "present"),
 }
 PROPERTIES = tuple(PROPERTY_VALUES)
-DEFAULT_OVERRIDES = {name: AUTO for name in PROPERTIES}
+
+# The chamber heater whose on-time counts as "heater:chamber". Its choices depend on
+# the printer: none, the heater OctoPrint reports, the Panda Breath plugin or one of
+# Klipper's heaters by name ("klipper:<name>").
+CHAMBER_HEATER = "chamberHeater"
+CHAMBER_NONE = "none"
+CHAMBER_PRINTER = "printer"
+CHAMBER_PANDA_PLUGIN = "pandaBreath"
+CHAMBER_KLIPPER = "klipper"
+CHAMBER_KLIPPER_PREFIX = CHAMBER_KLIPPER + ":"
+
+DEFAULT_OVERRIDES = {**{name: AUTO for name in PROPERTIES}, CHAMBER_HEATER: AUTO}
 
 CONNECTOR_SERIAL = "serial"
 CONNECTOR_BAMBU = "bambu"
@@ -80,6 +91,21 @@ KLIPPER_FAN_PREFIXES = (
 )
 KLIPPER_FILTER_WORDS = ("purifier", "filter", "nevermore", "bento", "scrubber")
 EXTRUDER_SECTION = re.compile(r"^extruder\d*$")
+KLIPPER_HEATER_PREFIX = "heater_generic "
+# Klipper heaters of external chamber heaters: the Panda Breath's own Klipper module
+# and the DragonBreath firmware's (its sensor type names it under any heater name).
+KLIPPER_PANDA_HEATER = "panda_breath"
+KLIPPER_DRAGON_BREATH = "dragonbreath"
+# Kinds of Klipper heaters, in the order Auto picks the chamber heater.
+HEATER_KIND_CHAMBER = "chamber"
+HEATER_KIND_DRAGON_BREATH = "dragonBreath"
+HEATER_KIND_PANDA_BREATH = "pandaBreath"
+HEATER_KIND_OTHER = "other"
+CHAMBER_KIND_ORDER = (
+    HEATER_KIND_CHAMBER,
+    HEATER_KIND_DRAGON_BREATH,
+    HEATER_KIND_PANDA_BREATH,
+)
 
 # Bambu models by PrinterModel value: name, kinematics, chamber heater, nozzles.
 BAMBU_MODELS = {
@@ -187,15 +213,17 @@ def fromMoonraker(settings):
     facts["tools"] = sum(1 for name in settings if EXTRUDER_SECTION.match(name)) or None
     facts["heatedBed"] = "heater_bed" in settings
 
-    heaters = [
-        name[len("heater_generic ") :]
-        for name in settings
-        if name.startswith("heater_generic ")
-    ]
-    chamber = next((name for name in heaters if "chamber" in name), None)
-    if chamber is None and "panda_breath" in heaters:
-        chamber = "panda_breath"
-    facts["chamberHeater"] = chamber
+    heaters = klipperHeaters(settings)
+    facts["klipperHeaters"] = heaters
+    facts["chamberHeater"] = next(
+        (
+            heater["name"]
+            for kind in CHAMBER_KIND_ORDER
+            for heater in heaters
+            if heater["kind"] == kind
+        ),
+        None,
+    )
 
     changers = [
         name
@@ -208,9 +236,16 @@ def fromMoonraker(settings):
         else fact("none", SOURCE_PRINTER)
     )
 
-    if "panda_breath" in settings or "panda_breath" in heaters:
+    kinds = {heater["kind"]: heater["name"] for heater in reversed(heaters)}
+    if KLIPPER_DRAGON_BREATH in settings or HEATER_KIND_DRAGON_BREATH in kinds:
         facts["externalChamberHeater"] = fact(
-            "pandaBreath", SOURCE_PRINTER, "panda_breath"
+            "dragonBreath",
+            SOURCE_PRINTER,
+            kinds.get(HEATER_KIND_DRAGON_BREATH, KLIPPER_DRAGON_BREATH),
+        )
+    elif KLIPPER_PANDA_HEATER in settings or HEATER_KIND_PANDA_BREATH in kinds:
+        facts["externalChamberHeater"] = fact(
+            "pandaBreath", SOURCE_PRINTER, KLIPPER_PANDA_HEATER
         )
 
     facts["fans"] = fantime.klipperFans(settings)
@@ -231,6 +266,35 @@ def fromMoonraker(settings):
     facts["purifier"] = filtertime.KLIPPER_PURIFIER in settings
     facts["pandaBreathObject"] = filtertime.KLIPPER_PANDA in settings
     return facts
+
+
+def klipperHeaterKind(name, section=None):
+    """What a Klipper heater_generic is: chamber, dragonBreath, pandaBreath or other."""
+    sensor = str((section or {}).get("sensor_type") or "").strip().lower()
+    if name == KLIPPER_DRAGON_BREATH or sensor == KLIPPER_DRAGON_BREATH:
+        return HEATER_KIND_DRAGON_BREATH
+    if name == KLIPPER_PANDA_HEATER:
+        return HEATER_KIND_PANDA_BREATH
+    if "chamber" in name:
+        return HEATER_KIND_CHAMBER
+    return HEATER_KIND_OTHER
+
+
+def klipperHeaters(settings):
+    """Every heater_generic of Klipper's configuration: name and kind, as configured."""
+    return [
+        {
+            "name": name[len(KLIPPER_HEATER_PREFIX) :],
+            "kind": klipperHeaterKind(
+                name[len(KLIPPER_HEATER_PREFIX) :],
+                section if isinstance(section, dict) else None,
+            ),
+        }
+        for name, section in (settings or {}).items()
+        if isinstance(name, str)
+        and name.startswith(KLIPPER_HEATER_PREFIX)
+        and name[len(KLIPPER_HEATER_PREFIX) :].strip()
+    ]
 
 
 def bambuModel(value):
@@ -314,13 +378,30 @@ def mergeFacts(*parts):
 
 
 def cleanOverrides(overrides):
-    """The stored overrides with unknown values replaced by auto."""
+    """The stored overrides with unknown values replaced by auto.
+
+    A chamber heater picked by name stays, even while this printer has no such
+    heater; the setup then says it is missing.
+    """
     overrides = overrides if isinstance(overrides, dict) else {}
     clean = {}
     for name, values in PROPERTY_VALUES.items():
         value = overrides.get(name)
         clean[name] = value if value in values else AUTO
+    chamber = overrides.get(CHAMBER_HEATER)
+    clean[CHAMBER_HEATER] = chamber if isChamberChoice(chamber) else AUTO
     return clean
+
+
+def isChamberChoice(value):
+    """Whether value is a chamber heater choice of any printer (auto excluded)."""
+    if not isinstance(value, str):
+        return False
+    if value in (CHAMBER_NONE, CHAMBER_PRINTER, CHAMBER_PANDA_PLUGIN):
+        return True
+    return value.startswith(CHAMBER_KLIPPER_PREFIX) and bool(
+        value[len(CHAMBER_KLIPPER_PREFIX) :].strip()
+    )
 
 
 def cleanDisabled(disabled):
@@ -465,6 +546,128 @@ def filterSuggestions(facts, profile=None, filters=(), overrides=None):
     if choices[filtertime.SOURCE_PANDA_BREATH]:
         add("pandaBreath", filtertime.SOURCE_PANDA_BREATH)
     return suggestions
+
+
+# ~~ chamber heater
+
+
+def pandaPluginConfigured(facts):
+    """Whether a Panda Breath is set up in the OctoPrint-PandaBreath plugin."""
+    heater = (facts or {}).get("externalChamberHeater")
+    return (
+        isinstance(heater, dict)
+        and heater.get("value") == "pandaBreath"
+        and (heater.get("source") == SOURCE_PLUGIN or bool(heater.get("plugin")))
+    )
+
+
+def _klipperHeaterList(facts):
+    # Klipper's heaters, or None where Klipper's configuration was not read.
+    heaters = (facts or {}).get("klipperHeaters")
+    if not isinstance(heaters, list):
+        return None
+    return [
+        heater
+        for heater in heaters
+        if isinstance(heater, dict) and isinstance(heater.get("name"), str)
+    ]
+
+
+def chamberHeaterChoices(facts):
+    """The chamber heaters this printer offers, as override values (without auto).
+
+    The printer's own heater is what OctoPrint reports as "chamber"; on Klipper its
+    heaters are read by name instead, since the Moonraker connector reports only one
+    named "chamber".
+    """
+    choices = [CHAMBER_NONE]
+    heaters = _klipperHeaterList(facts)
+    if heaters is None:
+        choices.append(CHAMBER_PRINTER)
+    if pandaPluginConfigured(facts):
+        choices.append(CHAMBER_PANDA_PLUGIN)
+    for heater in heaters or ():
+        choices.append(CHAMBER_KLIPPER_PREFIX + heater["name"])
+    return choices
+
+
+def autoChamberHeater(facts, profile=None):
+    """The chamber heater Auto counts.
+
+    Klipper's chamber heater as detected; elsewhere the printer's own heater where the
+    printer profile has a heated chamber or the Bambu model has one (a serial
+    firmware reports a chamber sensor, not a heater); else a Panda Breath set up in
+    its plugin.
+    """
+    facts = facts or {}
+    heaters = _klipperHeaterList(facts)
+    if heaters is not None:
+        names = {heater["name"] for heater in heaters}
+        if facts.get("chamberHeater") in names:
+            return CHAMBER_KLIPPER_PREFIX + facts["chamberHeater"]
+    elif (profile or {}).get("heatedChamber") or (
+        facts.get("connector") == CONNECTOR_BAMBU and facts.get("chamberHeater")
+    ):
+        return CHAMBER_PRINTER
+    if pandaPluginConfigured(facts):
+        return CHAMBER_PANDA_PLUGIN
+    return CHAMBER_NONE
+
+
+def chamberHeaterSource(facts, overrides=None, profile=None):
+    """The chamber heater counted: the choice in use and where it is read from.
+
+    kind is printer (OctoPrint's temperature updates), klipper (read by name), pandaBreath
+    (the plugin's status) or None; missing marks a choice this printer does not offer.
+    external tells whether it is a Panda Breath or DragonBreath.
+    """
+    override = cleanOverrides(overrides)[CHAMBER_HEATER]
+    value = override if override != AUTO else autoChamberHeater(facts, profile)
+    missing = value not in chamberHeaterChoices(facts)
+    kind = None
+    name = None
+    external = False
+    if not missing:
+        if value == CHAMBER_PRINTER:
+            kind = CHAMBER_PRINTER
+        elif value == CHAMBER_PANDA_PLUGIN:
+            kind = CHAMBER_PANDA_PLUGIN
+            external = True
+        elif value.startswith(CHAMBER_KLIPPER_PREFIX):
+            kind = CHAMBER_KLIPPER
+            name = value[len(CHAMBER_KLIPPER_PREFIX) :]
+            heaterKind = next(
+                (
+                    heater["kind"]
+                    for heater in _klipperHeaterList(facts) or ()
+                    if heater["name"] == name
+                ),
+                None,
+            )
+            external = heaterKind in (HEATER_KIND_PANDA_BREATH, HEATER_KIND_DRAGON_BREATH)
+    return {
+        "value": value,
+        "manual": override != AUTO,
+        "kind": kind,
+        "name": name,
+        "missing": missing,
+        "external": external,
+    }
+
+
+def chamberHeaterPayload(facts, overrides=None, profile=None):
+    """The chamber heater for the settings tab: choices, detected value and the one in use."""
+    source = chamberHeaterSource(facts, overrides, profile)
+    return {
+        **source,
+        "override": cleanOverrides(overrides)[CHAMBER_HEATER],
+        "detected": autoChamberHeater(facts, profile),
+        "choices": chamberHeaterChoices(facts),
+        "heaters": {
+            heater["name"]: heater.get("kind")
+            for heater in _klipperHeaterList(facts) or ()
+        },
+    }
 
 
 def isGcodeCounter(key):
@@ -631,15 +834,26 @@ def buildParts(
                 "counters": [counter(HEATER_PREFIX + "bed")],
             }
         )
-    if "chamber" in heaters:
+    chamber = chamberHeaterSource(facts, overrides, profile)
+    if chamber["kind"] is not None or chamber["missing"]:
+        source = SOURCE_PROFILE
+        if chamber["kind"] == CHAMBER_KLIPPER or (
+            chamber["kind"] == CHAMBER_PRINTER and connector == CONNECTOR_BAMBU
+        ):
+            source = SOURCE_PRINTER
+        elif chamber["kind"] == CHAMBER_PANDA_PLUGIN:
+            source = SOURCE_PLUGIN
         parts.append(
             {
                 "key": "chamber",
-                "source": SOURCE_PROFILE,
-                "detail": facts.get("chamberHeater")
-                if facts.get("chamberHeater") not in (None, "chamber")
-                else None,
-                "counters": [counter(HEATER_PREFIX + "chamber")],
+                "source": source,
+                "detail": chamber["name"],
+                "heater": chamber["kind"],
+                "missing": chamber["missing"],
+                # A chosen heater this printer lacks counts nothing.
+                "counters": []
+                if chamber["missing"]
+                else [counter(HEATER_PREFIX + "chamber")],
             }
         )
     # Bambu selects filament slots on every nozzle; elsewhere only one nozzle takes
@@ -714,7 +928,7 @@ def activeCounters(profile, facts, disabled=(), enabled=(), overrides=None, filt
     ]
 
 
-def profileWarnings(profile, facts):
+def profileWarnings(profile, facts, overrides=None):
     """Where the printer reports other parts than the printer profile declares."""
     facts = facts or {}
     profile = profile or {}
@@ -734,7 +948,15 @@ def profileWarnings(profile, facts):
     if facts.get("heatedBed") is False and profile.get("heatedBed"):
         warnings.append({"kind": "heatedBed", "detected": False, "profile": True})
     if facts.get("chamberHeater") and not profile.get("heatedChamber"):
-        warnings.append({"kind": "heatedChamber", "detected": True, "profile": False})
+        counted = chamberHeaterSource(facts, overrides, profile)["kind"] is not None
+        warnings.append(
+            {
+                "kind": "heatedChamber",
+                "detected": True,
+                "profile": False,
+                "counted": counted,
+            }
+        )
     return warnings
 
 
@@ -764,8 +986,4 @@ def propertiesPayload(facts):
                 "plugin": False,
                 "assumed": False,
             }
-    # An external heater the printer reports as its chamber heater is counted as that.
-    heater = result["externalChamberHeater"]
-    if heater["value"] == "pandaBreath" and heater["source"] == SOURCE_PRINTER:
-        heater["counter"] = HEATER_PREFIX + "chamber"
     return result

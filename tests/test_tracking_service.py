@@ -1235,3 +1235,16 @@ def test_stop_returns_the_ended_job_only_once(make_service, clock):
 
 def test_stop_without_start_returns_no_job(make_service):
     assert make_service().stopTracking() is None
+
+
+def test_the_chamber_read_by_the_plugin_counts_beside_the_temperatures(
+    make_service, clock
+):
+    service = make_service()
+    service.processChamber(True)
+    heat(service, clock, 10, bed=60.0)
+    service.processChamber(False)
+    clock.advance(10)
+    service.processChamber(None)
+
+    assert service.getCounters()["heaterTime"] == {"bed": 10, "chamber": 10}

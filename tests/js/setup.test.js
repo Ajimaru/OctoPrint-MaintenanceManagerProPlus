@@ -70,8 +70,7 @@ const U1 = {
             value: "pandaBreath",
             source: "printer",
             detail: "panda_breath",
-            plugin: true,
-            counter: "heater:chamber"
+            plugin: true
         },
         airFilter: {
             value: "present",
@@ -79,6 +78,18 @@ const U1 = {
             detail: "purifier",
             plugin: false
         }
+    },
+    chamberHeater: {
+        value: "klipper:panda_breath",
+        manual: false,
+        kind: "klipper",
+        name: "panda_breath",
+        missing: false,
+        external: true,
+        override: "auto",
+        detected: "klipper:panda_breath",
+        choices: ["none", "pandaBreath", "klipper:panda_breath"],
+        heaters: {panda_breath: "pandaBreath"}
     },
     fans: [
         {
@@ -130,8 +141,10 @@ const U1 = {
         {key: "bed", source: "profile", detail: null, counters: [counter("heater:bed")]},
         {
             key: "chamber",
-            source: "profile",
+            source: "printer",
             detail: "panda_breath",
+            heater: "klipper",
+            missing: false,
             counters: [counter("heater:chamber")]
         },
         {
@@ -218,7 +231,13 @@ test("properties offer auto with what was detected", () => {
 
     assert.deepEqual(
         rows.map((row) => row.key),
-        setup.PROPERTIES
+        [
+            "kinematics",
+            "filamentChanger",
+            "externalChamberHeater",
+            "chamberHeater",
+            "airFilter"
+        ]
     );
     assert.equal(rows[0].choices[0].text, "Auto (detected: CoreXY)");
     assert.deepEqual(
@@ -228,7 +247,18 @@ test("properties offer auto with what was detected", () => {
     assert.equal(rows[0].source, "Klipper (Moonraker)");
     assert.equal(rows[2].choices[0].text, "Auto (detected: Panda Breath (panda_breath))");
     assert.equal(rows[2].source, "Klipper (Moonraker) + OctoPrint-PandaBreath");
-    assert.equal(rows[3].choices[0].text, "Auto (detected: Present (purifier))");
+    assert.equal(rows[3].title, "Chamber heater");
+    assert.deepEqual(
+        rows[3].choices.map((choice) => [choice.value, choice.text]),
+        [
+            ["auto", "Auto (detected: Klipper heater panda_breath (Panda Breath))"],
+            ["none", "Not present"],
+            ["pandaBreath", "Panda Breath (OctoPrint-PandaBreath)"],
+            ["klipper:panda_breath", "Klipper heater panda_breath (Panda Breath)"]
+        ]
+    );
+    assert.equal(rows[3].source, "Klipper (Moonraker)");
+    assert.equal(rows[4].choices[0].text, "Auto (detected: Present (purifier))");
 
     const empty = setup.propertyRows({properties: {}}, {t: t});
     assert.equal(empty[0].choices[0].text, "Auto (not detected)");
@@ -310,7 +340,8 @@ test("the parts of a U1 with their counters", () => {
     assert.equal(rows[3].counters[0].note, "2 tasks wait on their days only");
     assert.equal(rows[3].counters[0].warn, true);
     assert.equal(rows[5].title, "Chamber heater");
-    assert.equal(rows[5].detail, "Panda Breath");
+    assert.equal(rows[5].detail, "Klipper heater panda_breath (Panda Breath)");
+    assert.equal(rows[5].source, "Klipper (Moonraker)");
     assert.equal(rows[6].title, "Fans");
     assert.equal(rows[6].source, "Klipper (Moonraker)");
     assert.deepEqual(
@@ -629,10 +660,10 @@ test("overrides add and remove the parts without counters", () => {
     assert.equal(changer.detail, "MMU");
     assert.equal(changer.source, "Set here");
     assert.equal(rows[1].detail, "Delta");
-    // Without its Panda Breath the chamber heater shows Klipper's name.
+    // The chamber heater stays the Klipper heater in use, whatever the property says.
     assert.equal(
         rows.find((row) => row.key === "chamber").detail,
-        "Klipper heater panda_breath"
+        "Klipper heater panda_breath (Panda Breath)"
     );
 });
 
@@ -865,4 +896,139 @@ test("every part row has every field the template binds", () => {
             )
         );
     });
+});
+
+test("every property row has every field the template binds", () => {
+    const rows = setup.propertyRows(U1, {t: t});
+    assert.ok(rows.some((row) => row.key === "chamberHeater"));
+    rows.forEach((row) =>
+        ["key", "title", "choices", "source"].forEach((field) =>
+            assert.ok(field in row, row.key + " lacks " + field)
+        )
+    );
+});
+
+test("a chamber heater picked for another printer stays listed and counts nothing", () => {
+    const data = {
+        ...U1,
+        chamberHeater: {
+            ...U1.chamberHeater,
+            value: "klipper:dragonbreath",
+            manual: true,
+            kind: null,
+            name: null,
+            missing: true,
+            external: false,
+            override: "klipper:dragonbreath"
+        },
+        parts: [
+            {
+                key: "chamber",
+                source: "profile",
+                detail: null,
+                heater: null,
+                missing: true,
+                counters: []
+            }
+        ]
+    };
+    const row = setup
+        .propertyRows(data, {t: t})
+        .find((entry) => entry.key === "chamberHeater");
+    assert.deepEqual(row.choices[row.choices.length - 1], {
+        value: "klipper:dragonbreath",
+        text: "Klipper heater dragonbreath (not on this printer)"
+    });
+    assert.equal(row.source, "Set here");
+
+    const part = setup
+        .partRows(data, {overrides: {chamberHeater: "klipper:dragonbreath"}}, options)
+        .find((entry) => entry.key === "chamber");
+    assert.equal(part.detail, "Klipper heater dragonbreath (not on this printer)");
+    assert.deepEqual(part.counters, []);
+    assert.equal(part.note, "Not counted");
+});
+
+test("a Panda Breath of the plugin is the chamber heater; a new pick waits for saving", () => {
+    const data = {
+        connector: "serial",
+        connectorName: "Serial Connection",
+        properties: {
+            externalChamberHeater: {value: "pandaBreath", source: "plugin", plugin: false}
+        },
+        chamberHeater: {
+            value: "pandaBreath",
+            manual: false,
+            kind: "pandaBreath",
+            name: null,
+            missing: false,
+            external: true,
+            override: "auto",
+            detected: "pandaBreath",
+            choices: ["none", "printer", "pandaBreath"],
+            heaters: {}
+        },
+        parts: [
+            {
+                key: "chamber",
+                source: "plugin",
+                detail: null,
+                heater: "pandaBreath",
+                missing: false,
+                counters: [counter("heater:chamber")]
+            }
+        ]
+    };
+    const property = setup
+        .propertyRows(data, {t: t})
+        .find((entry) => entry.key === "chamberHeater");
+    assert.equal(
+        property.choices[0].text,
+        "Auto (detected: Panda Breath (OctoPrint-PandaBreath))"
+    );
+    assert.equal(property.choices[2].text, "Reported by the printer");
+    assert.equal(property.source, "OctoPrint-PandaBreath");
+
+    const rows = setup.partRows(data, {overrides: {chamberHeater: "auto"}}, options);
+    const chamber = rows.find((entry) => entry.key === "chamber");
+    assert.equal(chamber.detail, "Panda Breath");
+    assert.equal(chamber.source, "OctoPrint-PandaBreath");
+    const external = rows.find((entry) => entry.key === "externalChamberHeater");
+    assert.equal(external.note, "Counted as the chamber heater");
+
+    const pending = setup
+        .partRows(data, {overrides: {chamberHeater: "none"}}, options)
+        .find((entry) => entry.key === "chamber");
+    assert.equal(pending.detail, "Panda Breath · Changes apply once saved");
+});
+
+test("an external heater that is not the chamber heater says so", () => {
+    const data = {
+        ...U1,
+        chamberHeater: {...U1.chamberHeater, value: "none", kind: null, external: false}
+    };
+    const external = setup
+        .partRows(data, {overrides: {}}, options)
+        .find((entry) => entry.key === "externalChamberHeater");
+    assert.equal(external.note, "Not counted as the chamber heater");
+    assert.equal(
+        setup.chamberChoiceText(
+            "klipper:dragonbreath",
+            {dragonbreath: "dragonBreath"},
+            t
+        ),
+        "Klipper heater dragonbreath (DragonBreath)"
+    );
+});
+
+test("a chamber heater counted without the profile's heated chamber is told apart", () => {
+    const texts = setup.warningTexts(
+        {
+            warnings: [
+                {kind: "heatedChamber", detected: true, profile: false, counted: true}
+            ]
+        },
+        t
+    );
+    assert.match(texts[0], /Its on-time is counted; OctoPrint shows its temperature/);
 });

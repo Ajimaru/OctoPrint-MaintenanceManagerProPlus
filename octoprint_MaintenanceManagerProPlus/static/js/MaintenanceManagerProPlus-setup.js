@@ -17,6 +17,9 @@
         "airFilter"
     ];
     var TOOL = /^tool(\d+)$/;
+    // The chamber heater choice: its choices depend on the printer (see chamberRow).
+    var CHAMBER_HEATER = "chamberHeater";
+    var KLIPPER_PREFIX = "klipper:";
 
     function identity(text) {
         return text;
@@ -58,6 +61,7 @@
             externalChamberHeater: {
                 none: t("Not present"),
                 pandaBreath: t("Panda Breath"),
+                dragonBreath: t("DragonBreath"),
                 other: t("Other")
             },
             airFilter: {none: t("Not present"), present: t("Present")}
@@ -116,6 +120,94 @@
     }
 
     /**
+     * The text of a chamber heater choice.
+     *
+     * @param {string} value - none, printer, pandaBreath or klipper:<name>.
+     * @param {Object} heaters - Klipper heater kinds by name.
+     * @param {Function} t - gettext.
+     * @returns {string} Text.
+     */
+    function chamberChoiceText(value, heaters, t) {
+        if (value === "none") {
+            return t("Not present");
+        }
+        if (value === "printer") {
+            return t("Reported by the printer");
+        }
+        if (value === "pandaBreath") {
+            return t("Panda Breath (OctoPrint-PandaBreath)");
+        }
+        if (typeof value === "string" && value.indexOf(KLIPPER_PREFIX) === 0) {
+            var name = value.slice(KLIPPER_PREFIX.length);
+            var text = fill(t("Klipper heater %(name)s"), {name: name});
+            var kind = (heaters || {})[name];
+            if (kind === "pandaBreath") {
+                text += " (" + t("Panda Breath") + ")";
+            } else if (kind === "dragonBreath") {
+                text += " (" + t("DragonBreath") + ")";
+            }
+            return text;
+        }
+        return String(value);
+    }
+
+    function chamberPart(data) {
+        return (
+            ((data && data.parts) || []).filter(function (part) {
+                return part.key === "chamber";
+            })[0] || null
+        );
+    }
+
+    /**
+     * The chamber heater row: Auto, none and what this printer offers. A choice
+     * stored for another printer stays listed, marked as not on this printer.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Function} t - gettext.
+     * @returns {Object|null} Row, null without chamber heater data.
+     */
+    function chamberRow(data, t) {
+        var info = data && data.chamberHeater;
+        if (!info) {
+            return null;
+        }
+        var heaters = info.heaters || {};
+        var auto =
+            !info.detected || info.detected === "none"
+                ? t("Auto (none reported)")
+                : fill(t("Auto (detected: %(value)s)"), {
+                      value: chamberChoiceText(info.detected, heaters, t)
+                  });
+        var choices = [{value: AUTO, text: auto}];
+        (info.choices || []).forEach(function (value) {
+            choices.push({value: value, text: chamberChoiceText(value, heaters, t)});
+        });
+        var stored = info.override;
+        if (stored && stored !== AUTO && (info.choices || []).indexOf(stored) === -1) {
+            choices.push({
+                value: stored,
+                text: fill(t("%(value)s (not on this printer)"), {
+                    value: chamberChoiceText(stored, heaters, t)
+                })
+            });
+        }
+        var part = chamberPart(data);
+        var source = "";
+        if (info.manual) {
+            source = sourceText("manual", data, t);
+        } else if (part && info.kind) {
+            source = sourceText(part.source, data, t);
+        }
+        return {
+            key: CHAMBER_HEATER,
+            title: t("Chamber heater"),
+            choices: choices,
+            source: source
+        };
+    }
+
+    /**
      * One row per property: the choices with "Auto (detected: ...)" first.
      *
      * @param {Object} data - /printersetup payload.
@@ -127,7 +219,7 @@
         var labels = valueLabels(t);
         var titles = propertyTitles(t);
         var properties = (data && data.properties) || {};
-        return PROPERTIES.map(function (name) {
+        var rows = PROPERTIES.map(function (name) {
             var detected = properties[name] || {};
             var text = detectedText(name, detected, labels);
             var auto;
@@ -151,6 +243,11 @@
             }
             return {key: name, title: titles[name], choices: choices, source: source};
         });
+        var chamber = chamberRow(data, t);
+        if (chamber) {
+            rows.splice(PROPERTIES.indexOf("externalChamberHeater") + 1, 0, chamber);
+        }
+        return rows;
     }
 
     // Whether a counter is switched on: one that is on by default unless switched off
@@ -333,10 +430,13 @@
             return TOOL.test(part.key);
         }).length;
         var heater = effective("externalChamberHeater");
-        var heaterIsChamber =
-            heater.value === "pandaBreath" &&
-            (properties.externalChamberHeater || {}).counter &&
-            (properties.externalChamberHeater || {}).value === "pandaBreath";
+        var chamberInfo = data.chamberHeater || {};
+        var heaterIsChamber = Boolean(chamberInfo.external && chamberInfo.kind);
+        // A chamber heater picked here counts once the settings are saved.
+        var chamberPending =
+            overrides[CHAMBER_HEATER] !== undefined &&
+            chamberInfo.override !== undefined &&
+            overrides[CHAMBER_HEATER] !== chamberInfo.override;
 
         var partRow = function (part) {
             var title = part.key;
@@ -381,10 +481,27 @@
                 title = t("Heated bed");
             } else if (part.key === "chamber") {
                 title = t("Chamber heater");
-                if (heaterIsChamber) {
+                if (part.missing) {
+                    detail = fill(t("%(value)s (not on this printer)"), {
+                        value: chamberChoiceText(
+                            chamberInfo.value,
+                            chamberInfo.heaters,
+                            t
+                        )
+                    });
+                } else if (part.heater === "pandaBreath") {
                     detail = t("Panda Breath");
                 } else if (part.detail) {
-                    detail = fill(t("Klipper heater %(name)s"), {name: part.detail});
+                    detail = chamberChoiceText(
+                        KLIPPER_PREFIX + part.detail,
+                        chamberInfo.heaters,
+                        t
+                    );
+                }
+                if (chamberPending) {
+                    detail = [detail, t("Changes apply once saved")]
+                        .filter(Boolean)
+                        .join(" · ");
                 }
             }
             var source = sourceText(part.source, data, t);
@@ -401,7 +518,12 @@
                 counters: (part.counters || []).map(function (counter) {
                     return counterRow(counter, switches, options);
                 }),
-                note: part.key === "airFilter" ? t("No air filter yet") : "",
+                note:
+                    part.key === "airFilter"
+                        ? t("No air filter yet")
+                        : part.key === "chamber" && part.missing
+                          ? t("Not counted")
+                          : "",
                 filters: part.key === "airFilter"
             };
         };
@@ -445,7 +567,7 @@
                 counters: [],
                 note: heaterIsChamber
                     ? t("Counted as the chamber heater")
-                    : t("No counter yet"),
+                    : t("Not counted as the chamber heater"),
                 filters: false
             });
         }
@@ -641,6 +763,11 @@
                     "The printer reports no heated bed, but the printer profile has one."
                 );
             }
+            if (warning.kind === "heatedChamber" && warning.counted) {
+                return t(
+                    "The printer reports a chamber heater, the printer profile has none. Its on-time is counted; OctoPrint shows its temperature once the printer profile has a heated chamber."
+                );
+            }
             if (warning.kind === "heatedChamber") {
                 return t(
                     "The printer reports a chamber heater, the printer profile has none. Its on-time is counted once the printer profile has a heated chamber."
@@ -728,7 +855,7 @@
         self.overrides = ko.pureComputed(function () {
             var stored = unwrap(setting("setupOverrides")) || {};
             var result = {};
-            PROPERTIES.forEach(function (name) {
+            PROPERTIES.concat([CHAMBER_HEATER]).forEach(function (name) {
                 result[name] = unwrap(stored[name]) || AUTO;
             });
             return result;
@@ -1084,6 +1211,8 @@
     var api = {
         AUTO: AUTO,
         PROPERTIES: PROPERTIES,
+        chamberChoiceText: chamberChoiceText,
+        chamberRow: chamberRow,
         fill: fill,
         effectiveValue: effectiveValue,
         propertyRows: propertyRows,

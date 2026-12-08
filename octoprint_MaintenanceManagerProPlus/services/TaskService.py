@@ -90,6 +90,12 @@ class TaskService:
             for task in tasks
         ]
 
+    def openStateInputs(self):
+        """The open tasks as taskState takes them, oldest first."""
+        with self._lock:
+            tasks = [self._tasks[taskId] for taskId in sorted(self._tasks)]
+        return [self._stateInput(task) for task in tasks if not task["completed"]]
+
     def changedStates(self, counters=None, force=False):
         """The states if they differ from the last call (or force is set), else None."""
         states = self.states(counters)

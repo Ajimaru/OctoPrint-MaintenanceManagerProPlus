@@ -793,6 +793,39 @@ $(function () {
             return timestamp ? moment.unix(timestamp).format(self._dateFormat) : "-";
         };
 
+        // ~~ job report for other plugins
+
+        var REPORT_TEXTS = {
+            file: gettext("File"),
+            result: gettext("Result"),
+            results: {
+                success: gettext("Finished"),
+                failed: gettext("Failed"),
+                canceled: gettext("Cancelled")
+            },
+            started: gettext("Started"),
+            ended: gettext("Ended"),
+            wear: gettext("Wear of this print"),
+            noWear: gettext("Nothing counted"),
+            tasks: gettext("Maintenance tasks"),
+            noTasks: gettext("No task moved by this print"),
+            statuses: STATUS_TEXT
+        };
+
+        // Other plugins show the report MMPP fires at the end of a print through this.
+        window.MaintenanceManagerProPlusReport = {
+            apiVersion: 1,
+            text: function (report) {
+                return format.jobReportText(report, {
+                    labels: self.formatLabels(),
+                    locale: self._locale(),
+                    units: self.units(),
+                    dateText: formatDate,
+                    texts: REPORT_TEXTS
+                });
+            }
+        };
+
         self._relativeDay = function (timestamp) {
             var days = format.dayDifference(timestamp, new Date());
             if (days === 0) {

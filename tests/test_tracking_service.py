@@ -1217,3 +1217,21 @@ def test_a_failing_air_filter_tick_does_not_stop_the_save(make_service, timers, 
     tick(timers)
 
     assert service.maintenance_manager.pushed
+
+
+def test_stop_returns_the_ended_job_only_once(make_service, clock):
+    # PrintCancelled and the PrintFailed after it must not report the job twice.
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+
+    job = service.stopTracking()
+
+    assert job is not None
+    assert job["final"]["printTime"] - job["baseline"]["printTime"] == 100
+    assert job["endedAt"] is not None
+    assert service.stopTracking() is None
+
+
+def test_stop_without_start_returns_no_job(make_service):
+    assert make_service().stopTracking() is None

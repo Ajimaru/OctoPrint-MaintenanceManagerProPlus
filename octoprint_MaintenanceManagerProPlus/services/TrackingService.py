@@ -172,20 +172,22 @@ class TrackingService:
         self._logger.info("Tracking resumed")
 
     def stopTracking(self):
+        """Ends the print; returns the ended job, or None if it was already stopped."""
         with self._lock:
             if self.currentTrackingState == self.TRACKING_STATE_STOPPED:
                 # Expected: OctoPrint follows a cancel with a PrintFailed event.
                 self._logger.debug("Print ended while tracking is stopped, ignored")
-                return
+                return None
             # A pause has already added the last active segment.
             if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
                 self.totalDuration = self._calcTotalDuration()
             self.currentTrackingState = self.TRACKING_STATE_STOPPED
             self.startTime = None
-            self._endJob()
+            job = self._endJob()
             self._saveValues(force=True)
         self._logger.info("Tracking stopped")
         self._publishValues(force=True)
+        return job
 
     # ~~ counted keys
 
@@ -505,13 +507,14 @@ class TrackingService:
     def _endJob(self, endedAt=None):
         job = self.trips.get(JOB)
         if job is None or job["final"] is not None:
-            return
+            return None
         self.trips[JOB] = {
             **job,
             "endedAt": endedAt or datetime.now(),
             "final": core(self._snapshot()),
         }
         self._writeTrip(JOB)
+        return self.trips[JOB]
 
     def _writeTrip(self, key):
         # The job stays in memory when the write fails; the next print replaces it.

@@ -526,3 +526,51 @@
     padding: 0 12px 4px;
     margin-top: 12px;
 }
+
+/* Maintenance mode: a bar above the sub-tabs and a wrench in the navbar. */
+.mmpp-tab .mmpp-maintenance-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 4px 4px 4px 10px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 4px;
+}
+
+.mmpp-tab .mmpp-maintenance-bar .mmpp-maintenance-text {
+    flex: 1;
+}
+
+.mmpp-tab .mmpp-maintenance-bar .mmpp-maintenance-since {
+    opacity: 0.8;
+}
+
+/* Its own colour pair, so it reads the same under dark themes. */
+.mmpp-tab .mmpp-maintenance-bar.mmpp-maintenance-on {
+    background-color: #2f6f9f;
+    border-color: #2f6f9f;
+    color: #fff;
+}
+
+.mmpp-tab .mmpp-maintenance-bar.mmpp-maintenance-on i {
+    color: #fff;
+}
+
+.mmpp-maintenance-icon {
+    margin-left: 4px;
+    color: #3a87ad;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-maintenance-state {
+    display: block;
+    padding: 3px 20px;
+    white-space: nowrap;
+    color: #3a87ad;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-maintenance-since {
+    display: block;
+    color: #999;
+    font-size: 90%;
+}

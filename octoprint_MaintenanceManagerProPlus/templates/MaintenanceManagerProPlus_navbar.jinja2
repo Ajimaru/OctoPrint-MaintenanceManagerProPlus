@@ -6,9 +6,25 @@
    data-bind="visible: loginState.loggedIn">
     <i class="fas fa-gauge-high"
        data-bind="css: {'mmpp-status-soon': taskStatus() === 'soon', 'mmpp-status-due': taskStatus() === 'due'}"></i>
+    <i class="fas fa-screwdriver-wrench mmpp-maintenance-icon"
+       title="{{ _('Maintenance mode is on') }}"
+       data-bind="visible: maintenanceActive"></i>
     <b class="caret"></b>
 </a>
 <ul class="dropdown-menu mmpp-navbar-menu">
+    <li class="mmpp-navbar-maintenance"
+        data-bind="visible: maintenanceActive">
+        <span class="mmpp-navbar-maintenance-state">
+            <i class="fas fa-screwdriver-wrench"></i> {{ _("Maintenance mode is on") }}
+            <span class="mmpp-navbar-maintenance-since"
+                  data-bind="text: maintenanceSince"></span>
+        </span>
+    </li>
+    <li data-bind="visible: maintenanceActive() && canManage()">
+        <a href="javascript:void(0)"
+           data-bind="click: toggleMaintenanceMode">{{ _("Turn off maintenance mode") }}</a>
+    </li>
+    <li class="divider" data-bind="visible: maintenanceActive"></li>
     <li class="mmpp-navbar-tasks"
         data-bind="visible: dueCount() > 0 || soonCount() > 0">
         <a href="javascript:void(0)" data-bind="click: openTasks">
@@ -36,6 +52,10 @@
     </li>
     <li class="divider"></li>
     <li class="mmpp-navbar-since">{{ _("Tracking since") }} <span data-bind="text: trackingSince"></span></li>
+    <li data-bind="visible: !maintenanceActive() && canManage()">
+        <a href="javascript:void(0)"
+           data-bind="click: toggleMaintenanceMode">{{ _("Turn on maintenance mode") }}</a>
+    </li>
     <li><a href="javascript:void(0)"
            data-bind="click: openTab">{{ _("Details…") }}</a></li>
 </ul>

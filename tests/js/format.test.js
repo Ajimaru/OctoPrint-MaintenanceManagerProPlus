@@ -85,7 +85,7 @@ function rows(counters, timeFormat) {
     return format.counterRows(counters, {
         labels: LABELS,
         locale: "en",
-        timeFormat: timeFormat || "dhms"
+        units: {time: timeFormat || "dhms"}
     });
 }
 
@@ -164,7 +164,7 @@ function table(counters, trips) {
     return format.counterTable(counters, trips, {
         labels: LABELS,
         locale: "en",
-        timeFormat: "dhms"
+        units: {time: "dhms"}
     });
 }
 
@@ -256,7 +256,7 @@ test("fans show in the table only, after the heaters", () => {
         ...TRIPS,
         a: {startedAt: 1, counters: {...JOB_COUNTERS, fanTime: {fan: 600}}}
     };
-    const options = {labels: FAN_LABELS, locale: "en", timeFormat: "dhms"};
+    const options = {labels: FAN_LABELS, locale: "en", units: {time: "dhms"}};
     const tableRows = format.counterTable(counters, trips, options);
 
     assert.deepEqual(tableRows.map((row) => row.label).slice(3, 9), [
@@ -279,7 +279,7 @@ test("only the counted fans show", () => {
     const rowsShown = format.counterTable({...COUNTERS, fanTime: {fan: 1}}, null, {
         labels: FAN_LABELS,
         locale: "en",
-        timeFormat: "dhms",
+        units: {time: "dhms"},
         active: ["printTime", "fan:e0_nozzle_fan"]
     });
     assert.deepEqual(
@@ -323,7 +323,7 @@ function headTable(counters, trips, active) {
     return format.counterTable(counters, trips, {
         labels: LABELS,
         locale: "en",
-        timeFormat: "dhms",
+        units: {time: "dhms"},
         active: active
     });
 }
@@ -370,7 +370,7 @@ test("the navbar leaves the tool and filament changes to the tab", () => {
     const shown = format.counterRows(U1_COUNTERS, {
         labels: LABELS,
         locale: "en",
-        timeFormat: "dhms",
+        units: {time: "dhms"},
         active: U1_ACTIVE.concat(["filamentChanges"])
     });
     assert.deepEqual(
@@ -1220,7 +1220,7 @@ test("the printer setup decides which counters show", () => {
         extrusion: [5000],
         heaterTime: {bed: 60, tool0: 120}
     };
-    const options = {labels: LABELS, locale: "en", timeFormat: "hms"};
+    const options = {labels: LABELS, locale: "en", units: {time: "hms"}};
 
     const all = format.counterRows(counters, options).map((row) => row.label);
     assert.ok(all.includes("X axis"));
@@ -1286,7 +1286,7 @@ test("motors show in the table only, after the axes", () => {
         ...TRIPS,
         a: {startedAt: 1, counters: {...JOB_COUNTERS, motorTravel: {a: 20}}}
     };
-    const options = {labels: MOTOR_LABELS, locale: "en", timeFormat: "dhms"};
+    const options = {labels: MOTOR_LABELS, locale: "en", units: {time: "dhms"}};
     const tableRows = format.counterTable(counters, trips, options);
     const labels = tableRows.map((row) => row.label);
 
@@ -1314,7 +1314,7 @@ test("only the counted motors show and name the task counters", () => {
         {
             labels: MOTOR_LABELS,
             locale: "en",
-            timeFormat: "dhms",
+            units: {time: "dhms"},
             active: ["printTime", "motor:b"]
         }
     );
@@ -1351,7 +1351,7 @@ test("air filters show in the navbar and the table, after the times", () => {
         ...TRIPS,
         a: {startedAt: 1, counters: {...JOB_COUNTERS, filterTime: {2: 600}}}
     };
-    const options = {labels: FILTER_LABELS, locale: "en", timeFormat: "dhms"};
+    const options = {labels: FILTER_LABELS, locale: "en", units: {time: "dhms"}};
 
     const navbar = format.counterRows(counters, options).map((row) => row.label);
     assert.deepEqual(navbar.slice(3, 7), [
@@ -1380,7 +1380,7 @@ test("only the counted air filters show", () => {
         .counterRows(counters, {
             labels: FILTER_LABELS,
             locale: "en",
-            timeFormat: "dhms",
+            units: {time: "dhms"},
             active: ["printTime", "filter:10"]
         })
         .map((row) => row.label);
@@ -1395,4 +1395,146 @@ test("air filter counters are times named like their rows", () => {
         "Deleted air filter"
     );
     assert.equal(format.toDialogUnits("filter:2", 7200), 2);
+});
+
+// ~~ display units
+
+const PICKED = {distance: "km", extrusion: "m", time: "h"};
+
+test("counters show in the picked units, extrusion in its own", () => {
+    const picked = format.counterRows(COUNTERS, {
+        labels: LABELS,
+        locale: "en",
+        units: PICKED
+    });
+    assert.deepEqual(picked, [
+        {label: "Print time", text: "1.0 h"},
+        {label: "Bed heater", text: "1.5 h"},
+        {label: "Hotend heater", text: "1.1 h"},
+        {label: "X axis", text: "0.001 km"},
+        {label: "Y axis", text: "0.001 km"},
+        {label: "Z axis", text: "0.000 km"},
+        {label: "Extruder", text: "0.152 m"}
+    ]);
+});
+
+test("every unit has its decimals and the locale's separators", () => {
+    assert.equal(format.formatFixed(1234567, "mm", "en"), "1,234,567 mm");
+    assert.equal(format.formatFixed(1234567, "cm", "de"), "123.456,7 cm");
+    assert.equal(format.formatFixed(1234567, "m", "en"), "1,234.567 m");
+    assert.equal(format.formatFixed(1234567, "km", "en"), "1.235 km");
+    assert.equal(format.formatFixed(5430, "min", "en"), "91 min");
+    assert.equal(format.formatFixed(5430, "h", "en"), "1.5 h");
+    assert.equal(format.formatFixed(129600, "d", "en"), "1.50 d");
+    assert.equal(format.formatFixed(null, "h", "en"), "-");
+});
+
+test("a unit that does not fit the measure counts as automatic", () => {
+    assert.equal(format.fixedUnit("distance", {distance: "h"}), null);
+    assert.equal(format.fixedUnit("time", {time: "dhms"}), null);
+    assert.equal(format.fixedUnit("time", {time: "d"}), "d");
+    assert.equal(format.fixedUnit("extrusion", {distance: "km"}), null);
+    assert.equal(format.fixedUnit("distance", undefined), null);
+});
+
+test("the counter table uses the picked units in every column", () => {
+    const table = format.counterTable(
+        COUNTERS,
+        {job: {counters: {...COUNTERS, printTime: 1800, axisX: 50}}},
+        {labels: LABELS, locale: "en", units: {...PICKED, time: "min"}}
+    );
+    assert.deepEqual(table[0].cells, ["60 min", "30 min", "-", "-"]);
+    const axisX = table.find((row) => row.label === "X axis");
+    assert.deepEqual(axisX.cells, ["0.001 km", "0.000 km", "-", "-"]);
+});
+
+test("extrusion keys follow the extrusion unit, motors the distance unit", () => {
+    assert.equal(format.counterMeasure("extrusion"), "extrusion");
+    assert.equal(format.counterMeasure("extrusion:tool2"), "extrusion");
+    assert.equal(format.counterMeasure("motor:a"), "distance");
+    assert.equal(format.counterMeasure("axisZ"), "distance");
+    assert.equal(format.counterMeasure("fan:fan"), "time");
+    assert.equal(format.counterMeasure("filamentChanges"), "count");
+});
+
+test("the task dialog takes intervals in the picked units", () => {
+    assert.equal(format.dialogUnit("printTime", PICKED), "h");
+    assert.equal(format.dialogUnit("axisX", PICKED), "km");
+    assert.equal(format.dialogUnit("extrusion:tool1", PICKED), "m");
+    assert.equal(format.dialogUnit("heater:bed", {time: "d"}), "d");
+    assert.equal(format.dialogUnit("heater:bed", {time: "hms"}), "h");
+    assert.equal(format.dialogUnit("filamentChanges", PICKED), "×");
+    assert.equal(format.toDialogUnits("axisX", 2500000, PICKED), 2.5);
+    assert.equal(format.toDialogUnits("heater:bed", 172800, {time: "d"}), 2);
+    assert.equal(format.fromDialogUnits("axisY", "1,5", PICKED), 1500000);
+    assert.equal(format.fromDialogUnits("printTime", "90", {time: "min"}), 5400);
+    assert.equal(format.fromDialogUnits("extrusion", "250", {extrusion: "cm"}), 2500);
+});
+
+test("task bars, history, rate and what is left use the picked units", () => {
+    assert.equal(
+        format.partText("time", {used: 1123200, interval: 1800000}, "en", {time: "d"}),
+        "13 d / 20.83 d"
+    );
+    assert.equal(
+        format.partText("distance", {used: 2500000, interval: 30000000}, "en", PICKED),
+        "2.5 km / 30 km"
+    );
+    assert.equal(
+        format.partText("extrusion", {used: 54729, interval: 100000}, "en", {
+            extrusion: "cm"
+        }),
+        "5,472 cm / 10,000 cm"
+    );
+    const options = {
+        labels: {...TASK_LABELS, ...SCHEDULE_LABELS},
+        locale: "en",
+        units: {distance: "km", time: "min"},
+        counters: []
+    };
+    assert.equal(
+        format.usedText(
+            {counter: "printTime", counterUsed: 5400, secondsUsed: null},
+            options
+        ),
+        "90 min Print time"
+    );
+    assert.equal(
+        format.rateText(
+            {perDay: 2 * 3600, days: 30, basis: "recent"},
+            "printTime",
+            options
+        ),
+        "Ø 120 min per day, last 30 days"
+    );
+    assert.equal(
+        format.rateText({perDay: 4500, days: 30, basis: "recent"}, "axisX", options),
+        "Ø 0.0045 km per day, last 30 days"
+    );
+    assert.equal(
+        format.leftText(
+            {counter: "axisX", interval: 30000000, state: {counter: {used: 27500000}}},
+            options
+        ),
+        "2.5 km left"
+    );
+});
+
+test("task rows show the picked unit of their counter", () => {
+    const rows = format.taskRows(
+        [
+            {
+                id: 1,
+                name: "Belts",
+                counter: "motor:a",
+                interval: 30000000,
+                state: {
+                    status: "ok",
+                    counter: {used: 3000000, interval: 30000000, progress: 0.1}
+                }
+            }
+        ],
+        {labels: TASK_LABELS, locale: "en", units: PICKED, counters: []}
+    );
+    assert.equal(rows[0].parts[0].text, "3 km / 30 km");
 });

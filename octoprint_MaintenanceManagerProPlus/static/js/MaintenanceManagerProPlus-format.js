@@ -26,8 +26,58 @@
         return formats[key];
     }
 
+    // Two significant digits, for small amounts per day.
+    function significantFormat(locale) {
+        var tag = locale ? String(locale).replace(/_/g, "-") : undefined;
+        var key = tag + "|sig";
+        if (!formats[key]) {
+            var options = {maximumSignificantDigits: 2};
+            try {
+                formats[key] = new Intl.NumberFormat(tag, options);
+            } catch (e) {
+                formats[key] = new Intl.NumberFormat(undefined, options);
+            }
+        }
+        return formats[key];
+    }
+
     function isNumber(value) {
         return typeof value === "number" && isFinite(value);
+    }
+
+    // Display units the user can pick: factor from the raw value (mm or s) and decimals.
+    var UNITS = {
+        mm: {factor: 1, digits: 0},
+        cm: {factor: 10, digits: 1},
+        m: {factor: 1000, digits: 3},
+        km: {factor: 1000000, digits: 3},
+        min: {factor: 60, digits: 0},
+        h: {factor: 3600, digits: 1},
+        d: {factor: 86400, digits: 2}
+    };
+    var MEASURE_UNITS = {
+        distance: ["mm", "cm", "m", "km"],
+        extrusion: ["mm", "cm", "m", "km"],
+        time: ["min", "h", "d"]
+    };
+
+    /**
+     * The unit picked for a measure in options.units ({distance, extrusion, time}),
+     * null where the unit is chosen automatically.
+     */
+    function fixedUnit(measure, units) {
+        var unit = units ? units[measure] : null;
+        var allowed = MEASURE_UNITS[measure] || [];
+        return allowed.indexOf(unit) !== -1 ? unit : null;
+    }
+
+    /** A value in a picked unit: "1,234.5 h", "12.345 km". */
+    function formatFixed(value, unit, locale) {
+        if (!isNumber(value)) {
+            return "-";
+        }
+        var spec = UNITS[unit];
+        return numberFormat(locale, spec.digits).format(value / spec.factor) + " " + unit;
     }
 
     function pad(value) {
@@ -404,6 +454,7 @@
                 key: extrusionKey(index),
                 label: numbered(labels.extruder, index, headCount),
                 kind: "distance",
+                measure: "extrusion",
                 value: function (values) {
                     return (values.extrusion || [])[index] || 0;
                 }
@@ -439,12 +490,18 @@
         return numberFormat(locale, 0).format(Math.floor(value));
     }
 
+    // options.units holds the picked units; an automatic time is "dhms" or "hms".
     function specText(spec, value, options) {
-        if (spec.kind === "time") {
-            return formatPrintTime(value, options.timeFormat);
-        }
         if (spec.kind === "count") {
             return formatCount(value, options.locale);
+        }
+        var units = options.units || {};
+        var unit = fixedUnit(spec.measure || spec.kind, units);
+        if (unit) {
+            return formatFixed(value, unit, options.locale);
+        }
+        if (spec.kind === "time") {
+            return formatPrintTime(value, units.time);
         }
         return formatDistance(value, options.locale);
     }
@@ -594,15 +651,26 @@
         return "distance";
     }
 
-    // Tasks show times in hours, distances in metres and counts as they are.
-    var KIND_UNITS = {
-        time: {factor: 3600, unit: "h"},
-        distance: {factor: 1000, unit: "m"},
-        count: {factor: 1, unit: "×"}
-    };
+    /** Which display unit setting a counter follows: extrusion has its own. */
+    function counterMeasure(key) {
+        var kind = counterKind(key);
+        return kind === "distance" && extrusionIndex(key) !== null ? "extrusion" : kind;
+    }
 
-    function kindUnit(kind) {
-        return KIND_UNITS[kind] || KIND_UNITS.distance;
+    // Tasks show the picked unit, else times in hours and distances in metres; counts
+    // as they are.
+    var TASK_UNITS = {time: "h", distance: "m", extrusion: "m"};
+
+    function measureUnit(measure, units) {
+        if (!Object.prototype.hasOwnProperty.call(TASK_UNITS, measure)) {
+            return {factor: 1, unit: "×"};
+        }
+        var unit = fixedUnit(measure, units) || TASK_UNITS[measure];
+        return {factor: UNITS[unit].factor, unit: unit};
+    }
+
+    function taskUnit(key, units) {
+        return measureUnit(counterMeasure(key), units);
     }
 
     /**
@@ -691,39 +759,43 @@
         return Object.keys(heads).length;
     }
 
-    /** Intervals are entered and shown in hours, metres, counts and days. */
-    function toDialogUnits(key, value) {
+    /**
+     * Intervals are entered in the picked units (options.units), else in hours and
+     * metres; counts as they are.
+     */
+    function toDialogUnits(key, value, units) {
         if (!isNumber(value)) {
             return null;
         }
-        return value / kindUnit(counterKind(key)).factor;
+        return value / taskUnit(key, units).factor;
     }
 
     /**
-     * Converts a dialog value (hours, metres or a count, comma allowed) back to seconds,
-     * millimetres or the count.
+     * Converts a dialog value (comma allowed) back to seconds, millimetres or the count.
      *
      * @param {string} key - Counter key.
      * @param {(string|number)} value - Value as entered.
+     * @param {Object} [units] - Picked display units.
      * @returns {?number} Value in the counter's unit, null when not a number.
      */
-    function fromDialogUnits(key, value) {
+    function fromDialogUnits(key, value, units) {
         var number =
             typeof value === "string" ? parseFloat(value.replace(",", ".")) : value;
         if (!isNumber(number)) {
             return null;
         }
-        return number * kindUnit(counterKind(key)).factor;
+        return number * taskUnit(key, units).factor;
     }
 
     /**
      * Unit shown in the task dialog for a counter.
      *
      * @param {string} key - Counter key.
-     * @returns {string} `h` for times, `m` for distances, `×` for counts.
+     * @param {Object} [units] - Picked display units.
+     * @returns {string} The picked unit, else `h` for times, `m` for distances, `×` for counts.
      */
-    function dialogUnit(key) {
-        return kindUnit(counterKind(key)).unit;
+    function dialogUnit(key, units) {
+        return taskUnit(key, units).unit;
     }
 
     // One decimal below 10, only where it is not zero; used amounts are rounded down,
@@ -756,20 +828,23 @@
         return numberFormat(locale, digits).format(rounded) + " " + unit;
     }
 
-    /** "312 h / 500 h", "2.5 d / 180 d"; an unknown counter reads "- / 500 h". */
-    function partText(kind, part, locale) {
+    /**
+     * "312 h / 500 h", "2.5 d / 180 d"; an unknown counter reads "- / 500 h". measure
+     * is "days" or what counterMeasure gives; units holds the picked display units.
+     */
+    function partText(measure, part, locale, units) {
         var used;
         var interval;
         var unit;
-        if (kind === "days") {
+        if (measure === "days") {
             used = isNumber(part.used) ? part.used / 86400 : null;
             interval = part.interval;
             unit = "d";
         } else {
-            var units = kindUnit(kind);
-            used = isNumber(part.used) ? part.used / units.factor : null;
-            interval = part.interval / units.factor;
-            unit = units.unit;
+            var picked = measureUnit(measure, units);
+            used = isNumber(part.used) ? part.used / picked.factor : null;
+            interval = part.interval / picked.factor;
+            unit = picked.unit;
         }
         return (
             formatAmount(used, unit, locale, true) +
@@ -931,7 +1006,7 @@
     function usedText(entry, options) {
         var parts = [];
         if (entry.counter && isNumber(entry.counterUsed)) {
-            var units = kindUnit(counterKind(entry.counter));
+            var units = taskUnit(entry.counter, options.units);
             var label = counterLabel(
                 entry.counter,
                 options.labels,
@@ -1039,9 +1114,10 @@
                         kind: "counter",
                         label: counterLabel(task.counter, labels, tools),
                         text: partText(
-                            counterKind(task.counter),
+                            counterMeasure(task.counter),
                             state.counter,
-                            options.locale
+                            options.locale,
+                            options.units
                         ),
                         percent: off ? 100 : progressPercent(state.counter.progress),
                         progress: isNumber(state.counter.progress)
@@ -1227,14 +1303,19 @@
         return days;
     }
 
-    // An amount per day of a trigger counter: below an hour in minutes.
-    function perDayAmount(key, value, locale) {
-        var kind = counterKind(key);
-        if (kind === "time" && value < 3600) {
-            return formatAmount(value / 60, "min", locale, false);
+    // An amount per day of a trigger counter in the picked unit; times picked
+    // automatically below an hour in minutes. Small amounts keep two digits.
+    function perDayAmount(key, value, locale, units) {
+        var measure = counterMeasure(key);
+        var picked = taskUnit(key, units);
+        if (measure === "time" && !fixedUnit("time", units) && value < 3600) {
+            picked = {factor: 60, unit: "min"};
         }
-        var units = kindUnit(kind);
-        return formatAmount(value / units.factor, units.unit, locale, false);
+        var amount = value / picked.factor;
+        if (amount > 0 && amount < 0.1) {
+            return significantFormat(locale).format(amount) + " " + picked.unit;
+        }
+        return formatAmount(amount, picked.unit, locale, false);
     }
 
     /** "Ø 1.6 h per day, last 30 days"; options.labels has the two templates. */
@@ -1247,7 +1328,7 @@
                 ? options.labels.rateLifetime
                 : options.labels.rateRecent;
         return fill(template, {
-            amount: perDayAmount(key, rate.perDay, options.locale),
+            amount: perDayAmount(key, rate.perDay, options.locale, options.units),
             // Whole days covered; today has only just begun.
             days: Math.max(1, Math.floor(rate.days))
         });
@@ -1266,7 +1347,7 @@
             return "";
         }
         var left = Math.max(0, task.interval - part.used);
-        var units = kindUnit(counterKind(task.counter));
+        var units = taskUnit(task.counter, options.units);
         return fill(options.labels.left, {
             amount: formatAmount(left / units.factor, units.unit, options.locale, false)
         });
@@ -1297,6 +1378,9 @@
         counterTable: counterTable,
         counterColumns: counterColumns,
         counterKind: counterKind,
+        counterMeasure: counterMeasure,
+        formatFixed: formatFixed,
+        fixedUnit: fixedUnit,
         counterLabel: counterLabel,
         fanLabel: fanLabel,
         fanToolCount: fanToolCount,

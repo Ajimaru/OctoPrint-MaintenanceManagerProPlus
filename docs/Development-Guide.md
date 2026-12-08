@@ -40,6 +40,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
+| `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests start a print. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
@@ -105,6 +106,20 @@ flowchart LR
   temperature update, Klipper's `panda_breath` and `purifier` objects from the same query
   as the fans, OctoPrint-PandaBreath's `status` messages via `register_message_receiver`)
   and works out which filters run on the one-second tick, before the save.
+- **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
+  per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
+  refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
+  `409` to the API requests `utils/printstart.py` names, `on_after_startup` wraps
+  `printer.start_print` (every start from OctoPrint, print after select included, ends
+  there), and in the browser the view model wraps `enablePrint` and `titlePrintButton` of
+  `printerStateViewModel` and `enablePrint`/`enableSelectAndPrint` of `filesViewModel`
+  before binding, so the print buttons grey out; `onBeforePrintStart` shows a dialog as a
+  fallback (another plugin's dialog returning `false` first would hide it). Starts on the printer
+  itself never reach OctoPrint first and are allowed.
+- **Display units:** the server only ever sends seconds, millimetres and counts.
+  `MaintenanceManagerProPlus-format.js` formats them in the units of the settings
+  `distanceUnit`, `extrusionUnit` and `timeUnit` (`fixedUnit`, `formatFixed`,
+  `taskUnit`); task intervals are converted on entry and stored raw.
 - **Status thresholds:** `utils/tasks.py` marks a task `soon` from 90 % (`SOON`) and `due`
   from 100 %; a task's progress is the higher of its counter and day triggers.
 - **Robust storage:** an unreadable database is renamed to `.damaged-<date>` and a new one
@@ -119,9 +134,11 @@ flowchart LR
 | `octoprint.filemanager.preprocessor` | copy of G-code uploads while the printer's storage cannot hand files back (serial SD card) |
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
+| `octoprint.server.api.before_request` | `409` for print starts through the API in maintenance mode |
+| `octoprint.events.register_custom_events` | the event `plugin_MaintenanceManagerProPlus_maintenance_mode_changed` |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling, air filter sources |
 | Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters |
-| `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file and the print start warning |
+| `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file, the print start warning and the notice of a print started in maintenance mode |
 | `FileAdded`, `FileRemoved`, `TransferFailed` | SD uploads: analyse the copy of a file sent to the card, drop it when it is gone |
 
 ## REST API
@@ -158,7 +175,8 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
   ],
   "filters": [
     {"id": "1", "name": "HEPA", "place": "lid", "source": "manual", "ref": null, "manual": true, "running": true}
-  ]
+  ],
+  "maintenanceMode": {"active": false, "since": 1764421920.0, "user": "admin"}
 }
 ```
 
@@ -272,6 +290,13 @@ its run time. With *Manage maintenance*, `POST /filters/<id>/manual` with `{"on"
 switches a filter run by hand and answers with `filters`. Invalid input gives `400`, an
 unknown filter `404`, unreadable stored counters `409`.
 
+Maintenance mode: `GET /maintenancemode` (logged-in users) answers `maintenanceMode`
+(`active`, `since` as a Unix timestamp of the last switch, `user`) and `canManage`; the
+same `maintenanceMode` is part of `GET /counters`. `POST /maintenancemode` with
+`{"on": true}` switches it (*Manage maintenance*, else `403`; anything but a boolean gives
+`400`) and answers with `maintenanceMode`. While it is on, print starts through OctoPrint's
+API answer `409` with `{"error": "Maintenance mode is on: print starts are blocked"}`.
+
 ### Plugin messages
 
 The server pushes to the browsers with `send_plugin_message`:
@@ -282,6 +307,9 @@ The server pushes to the browsers with `send_plugin_message`:
 | `tasks` | task states changed | as in `GET /tasks` |
 | `alerts` | a task became due soon or due | `id`, `name`, `status`, `previous`, `alertedAt` |
 | `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |
+| `maintenanceMode` | the maintenance mode was switched (also sent with the counters) | as in `GET /maintenancemode` |
+| `printStartBlocked` | the maintenance mode blocked a print start from the API or a plugin | `user` (or `null`) |
+| `maintenancePrintStarted` | a print started on the printer itself in maintenance mode | `true` |
 
 ## Translations
 

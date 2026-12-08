@@ -1050,9 +1050,54 @@ def test_a_scheme_10_database_gets_the_air_filter_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 11" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert manager.loadFilters() == []
+
+
+def test_a_scheme_11_database_gets_the_maintenance_mode_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_maintenancemodemodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='11' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 12" in caplog.text
+    assert manager.loadCounters() == VALUES
+    assert manager.loadMaintenanceMode() == {"active": False, "since": None, "user": None}
+
+
+def test_the_maintenance_mode_is_kept_per_instance(tmp_path):
+    manager = open_manager(tmp_path)
+    since = datetime(2026, 12, 7, 14, 2, 0)
+    manager.saveMaintenanceMode(True, since, "robby")
+    manager.saveMaintenanceMode(True, since, "robby")
+    manager.close()
+
+    other = open_manager(tmp_path, "other")
+    assert other.loadMaintenanceMode()["active"] is False
+    other.close()
+
+    manager = open_manager(tmp_path)
+    assert manager.loadMaintenanceMode() == {
+        "active": True,
+        "since": since,
+        "user": "robby",
+    }
+    manager.saveMaintenanceMode(False, since, None)
+    assert manager.loadMaintenanceMode()["active"] is False
 
 
 FILTER = {

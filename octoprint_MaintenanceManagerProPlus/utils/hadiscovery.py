@@ -12,6 +12,8 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
 
 # Marks the switch of an air filter; buildConfigs puts its command topic there.
 COMMAND_FILTER = "_commandFilter"
+# Marks the maintenance mode switch, likewise.
+COMMAND_MAINTENANCE = "_commandMaintenance"
 
 NODE = "mmpp"
 PRODUCT = "MaintenanceManagerProPlus"
@@ -38,6 +40,11 @@ def alertTopic(identity):
 def filterCommandTopic(identity, filterId):
     """Where Home Assistant switches an air filter run by hand."""
     return "%s/filter/%s/set" % (identity.topic, filterId)
+
+
+def maintenanceCommandTopic(identity):
+    """Where Home Assistant switches the maintenance mode."""
+    return identity.topic + "/maintenance_mode/set"
 
 
 def filterCommandWildcard(identity):
@@ -303,6 +310,23 @@ def entities(heaters, tasks, alerts, active=None, fans=None, filters=None):
             )
     result.append(
         (
+            "switch",
+            "maintenance_mode",
+            "state",
+            {
+                "name": "Maintenance mode",
+                "value_template": "{{ value_json.get('maintenance_mode') }}",
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "state_on": "ON",
+                "state_off": "OFF",
+                "icon": "mdi:account-wrench",
+                COMMAND_MAINTENANCE: True,
+            },
+        )
+    )
+    result.append(
+        (
             "sensor",
             "tracking_started",
             "state",
@@ -391,6 +415,8 @@ def buildConfigs(
         commandFilter = fields.pop(COMMAND_FILTER, None)
         if commandFilter is not None:
             fields["command_topic"] = filterCommandTopic(identity, commandFilter)
+        if fields.pop(COMMAND_MAINTENANCE, None):
+            fields["command_topic"] = maintenanceCommandTopic(identity)
         config = {
             **fields,
             "unique_id": "%s_%s" % (identity.deviceId, objectId),

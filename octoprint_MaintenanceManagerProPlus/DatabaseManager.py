@@ -15,6 +15,9 @@ from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTim
 from octoprint_MaintenanceManagerProPlus.models.MaintenanceLogModel import (
     MaintenanceLogModel,
 )
+from octoprint_MaintenanceManagerProPlus.models.MaintenanceModeModel import (
+    MaintenanceModeModel,
+)
 from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
     MaintenanceTaskModel,
 )
@@ -35,7 +38,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 11
+CURRENT_DATABASE_SCHEME_VERSION = 12
 
 MODELS = [
     PluginMetaDataModel,
@@ -50,6 +53,7 @@ MODELS = [
     ToolCountersModel,
     MotorTravelModel,
     AirFilterModel,
+    MaintenanceModeModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -397,6 +401,27 @@ class DatabaseManager:
                 if changed == 0:
                     PrinterSetupModel.create(instanceName=self.instanceName, **fields)
 
+    # ~~ maintenance mode
+
+    def loadMaintenanceMode(self):
+        """Whether this instance is in maintenance mode, since when and by whom."""
+        with self._database.connection_context():
+            row = MaintenanceModeModel.get_or_none(
+                MaintenanceModeModel.instanceName == self.instanceName
+            )
+            if row is None:
+                return {"active": False, "since": None, "user": None}
+            return {"active": bool(row.active), "since": row.since, "user": row.user}
+
+    def saveMaintenanceMode(self, active, since, user):
+        fields = {"active": bool(active), "since": since, "user": user}
+        own = MaintenanceModeModel.instanceName == self.instanceName
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = MaintenanceModeModel.update(**fields).where(own).execute()
+                if changed == 0:
+                    MaintenanceModeModel.create(instanceName=self.instanceName, **fields)
+
     # ~~ air filters
 
     def loadFilters(self):
@@ -641,6 +666,7 @@ class DatabaseManager:
             8: self._upgradeFrom8To9,
             9: self._upgradeFrom9To10,
             10: self._upgradeFrom10To11,
+            11: self._upgradeFrom11To12,
         }
         version = fromVersion
         try:
@@ -734,6 +760,10 @@ class DatabaseManager:
 
     def _upgradeFrom10To11(self):
         # The air filter table is new; create_tables has already made it.
+        pass
+
+    def _upgradeFrom11To12(self):
+        # The maintenance mode table is new; create_tables has already made it.
         pass
 
     def _isReadable(self):

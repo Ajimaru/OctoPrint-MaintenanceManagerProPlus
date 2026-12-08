@@ -427,12 +427,40 @@ test("fans and heaters are offered by name, a vanished one stays", () => {
     );
 });
 
-test("hours are read with a point or a comma", () => {
-    assert.equal(setup.parseHours(""), null);
-    assert.equal(setup.parseHours(" 12,5 "), 12.5);
-    assert.equal(setup.parseHours("300"), 300);
-    assert.equal(setup.parseHours("-1"), undefined);
-    assert.equal(setup.parseHours("abc"), undefined);
+test("run times are read with a point or a comma", () => {
+    assert.equal(setup.parseAmount(""), null);
+    assert.equal(setup.parseAmount(" 12,5 "), 12.5);
+    assert.equal(setup.parseAmount("300"), 300);
+    assert.equal(setup.parseAmount("-1"), undefined);
+    assert.equal(setup.parseAmount("abc"), undefined);
+});
+
+test("filter run times follow the picked time unit, automatic means hours", () => {
+    assert.equal(setup.filterTimeUnit("dhms"), "h");
+    assert.equal(setup.filterTimeUnit("hms"), "h");
+    assert.equal(setup.filterTimeUnit(undefined), "h");
+    assert.equal(setup.filterTimeUnit("min"), "min");
+    assert.equal(setup.filterTimeUnit("d"), "d");
+});
+
+test("the editor request converts days and minutes to hours", () => {
+    const fields = {
+        name: "HEPA",
+        source: "manual",
+        replaceAfter: "12,5",
+        alreadyRan: "2"
+    };
+    const days = setup.filterRequest(fields, true, t, "d").body;
+    assert.equal(days.replaceAfterHours, 300);
+    assert.equal(days.alreadyRanHours, 48);
+    const minutes = setup.filterRequest(
+        {name: "HEPA", source: "manual", replaceAfter: "90", alreadyRan: ""},
+        true,
+        t,
+        "min"
+    ).body;
+    assert.equal(minutes.replaceAfterHours, 1.5);
+    assert.equal(minutes.alreadyRanHours, 0);
 });
 
 test("the editor request of a new filter with its replacement task", () => {
@@ -442,8 +470,8 @@ test("the editor request of a new filter with its replacement task", () => {
             place: " lid ",
             source: "fan",
             ref: "cavity_fan",
-            replaceHours: "300",
-            alreadyRanHours: "12,5",
+            replaceAfter: "300",
+            alreadyRan: "12,5",
             taskName: ""
         },
         true,
@@ -464,7 +492,7 @@ test("the editor request of a new filter with its replacement task", () => {
 
 test("the editor request checks the name and the hours", () => {
     const request = setup.filterRequest(
-        {name: "", source: "manual", ref: "fan", replaceHours: "0", alreadyRanHours: "x"},
+        {name: "", source: "manual", ref: "fan", replaceAfter: "0", alreadyRan: "x"},
         true,
         t
     );
@@ -472,7 +500,7 @@ test("the editor request checks the name and the hours", () => {
     assert.equal(request.errors.length, 3);
     assert.equal(request.body.ref, null);
     const edit = setup.filterRequest(
-        {name: "A", source: "print", replaceHours: "x"},
+        {name: "A", source: "print", replaceAfter: "x"},
         false,
         t
     );

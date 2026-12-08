@@ -241,7 +241,10 @@ def test_the_config_topics():
                 "task_3",
             )
         ]
-        + ["homeassistant/event/mmpp_k9/alert/config"]
+        + [
+            "homeassistant/event/mmpp_k9/alert/config",
+            "homeassistant/switch/mmpp_k9/maintenance_mode/config",
+        ]
     )
     assert "homeassistant/event/mmpp_k9/alert/config" not in configs(alerts=False)
 
@@ -563,6 +566,28 @@ def test_an_air_filter_run_by_hand_gets_a_switch():
     assert config["payload_on"] == "ON"
     assert config["state_off"] == "OFF"
     assert render(config["value_template"], {"filter_switch": {"3": "ON"}}) == "ON"
+
+
+def test_the_maintenance_mode_is_a_switch_with_its_own_command_topic():
+    config = configs()["homeassistant/switch/mmpp_k9/maintenance_mode/config"]
+
+    assert config["name"] == "Maintenance mode"
+    assert config["command_topic"] == identity().topic + "/maintenance_mode/set"
+    assert config["state_topic"] == identity().topic
+    assert config["payload_on"] == "ON"
+    assert config["state_off"] == "OFF"
+    assert "_commandMaintenance" not in config
+    assert render(config["value_template"], {"maintenance_mode": "ON"}) == "ON"
+    assert hadiscovery.filterCommandId(identity(), config["command_topic"]) is None
+
+
+def test_the_counters_message_has_the_maintenance_mode():
+    on = mqttpayloads.countersMessage(VALUES, maintenance=True)
+    off = mqttpayloads.countersMessage(VALUES, maintenance=False)
+
+    assert on["maintenance_mode"] == "ON"
+    assert off["maintenance_mode"] == "OFF"
+    assert "maintenance_mode" not in mqttpayloads.countersMessage(VALUES)
 
 
 def test_command_topics_name_their_filter():

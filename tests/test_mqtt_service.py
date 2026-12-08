@@ -589,6 +589,42 @@ def test_home_assistant_switches_a_filter_on_the_next_tick(mqtt, clock):
     assert switched == [("1", False)]
 
 
+def with_maintenance(plugin, active=False):
+    switched = []
+    plugin.maintenanceModeActive = lambda: active
+    plugin.set_maintenance_mode = lambda on: switched.append(on) or True
+    return switched
+
+
+def test_home_assistant_switches_the_maintenance_mode(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    switched = with_maintenance(plugin)
+    settle(service, clock)
+
+    assert any(topic == BASE + "/maintenance_mode/set" for topic, _ in mqtt.subscriptions)
+    mqtt.deliver(BASE + "/maintenance_mode/set", "on")
+    mqtt.deliver(BASE + "/maintenance_mode/set", "OFF", retained=True)
+    mqtt.deliver(BASE + "/maintenance_mode/set", "toggle")
+    assert switched == []
+
+    service.tick()
+
+    assert switched == [True]
+    switch = json.loads(
+        mqtt.retained["homeassistant/switch/mmpp_k9/maintenance_mode/config"]
+    )
+    assert switch["command_topic"] == BASE + "/maintenance_mode/set"
+
+
+def test_the_counters_message_says_whether_maintenance_mode_is_on(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_maintenance(plugin, active=True)
+    settle(service, clock)
+
+    assert service.publishCounters(VALUES)
+    assert sentTo(mqtt, BASE)[-1]["maintenance_mode"] == "ON"
+
+
 def test_switch_commands_wait_while_mqtt_is_off(mqtt, clock):
     plugin, service = make(mqtt, clock, mqttEnabled=False)
     switched = with_filters(plugin)

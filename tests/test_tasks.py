@@ -3,6 +3,7 @@
 import pytest
 
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    PARTS_MAX_COUNT,
     STATUS_DUE,
     STATUS_OK,
     STATUS_SOON,
@@ -180,6 +181,7 @@ def test_a_valid_task_is_cleaned_up():
         "notes": "",
         "notesDelta": "",
         "notesHtml": "",
+        "parts": [],
         "recurring": True,
         "alerts": True,
         "lastDone": None,
@@ -286,10 +288,11 @@ def test_the_counter_of_an_edited_task_stays_allowed():
 
 def test_done_takes_an_optional_note_and_date():
     empty = {"note": "", "noteDelta": "", "noteHtml": ""}
-    assert validateDone(None) == (empty, None)
+    assert validateDone(None) == (empty, None, None)
     assert validateDone({"note": " swapped ", "doneAt": NOW - DAY}, now=NOW) == (
         {**empty, "note": "swapped"},
         NOW - DAY,
+        None,
     )
     with pytest.raises(TaskValidationError):
         validateDone({"doneAt": NOW + DAY}, now=NOW)
@@ -466,3 +469,76 @@ def test_the_printer_setup_decides_the_offered_counters():
         "printTime",
         "heater:tool0",
     ]
+
+
+def test_parts_are_cleaned_up():
+    fields = validateTask(
+        valid(
+            parts=[
+                {
+                    "name": "  Nozzle 0.4 ",
+                    "quantity": 2,
+                    "ref": " https://example.com/n ",
+                },
+                {"name": "PTFE tube", "quantity": 0.5},
+                {"name": "Grease", "ref": None},
+            ]
+        ),
+        AVAILABLE,
+    )
+    assert fields["parts"] == [
+        {"name": "Nozzle 0.4", "quantity": 2.0, "ref": "https://example.com/n"},
+        {"name": "PTFE tube", "quantity": 0.5, "ref": ""},
+        {"name": "Grease", "quantity": 1.0, "ref": ""},
+    ]
+    assert validateTask(valid(parts=None), AVAILABLE)["parts"] == []
+    assert validateTask(valid(parts=[]), AVAILABLE)["parts"] == []
+
+
+@pytest.mark.parametrize(
+    "parts, message",
+    [
+        ("Nozzle", "The parts must be a list"),
+        ([{"name": "x"}] * (PARTS_MAX_COUNT + 1), "A list holds at most 30 parts"),
+        (["Nozzle"], "Part 1 must be a JSON object"),
+        ([{"name": " "}], "Part 1 needs a name"),
+        ([{"name": "x" * 101}], "The name of part 1 is longer than 100 characters"),
+        (
+            [{"name": "a"}, {"name": "b", "quantity": 0}],
+            "The quantity of part 2 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": "2"}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": float("nan")}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": True}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": 10001}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        ([{"name": "a", "ref": 5}], "The part number or link of part 1 must be text"),
+        (
+            [{"name": "a", "ref": "x" * 301}],
+            "The part number or link of part 1 is longer than 300 characters",
+        ),
+    ],
+)
+def test_wrong_parts_are_reported(parts, message):
+    assert errors(valid(parts=parts)) == [message]
+
+
+def test_done_takes_the_parts_used():
+    note, doneAt, parts = validateDone({"parts": [{"name": " Nozzle ", "quantity": 1}]})
+    assert parts == [{"name": "Nozzle", "quantity": 1.0, "ref": ""}]
+    # An empty list says no part was used, none leaves it to the task.
+    assert validateDone({"parts": []})[2] == []
+    assert validateDone({"parts": None})[2] is None
+    with pytest.raises(TaskValidationError):
+        validateDone({"parts": [{"quantity": 1}]})

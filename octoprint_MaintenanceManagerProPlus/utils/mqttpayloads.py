@@ -175,6 +175,14 @@ def tasksMessage(states, forecasts=None):
             "recurring": bool(task.get("recurring")),
             "alerts": bool(task.get("alerts")),
             "since": isoDate(task.get("since")),
+            "parts": [
+                {
+                    "name": part.get("name"),
+                    "quantity": part.get("quantity"),
+                    "ref": part.get("ref") or "",
+                }
+                for part in task.get("parts") or []
+            ],
         }
     return {
         "due": len(counts["due"]),
@@ -188,8 +196,19 @@ def tasksMessage(states, forecasts=None):
 
 
 def tasksSignature(states):
-    """What sends the tasks message at once: names, states and completions."""
-    return tuple((task["id"], task["name"], taskStatus(task)) for task in states)
+    """What sends the tasks message at once: names, states, completions and parts."""
+    return tuple(
+        (
+            task["id"],
+            task["name"],
+            taskStatus(task),
+            tuple(
+                (part.get("name"), part.get("quantity"), part.get("ref"))
+                for part in task.get("parts") or []
+            ),
+        )
+        for task in states
+    )
 
 
 def alertMessage(alert):

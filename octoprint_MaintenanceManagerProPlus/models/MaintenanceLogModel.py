@@ -24,6 +24,8 @@ class MaintenanceLogModel(BaseModel):
     note = TextField(default="")
     noteDelta = TextField(default="")
     noteHtml = TextField(default="")
+    # Parts used that time, as a JSON list like the task's.
+    parts = TextField(default="[]")
     # What the task used since it was last done (or added): its counter and the time.
     counter = CharField(null=True)
     counterUsed = FloatField(null=True)  # seconds or mm, like the counter

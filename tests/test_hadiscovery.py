@@ -58,6 +58,7 @@ STATES = [
         "completed": None,
         "since": datetime(2026, 11, 1),
         "state": state("due", 1.02),
+        "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
     },
     {
         "id": 3,
@@ -172,7 +173,9 @@ def test_tasks_message():
         "recurring": True,
         "alerts": True,
         "since": local(datetime(2026, 11, 1)),
+        "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
     }
+    assert message["tasks"]["3"]["parts"] == []
     assert message["tasks"]["4"]["status"] == "completed"
     assert message["tasks"]["4"]["progress"] is None
     assert message["tasks"]["3"]["due_at"] is None
@@ -185,6 +188,17 @@ def test_the_tasks_signature_ignores_the_progress():
 
     assert mqttpayloads.tasksSignature(moved) == signature
     assert mqttpayloads.tasksSignature(renamed) != signature
+
+
+def test_the_tasks_signature_follows_the_parts():
+    more = [dict(STATES[0], parts=STATES[0]["parts"] * 2)] + STATES[1:]
+    counted = [
+        dict(STATES[0], parts=[{**STATES[0]["parts"][0], "quantity": 2.0}])
+    ] + STATES[1:]
+    signature = mqttpayloads.tasksSignature(STATES)
+
+    assert mqttpayloads.tasksSignature(more) != signature
+    assert mqttpayloads.tasksSignature(counted) != signature
 
 
 def test_alert_message_is_a_home_assistant_event():

@@ -180,6 +180,10 @@
                             <span class="mmpp-task-since muted">
                                 {{ _("Since") }} <span data-bind="text: $root.formatSince(task.since)"></span>
                             </span>
+                            <span class="mmpp-task-parts muted"
+                                  data-bind="visible: partsText">
+                                <i class="fas fa-box-open"></i> <span data-bind="text: partsText"></span>
+                            </span>
                         </td>
                         <td class="mmpp-task-progress" data-bind="foreach: parts">
                             <div class="mmpp-task-part">
@@ -260,7 +264,12 @@
                             <span class="label"
                                   data-bind="visible: !recurring">{{ _("one-time") }}</span>
                         </td>
-                        <td class="mmpp-history-used" data-bind="text: used"></td>
+                        <td class="mmpp-history-used">
+                            <span data-bind="text: used"></span>
+                            <span class="mmpp-history-parts muted"
+                                  data-bind="visible: partItems.length, template: {name: 'mmpp_part_items_compact', data: partItems}">
+                            </span>
+                        </td>
                         <td class="mmpp-note-html"
                             data-bind="html: $root.noteHtml(note, noteHtml)"></td>
                         <td class="mmpp-task-actions"
@@ -390,6 +399,49 @@
                     </div>
                 </div>
                 <div class="control-group">
+                    <label class="control-label">{{ _("Parts") }}</label>
+                    <div class="controls mmpp-part-list">
+                        <!-- ko foreach: parts -->
+                        <div class="mmpp-part-row">
+                            <div class="input-append">
+                                <input type="text"
+                                       class="mmpp-part-quantity"
+                                       inputmode="decimal"
+                                       aria-label="{{ _('Quantity') }}"
+                                       title="{{ _('Quantity') }}"
+                                       data-bind="value: quantity">
+                                <span class="add-on">×</span>
+                            </div>
+                            <input type="text"
+                                   class="mmpp-part-name"
+                                   list="mmpp_part_names"
+                                   maxlength="100"
+                                   placeholder="{{ _('Part') }}"
+                                   aria-label="{{ _('Part') }}"
+                                   data-bind="value: name">
+                            <input type="text"
+                                   class="mmpp-part-ref"
+                                   maxlength="300"
+                                   placeholder="{{ _('Part number or link') }}"
+                                   aria-label="{{ _('Part number or link') }}"
+                                   data-bind="value: ref">
+                            <button type="button"
+                                    class="btn btn-mini"
+                                    title="{{ _('Remove part') }}"
+                                    data-bind="click: $root.removeTaskPart">
+                                <i class="fas fa-xmark"></i>
+                            </button>
+                        </div>
+                        <!-- /ko -->
+                        <button type="button"
+                                class="btn btn-small"
+                                data-bind="click: $root.addTaskPart">
+                            <i class="fas fa-plus"></i> {{ _("Add part") }}
+                        </button>
+                        <span class="help-block">{{ _("What the task uses, such as a nozzle or a belt. Done offers them as the parts used.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group">
                     <label class="control-label">{{ _("Notes") }}</label>
                     <div class="controls">
                         <div class="mmpp-note-editor">
@@ -468,6 +520,11 @@
                 <dd data-bind="text: duration">
                 </dd>
                 <!-- /ko -->
+                <!-- ko if: partItems.length -->
+                <dt>{{ _("Parts") }}</dt>
+                <dd data-bind="template: {name: 'mmpp_part_items', data: partItems}">
+                </dd>
+                <!-- /ko -->
                 <!-- ko if: notes -->
                 <dt>{{ _("Notes") }}</dt>
                 <dd class="mmpp-note-html" data-bind="html: notes">
@@ -484,6 +541,11 @@
                 <dt>{{ _("Used") }}</dt>
                 <dd data-bind="text: used">
                 </dd>
+                <!-- ko if: partItems.length -->
+                <dt>{{ _("Parts used") }}</dt>
+                <dd data-bind="template: {name: 'mmpp_part_items', data: partItems}">
+                </dd>
+                <!-- /ko -->
                 <!-- ko if: note -->
                 <dt>{{ _("Note") }}</dt>
                 <dd class="mmpp-note-html" data-bind="html: note">
@@ -540,6 +602,54 @@
                     </div>
                 </div>
                 <div class="control-group">
+                    <label class="control-label">{{ _("Parts used") }}</label>
+                    <div class="controls mmpp-part-list">
+                        <!-- ko foreach: parts -->
+                        <div class="mmpp-part-row">
+                            <input type="checkbox"
+                                   class="mmpp-part-used"
+                                   aria-label="{{ _('Used') }}"
+                                   title="{{ _('Used') }}"
+                                   data-bind="checked: used">
+                            <div class="input-append">
+                                <input type="text"
+                                       class="mmpp-part-quantity"
+                                       inputmode="decimal"
+                                       aria-label="{{ _('Quantity') }}"
+                                       title="{{ _('Quantity') }}"
+                                       data-bind="value: quantity, enable: used">
+                                <span class="add-on">×</span>
+                            </div>
+                            <input type="text"
+                                   class="mmpp-part-name"
+                                   list="mmpp_part_names"
+                                   maxlength="100"
+                                   placeholder="{{ _('Part') }}"
+                                   aria-label="{{ _('Part') }}"
+                                   data-bind="value: name, enable: used">
+                            <input type="text"
+                                   class="mmpp-part-ref"
+                                   maxlength="300"
+                                   placeholder="{{ _('Part number or link') }}"
+                                   aria-label="{{ _('Part number or link') }}"
+                                   data-bind="value: ref, enable: used">
+                            <button type="button"
+                                    class="btn btn-mini"
+                                    title="{{ _('Remove part') }}"
+                                    data-bind="click: $root.removeDonePart">
+                                <i class="fas fa-xmark"></i>
+                            </button>
+                        </div>
+                        <!-- /ko -->
+                        <button type="button"
+                                class="btn btn-small"
+                                data-bind="click: $root.addDonePart">
+                            <i class="fas fa-plus"></i> {{ _("Add part") }}
+                        </button>
+                        <span class="help-block">{{ _("Kept in the task history. Untick what was not used; the task keeps its own list.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group">
                     <label class="control-label">{{ _("Note") }}</label>
                     <div class="controls">
                         <div class="mmpp-note-editor">
@@ -566,4 +676,30 @@
             </button>
         </div>
     </div>
+
+    <datalist id="mmpp_part_names" data-bind="foreach: partNames">
+        <option data-bind="value: $data"></option>
+    </datalist>
+
+    <script type="text/html" id="mmpp_part_items">
+        <ul class="unstyled mmpp-part-items" data-bind="foreach: $data">
+            <li>
+                <span data-bind="text: text"></span>
+                <!-- ko if: link -->
+                <a target="_blank" rel="noopener noreferrer" data-bind="attr: {href: link}, text: ref"></a>
+                <!-- /ko -->
+                <!-- ko if: !link && ref -->
+                <span class="muted" data-bind="text: ref"></span>
+                <!-- /ko -->
+            </li>
+        </ul>
+    </script>
+
+    <script type="text/html" id="mmpp_part_items_compact">
+        <i class="fas fa-box-open"></i>
+        <!-- ko foreach: $data -->
+        <span class="mmpp-part-item"
+              data-bind="attr: {title: link ? null : ref || null}"><span data-bind="text: text"></span><!-- ko if: link --> <a target="_blank" rel="noopener noreferrer" data-bind="attr: {href: link, title: link}"><i class="fas fa-arrow-up-right-from-square"></i></a><!-- /ko --><span data-bind="visible: $index() < $parent.length - 1">,</span></span>
+        <!-- /ko -->
+    </script>
 </div>

@@ -271,6 +271,7 @@ TASK = {
     "notes": "0.4 mm brass",
     "notesDelta": "",
     "notesHtml": "",
+    "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
     "recurring": True,
     "completed": None,
     "alerts": True,
@@ -405,6 +406,7 @@ def test_done_sets_the_reference_and_logs_in_one_go(tmp_path):
             "note": "swapped",
             "noteDelta": "",
             "noteHtml": "",
+            "parts": [],
             "counter": "heater:tool0",
             "counterUsed": 1000.0,
             "secondsUsed": 7200.0,
@@ -568,11 +570,18 @@ def make_scheme_4_database(folder):
     manager.close()
     connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
     with connection:
-        for column in ("alerts", "alertedStatus", "alertedAt", "notesDelta", "notesHtml"):
+        for column in (
+            "alerts",
+            "alertedStatus",
+            "alertedAt",
+            "notesDelta",
+            "notesHtml",
+            "parts",
+        ):
             connection.execute(
                 "ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN %s" % column
             )
-        for column in ("noteDelta", "noteHtml"):
+        for column in ("noteDelta", "noteHtml", "parts"):
             connection.execute(
                 "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
             )
@@ -602,7 +611,7 @@ def test_a_scheme_4_database_gets_the_alert_columns(tmp_path, caplog):
         in caplog.text
     )
     assert {"alerts", "alertedStatus", "alertedAt"} <= set(task_columns(tmp_path))
-    assert manager.loadTasks() == [{**TASK, "id": taskId}]
+    assert manager.loadTasks() == [{**TASK, "parts": [], "id": taskId}]
     assert manager.loadCounters() == VALUES
     # The new columns take values like any other.
     updated = manager.updateTask(
@@ -1206,11 +1215,11 @@ def test_a_scheme_12_database_gets_the_formatted_note_columns(tmp_path, caplog):
     manager.close()
     connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
     with connection:
-        for column in ("notesDelta", "notesHtml"):
+        for column in ("notesDelta", "notesHtml", "parts"):
             connection.execute(
                 "ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN %s" % column
             )
-        for column in ("noteDelta", "noteHtml"):
+        for column in ("noteDelta", "noteHtml", "parts"):
             connection.execute(
                 "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
             )
@@ -1222,11 +1231,15 @@ def test_a_scheme_12_database_gets_the_formatted_note_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 13" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert {"notesDelta", "notesHtml"} <= set(task_columns(tmp_path))
     assert {"noteDelta", "noteHtml"} <= set(log_columns(tmp_path))
     # Older notes stay plain text.
-    assert manager.loadTasks() == [{**TASK, "id": taskId}]
+    assert manager.loadTasks() == [{**TASK, "parts": [], "id": taskId}]
     assert manager.loadLog()[0]["note"] == "swapped"
     assert manager.loadLog()[0]["noteHtml"] == ""
 
@@ -1257,3 +1270,63 @@ def test_formatted_notes_round_trip(tmp_path):
         '{"ops":[{"insert":"new\\n"}]}',
         "<p><em>new</em></p>",
     )
+
+
+def test_a_scheme_13_database_gets_the_part_columns(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("swapped"), {})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN parts")
+        connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN parts")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='13' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 14" in caplog.text
+    assert "parts" in task_columns(tmp_path)
+    assert "parts" in log_columns(tmp_path)
+    # Older tasks and log entries have no parts.
+    assert manager.loadTasks() == [{**TASK, "parts": [], "id": taskId}]
+    assert manager.loadLog()[0]["parts"] == []
+    # The new columns take parts like any other field.
+    parts = [{"name": "PTFE tube", "quantity": 0.5, "ref": ""}]
+    assert manager.updateTask(taskId, {"parts": parts})["parts"] == parts
+
+
+def test_parts_round_trip_in_tasks_and_the_log(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    used = [
+        {"name": "Nozzle 0.4", "quantity": 2.0, "ref": "https://example.com/nozzle"},
+        {"name": "Thermal paste", "quantity": 1.0, "ref": ""},
+    ]
+
+    manager.markTaskDone(taskId, {}, entry("swapped", parts=used), {})
+    manager.close()
+
+    manager = open_manager(tmp_path)
+    assert manager.loadTasks()[0]["parts"] == TASK["parts"]
+    assert manager.loadLog()[0]["parts"] == used
+
+
+def test_a_damaged_part_list_reads_as_no_parts(tmp_path):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("swapped"), {})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("UPDATE mmpp_maintenancetaskmodel SET parts='[{broken'")
+        connection.execute("UPDATE mmpp_maintenancelogmodel SET parts='{\"name\": 1}'")
+    connection.close()
+
+    manager = open_manager(tmp_path)
+    assert manager.loadTasks()[0]["parts"] == []
+    assert manager.loadLog()[0]["parts"] == []

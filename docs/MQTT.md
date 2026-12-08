@@ -79,7 +79,8 @@ job, with `since` for the last reset. A reset is published at once.
 
 The task states, by task id; a completed one-time task has the status `completed`.
 `progress` is the share of the interval used, `due_at` when the task falls due
-(`projected` when worked out from the average use):
+(`projected` when worked out from the average use), `parts` the parts the task uses
+(`ref` is the part number or link, empty if none):
 
 ```json
 {
@@ -98,7 +99,8 @@ The task states, by task id; a completed one-time task has the status `completed
       "counter": "heater:tool0",
       "recurring": true,
       "alerts": true,
-      "since": "2026-11-01T00:00:00+01:00"
+      "since": "2026-11-01T00:00:00+01:00",
+      "parts": [{"name": "Nozzle 0.4", "quantity": 1, "ref": "E3D-V6-04"}]
     }
   },
   "_timestamp": 1764347000.5

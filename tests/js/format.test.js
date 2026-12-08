@@ -1645,3 +1645,91 @@ test("an empty job report says that nothing was counted", () => {
     );
     assert.equal(format.jobReportText(null, REPORT_OPTIONS), "");
 });
+
+test("part quantities show up to three decimals in the locale", () => {
+    assert.equal(format.formatQuantity(1, "en"), "1");
+    assert.equal(format.formatQuantity(0.5, "de"), "0,5");
+    assert.equal(format.formatQuantity(1.23456, "en"), "1.235");
+    assert.equal(format.formatQuantity(undefined, "en"), "1");
+});
+
+test("only http and https part references become links", () => {
+    assert.equal(
+        format.partLink(" https://example.com/nozzle "),
+        "https://example.com/nozzle"
+    );
+    assert.equal(format.partLink("HTTP://example.com"), "HTTP://example.com");
+    assert.equal(format.partLink("E3D-V6-04"), null);
+    assert.equal(format.partLink("javascript:alert(1)"), null);
+    assert.equal(format.partLink("www.example.com"), null);
+    assert.equal(format.partLink("https://exa mple.com"), null);
+    assert.equal(format.partLink(""), null);
+});
+
+test("parts read as one line and as items", () => {
+    const parts = [
+        {name: "Nozzle 0.4", quantity: 2, ref: "https://example.com/n"},
+        {name: "PTFE tube", quantity: 0.5, ref: "PT-50"}
+    ];
+    assert.equal(format.partsText(parts, "en"), "2× Nozzle 0.4, 0.5× PTFE tube");
+    assert.equal(format.partsText([], "en"), "");
+    assert.equal(format.partsText(undefined, "en"), "");
+    assert.deepEqual(format.partItems(parts, "de"), [
+        {
+            text: "2× Nozzle 0.4",
+            ref: "https://example.com/n",
+            link: "https://example.com/n"
+        },
+        {text: "0,5× PTFE tube", ref: "PT-50", link: null}
+    ]);
+});
+
+test("dialog part rows are cleaned up for the server", () => {
+    assert.deepEqual(
+        format.cleanParts([
+            {quantity: " 2 ", name: " Nozzle ", ref: " N-1 ", used: true},
+            {quantity: "0,5", name: "PTFE", ref: ""},
+            {quantity: "", name: "Grease", ref: ""},
+            {quantity: "1", name: " ", ref: " "},
+            {quantity: "1", name: "Belt", ref: "", used: false},
+            {quantity: "two", name: "Screw", ref: ""},
+            {quantity: "1", name: "", ref: "only a number"}
+        ]),
+        [
+            {name: "Nozzle", quantity: 2, ref: "N-1"},
+            {name: "PTFE", quantity: 0.5, ref: ""},
+            {name: "Grease", quantity: 1, ref: ""},
+            {name: "Screw", quantity: "two", ref: ""},
+            {name: "", quantity: 1, ref: "only a number"}
+        ]
+    );
+    assert.deepEqual(format.cleanParts(undefined), []);
+});
+
+test("part names come from tasks and history once, sorted", () => {
+    assert.deepEqual(
+        format.partNames(
+            [{parts: [{name: "Nozzle"}, {name: "belt"}]}, {}],
+            [{parts: [{name: " nozzle "}, {name: "Grease"}]}]
+        ),
+        ["belt", "Grease", "Nozzle"]
+    );
+});
+
+test("task and history rows carry their parts", () => {
+    const parts = [{name: "Nozzle", quantity: 1, ref: ""}];
+    const rows = format.taskRows([{id: 1, name: "Swap", parts: parts, state: {}}], {
+        labels: {},
+        locale: "en"
+    });
+    assert.equal(rows[0].partsText, "1× Nozzle");
+    const history = format.historyRows(
+        [
+            {id: 1, taskId: 1, taskName: "Swap", parts: parts},
+            {id: 2, taskId: 1, taskName: "Swap"}
+        ],
+        {labels: {}, locale: "en", tasks: []}
+    );
+    assert.deepEqual(history[0].partItems, [{text: "1× Nozzle", ref: "", link: null}]);
+    assert.deepEqual(history[1].partItems, []);
+});

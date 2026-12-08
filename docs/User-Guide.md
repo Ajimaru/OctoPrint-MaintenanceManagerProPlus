@@ -76,8 +76,8 @@ it runs on:
 Sources read from the printer count nothing while it is disconnected. The filter's run
 time is a counter like any other: it shows in the navbar, the Maintenance tab (lifetime,
 job and trips), MQTT and Home Assistant, and maintenance tasks can use it. With *Replace
-after* the printer setup adds a recurring task on it right away; *Done* on that task means
-the filter was replaced.
+after* the printer setup adds a recurring task on it right away, with one filter of that
+name as its part; *Done* on that task means the filter was replaced.
 
 ### Travel
 
@@ -198,12 +198,16 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
 | Alerts | off: no notice and no print start warning for this task; it still shows when due |
 | Takes about | how long the work takes, in minutes |
+| Parts | what the task uses: quantity, name and an optional part number or shop link (`http://` or `https://` links open in a new tab); names used before are offered while typing |
 | Notes | text with bold, italic, underline, colours, lists and links |
 
-A new task counts from now; for the days you can enter when it was last done.
+A new task counts from now; for the days you can enter when it was last done. The task
+list shows the parts under the task name.
 
-**Done** asks for the day (today or earlier) and an optional note, formatted like the task
-notes:
+**Done** asks for the day (today or earlier), the parts used and an optional note,
+formatted like the task notes. The parts used start as the task's list: untick a part that
+was not used, change its quantity, or add one. They go to the history; the task keeps its
+own list.
 
 ![Done dialog of a recurring task](../assets/img/done-dialog.png)
 
@@ -218,8 +222,8 @@ notes:
 ![Task history sub-tab](../assets/img/task-history.png)
 
 Every *Done* goes to the history with what the task used since it was last done (or
-added), such as `312 h Hotend heater · 41 d`. The history can be narrowed to one task and
-keeps its entries when the task is deleted.
+added), such as `312 h Hotend heater · 41 d`, and the parts used, if any. The history can be
+narrowed to one task and keeps its entries when the task is deleted.
 
 ### Schedule
 

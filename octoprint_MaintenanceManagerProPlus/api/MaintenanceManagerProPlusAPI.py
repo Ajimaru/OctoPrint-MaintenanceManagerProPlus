@@ -2,6 +2,7 @@ import math
 
 import flask
 import octoprint.plugin
+from flask_login import current_user
 from octoprint.access.permissions import Permissions
 
 from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
@@ -130,6 +131,17 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "recurring": entry["recurring"],
         }
 
+    @staticmethod
+    def maintenanceModePayload(state):
+        """The maintenance mode for the UI; since is the last switch, user who made it."""
+        if not state:
+            return {"active": False, "since": None, "user": None}
+        return {
+            "active": bool(state["active"]),
+            "since": timestamp(state["since"]),
+            "user": state["user"],
+        }
+
     def tasksPayload(self, states):
         return [self.taskPayload(task) for task in states]
 
@@ -144,6 +156,13 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     def _canManage(self):
         return Permissions.PLUGIN_MAINTENANCEMANAGERPROPLUS_MANAGE.can()
+
+    @staticmethod
+    def _currentUserName():
+        try:
+            return current_user.get_name()
+        except Exception:
+            return None
 
     def _requireManage(self):
         if not self._canManage():
@@ -194,8 +213,37 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
                 "filters": self.filterInfo(),
+                "maintenanceMode": self.maintenanceModeInfo(),
             }
         )
+
+    # ~~ maintenance mode
+
+    @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["GET"])
+    def getMaintenanceMode(self):
+        return flask.jsonify(
+            {
+                "maintenanceMode": self.maintenanceModeInfo(),
+                "canManage": self._canManage(),
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["POST"])
+    def switchMaintenanceMode(self):
+        self._requireManage()
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return self._errors(["The maintenance mode is not ready yet"], 503)
+        data = flask.request.get_json(silent=True)
+        on = data.get("on") if isinstance(data, dict) else None
+        if not isinstance(on, bool):
+            return self._errors(["on must be true or false"])
+        try:
+            service.set(on, user=self._currentUserName())
+        except Exception:
+            self._logger.exception("Switching the maintenance mode failed")
+            return self._errors(["The maintenance mode could not be saved"], 500)
+        return flask.jsonify({"maintenanceMode": self.maintenanceModeInfo()})
 
     # ~~ printer setup
 

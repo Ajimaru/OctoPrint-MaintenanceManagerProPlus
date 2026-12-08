@@ -60,6 +60,16 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         );
     };
 
+    /**
+     * Switches the maintenance mode; answers with its new state.
+     *
+     * @param {boolean} on - Whether print starts are blocked.
+     * @returns {Promise} Request.
+     */
+    this.setMaintenanceMode = function (on) {
+        return OctoPrint.postJson(url("maintenancemode"), {on: Boolean(on)});
+    };
+
     // ~~ maintenance tasks; each change answers with the new task list
 
     /**

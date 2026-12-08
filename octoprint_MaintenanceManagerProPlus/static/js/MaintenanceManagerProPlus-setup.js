@@ -540,13 +540,28 @@
         });
     }
 
+    // Air filter run times are entered in the picked time unit; automatic is hours.
+    var HOURS_PER_UNIT = {min: 1 / 60, h: 1, d: 24};
+
     /**
-     * Reads a number of hours as typed; a decimal comma is taken as well.
+     * The unit of the air filter run times for the time unit setting.
+     *
+     * @param {string} setting - Time unit setting ("dhms", "hms", "min", "h", "d").
+     * @returns {string} `min`, `h` or `d`.
+     */
+    function filterTimeUnit(setting) {
+        return Object.prototype.hasOwnProperty.call(HOURS_PER_UNIT, setting)
+            ? setting
+            : "h";
+    }
+
+    /**
+     * Reads a run time as typed; a decimal comma is taken as well.
      *
      * @param {*} value - Input.
-     * @returns {number|null|undefined} Hours, null when empty, undefined when invalid.
+     * @returns {number|null|undefined} Number, null when empty, undefined when invalid.
      */
-    function parseHours(value) {
+    function parseAmount(value) {
         if (value === null || value === undefined || String(value).trim() === "") {
             return null;
         }
@@ -558,12 +573,13 @@
      * The request of the air filter editor, or the problems with it.
      *
      * @param {Object} fields - name, place, source, ref and, for a new filter,
-     *     replaceHours, alreadyRanHours and taskName.
+     *     replaceAfter, alreadyRan (in unit) and taskName.
      * @param {boolean} isNew - Whether the filter is added.
      * @param {function(string): string} t - gettext.
+     * @param {string} [unit] - Unit of the run times: `min`, `h` (default) or `d`.
      * @returns {{body: Object, errors: string[]}} Request body and problems.
      */
-    function filterRequest(fields, isNew, t) {
+    function filterRequest(fields, isNew, t, unit) {
         t = t || identity;
         var errors = [];
         var name = String(fields.name || "").trim();
@@ -577,17 +593,18 @@
             ref: fields.source === "fan" || fields.source === "heater" ? fields.ref : null
         };
         if (isNew) {
-            var replace = parseHours(fields.replaceHours);
-            var ran = parseHours(fields.alreadyRanHours);
+            var hours = HOURS_PER_UNIT[filterTimeUnit(unit)];
+            var replace = parseAmount(fields.replaceAfter);
+            var ran = parseAmount(fields.alreadyRan);
             if (replace === undefined || replace === 0) {
-                errors.push(t("Replace after: enter a number of hours above 0"));
+                errors.push(t("Replace after: enter a number above 0"));
             }
             if (ran === undefined) {
-                errors.push(t("Already ran: enter a number of hours"));
+                errors.push(t("Already ran: enter a number"));
             }
             if (replace) {
-                body.replaceAfterHours = replace;
-                body.alreadyRanHours = ran || 0;
+                body.replaceAfterHours = replace * hours;
+                body.alreadyRanHours = (ran || 0) * hours;
                 body.taskName =
                     String(fields.taskName || "").trim() ||
                     fill(t("Replace %(name)s"), {name: name});
@@ -816,8 +833,8 @@
             place: ko.observable(""),
             source: ko.observable("manual"),
             ref: ko.observable(null),
-            replaceHours: ko.observable(""),
-            alreadyRanHours: ko.observable(""),
+            replaceAfter: ko.observable(""),
+            alreadyRan: ko.observable(""),
             taskName: ko.observable(""),
             errors: ko.observable([]),
             saving: ko.observable(false),
@@ -826,6 +843,10 @@
         };
         editor.isNew = ko.pureComputed(function () {
             return editor.id() === null;
+        });
+        // Follows the time unit as picked in the dialog, saved or not.
+        editor.unit = ko.pureComputed(function () {
+            return filterTimeUnit(unwrap(setting("timeUnit")));
         });
         editor.title = ko.pureComputed(function () {
             return editor.isNew() ? t("Add air filter") : t("Edit air filter");
@@ -863,8 +884,8 @@
             editor.place(values.place || "");
             editor.source(values.source || "manual");
             editor.ref(values.ref || null);
-            editor.replaceHours("");
-            editor.alreadyRanHours(values.alreadyRanHours || "");
+            editor.replaceAfter("");
+            editor.alreadyRan(values.alreadyRan || "");
             editor.taskName("");
             editor.errors([]);
             editor.saving(false);
@@ -893,7 +914,8 @@
                     suggestion.source === "printerCounter" &&
                     typeof seconds === "number"
                 ) {
-                    values.alreadyRanHours = String(Math.round(seconds / 36) / 100);
+                    var hours = seconds / 3600 / HOURS_PER_UNIT[editor.unit()];
+                    values.alreadyRan = String(Math.round(hours * 100) / 100);
                 }
             }
             openEditor(values);
@@ -929,12 +951,13 @@
                     place: editor.place(),
                     source: editor.source(),
                     ref: editor.ref(),
-                    replaceHours: editor.replaceHours(),
-                    alreadyRanHours: editor.alreadyRanHours(),
+                    replaceAfter: editor.replaceAfter(),
+                    alreadyRan: editor.alreadyRan(),
                     taskName: editor.taskName()
                 },
                 editor.isNew(),
-                t
+                t,
+                editor.unit()
             );
             if (request.errors.length) {
                 editor.errors(request.errors);
@@ -1069,7 +1092,8 @@
         sourceOptions: sourceOptions,
         refOptions: refOptions,
         filterSourceText: filterSourceText,
-        parseHours: parseHours,
+        filterTimeUnit: filterTimeUnit,
+        parseAmount: parseAmount,
         filterRequest: filterRequest,
         warningTexts: warningTexts,
         statusView: statusView,

@@ -199,13 +199,13 @@
                                        id="mmpp_filter_replace"
                                        class="input-small"
                                        inputmode="decimal"
-                                       data-bind="textInput: replaceHours">
-                                <span class="add-on">h</span>
+                                       data-bind="textInput: replaceAfter">
+                                <span class="add-on" data-bind="text: unit"></span>
                             </div>
                             <span class="help-block">{{ _("Optional: adds a recurring maintenance task on this filter's run time. Done on that task means the filter was replaced.") }}</span>
                         </div>
                     </div>
-                    <div class="control-group" data-bind="visible: replaceHours">
+                    <div class="control-group" data-bind="visible: replaceAfter">
                         <label class="control-label"
                                for="mmpp_filter_ran">{{ _("Already ran") }}</label>
                         <div class="controls">
@@ -214,13 +214,13 @@
                                        id="mmpp_filter_ran"
                                        class="input-small"
                                        inputmode="decimal"
-                                       data-bind="textInput: alreadyRanHours">
-                                <span class="add-on">h</span>
+                                       data-bind="textInput: alreadyRan">
+                                <span class="add-on" data-bind="text: unit"></span>
                             </div>
-                            <span class="help-block">{{ _("The hours the filter in place has run so far; the task counts them.") }}</span>
+                            <span class="help-block">{{ _("How long the filter in place has run so far; the task counts it.") }}</span>
                         </div>
                     </div>
-                    <div class="control-group" data-bind="visible: replaceHours">
+                    <div class="control-group" data-bind="visible: replaceAfter">
                         <label class="control-label"
                                for="mmpp_filter_task">{{ _("Task name") }}</label>
                         <div class="controls">
@@ -263,13 +263,49 @@
                 </div>
             </div>
             <div class="control-group">
-                <label class="control-label">{{ _("Time format") }}</label>
+                <label class="control-label">{{ _("Distances") }}</label>
                 <div class="controls">
-                    <select class="input-medium"
-                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.timeFormat">
-                        <option value="dhms">1d 04h 05m 09s</option>
-                        <option value="hms">28:05:09</option>
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.distanceUnit">
+                        <option value="auto">{{ _("Automatic (mm, m, km)") }}</option>
+                        <option value="mm">mm</option>
+                        <option value="cm">cm</option>
+                        <option value="m">m</option>
+                        <option value="km">km</option>
                     </select>
+                    <span class="help-block">{{ _("Axes and motors.") }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Extrusion") }}</label>
+                <div class="controls">
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.extrusionUnit">
+                        <option value="auto">{{ _("Automatic (mm, m, km)") }}</option>
+                        <option value="mm">mm</option>
+                        <option value="cm">cm</option>
+                        <option value="m">m</option>
+                        <option value="km">km</option>
+                    </select>
+                </div>
+            </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Times") }}</label>
+                <div class="controls">
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.timeUnit">
+                        <option value="dhms">{{ _("Automatic (1d 04h 05m 09s)") }}</option>
+                        <option value="hms">{{ _("Automatic (28:05:09)") }}</option>
+                        <option value="min">min</option>
+                        <option value="h">h</option>
+                        <option value="d">d</option>
+                    </select>
+                    <span class="help-block">{{ _("Print time, heaters, fans and air filters.") }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <div class="controls">
+                    <span class="help-block">{{ _("The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance tasks, where intervals are entered in them too. Automatic tasks use hours and metres. MQTT and Home Assistant keep seconds and millimetres.") }}</span>
                 </div>
             </div>
             <div class="control-group">
@@ -318,8 +354,8 @@
         {% set mqtt_texts = {
             "description": _("The counters, the task states and the alerts."),
             "interval": _("Only changed values are sent: while printing at most once per interval, at a pause or the end of a print at once. A task that becomes due soon or due goes out at once."),
-            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan and air filter run times, a switch per air filter run by hand, tracking start, due tasks, one sensor per task and an alert event."),
-            "commands": _("Only air filters switched by hand can be switched via MQTT: ON or OFF on their filter topic. Everything else is read-only.")
+            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan and air filter run times, a switch per air filter run by hand, the maintenance mode switch, tracking start, due tasks, one sensor per task and an alert event."),
+            "commands": _("Only the maintenance mode and air filters switched by hand can be switched via MQTT: ON or OFF on their set topic. Everything else is read-only.")
         } %}
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}

@@ -129,8 +129,9 @@ def mqttTrips(trips, active=None):
     return payload
 
 
-def countersMessage(values, trips=None, active=None, filters=None):
-    """The message on the state topic; filters (plugin filterInfo) give the switches."""
+def countersMessage(values, trips=None, active=None, filters=None, maintenance=None):
+    """The message on the state topic; filters (plugin filterInfo) give the switches,
+    maintenance (True or False) the maintenance mode."""
     message = {
         "tracking_started_datetime": isoDate(values["trackingStarted"]),
         **mqttCounters(values, active),
@@ -139,6 +140,8 @@ def countersMessage(values, trips=None, active=None, filters=None):
     switches = filterSwitches(filters, active)
     if switches:
         message["filter_switch"] = switches
+    if maintenance is not None:
+        message["maintenance_mode"] = "ON" if maintenance else "OFF"
     message["_timestamp"] = time.time()
     return message
 

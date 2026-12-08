@@ -2,6 +2,7 @@ import logging
 import os
 import socket
 
+import flask
 import octoprint.plugin
 from flask_babel import gettext
 from octoprint.access import ADMIN_GROUP
@@ -20,6 +21,10 @@ from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
 from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
     JobTravelService,
 )
+from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
+    SOURCE_MQTT,
+    MaintenanceModeService,
+)
 from octoprint_MaintenanceManagerProPlus.services.MqttService import (
     DEFAULT_TOPIC,
     MqttService,
@@ -35,9 +40,14 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
+from octoprint_MaintenanceManagerProPlus.utils import printstart
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
+
+# Fired on every switch of the maintenance mode, as
+# plugin_MaintenanceManagerProPlus_maintenance_mode_changed.
+MAINTENANCE_MODE_EVENT = "maintenance_mode_changed"
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -63,14 +73,20 @@ class MaintenanceManagerProPlusPlugin(
         self.fanService = None
         self.jobTravelService = None
         self.sdUploadService = None
+        self.maintenanceModeService = None
         self._instanceName = None
 
     def initialize(self):
         self._instanceName = self._resolveInstanceName()
+        self._migrateTimeFormat()
         self.databaseManager = DatabaseManager(
             self.get_plugin_data_folder(), self._instanceName, self._logger
         )
         self.databaseManager.initialize()
+        self.maintenanceModeService = MaintenanceModeService(
+            self.databaseManager, self._logger, onChange=self._maintenanceModeChanged
+        )
+        self.maintenanceModeService.initialize()
         # Subscribed here: OctoPrint-MQTT connects later and subscribes then.
         legacyTopics = self._prepareMqttSettings()
         self.mqttService = MqttService(self, self._logger)
@@ -178,6 +194,102 @@ class MaintenanceManagerProPlusPlugin(
             return False
         return True
 
+    # ~~ maintenance mode
+
+    def maintenanceModeInfo(self):
+        """The maintenance mode for the UI: active, since and user."""
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return self.maintenanceModePayload(None)
+        return self.maintenanceModePayload(service.state())
+
+    def maintenanceModeActive(self):
+        service = getattr(self, "maintenanceModeService", None)
+        return service is not None and service.active
+
+    def set_maintenance_mode(self, on, user=None, source=SOURCE_MQTT):
+        """Switches the maintenance mode, as asked via MQTT; False if it cannot be."""
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return False
+        try:
+            service.set(on, user=user, source=source)
+        except Exception:
+            self._logger.exception("Could not switch the maintenance mode")
+            return False
+        return True
+
+    def _maintenanceModeChanged(self, state, source):
+        payload = self.maintenanceModePayload(state)
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"maintenanceMode": payload}
+        )
+        event = "plugin_%s_%s" % (self._identifier, MAINTENANCE_MODE_EVENT)
+        self._event_bus.fire(event, payload={**payload, "source": source})
+        # MQTT and Home Assistant get the switch with the next tick.
+        trackingService = getattr(self, "trackingService", None)
+        if trackingService is not None:
+            trackingService.requestPush()
+            trackingService.republish()
+
+    def _printStartBlocked(self, user=None):
+        """True while the maintenance mode blocks print starts; tells the browsers."""
+        if not self.maintenanceModeActive():
+            return False
+        self._logger.info(
+            "Blocked a print start%s: maintenance mode is on",
+            " by %s" % user if user else "",
+        )
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"printStartBlocked": {"user": user}}
+        )
+        return True
+
+    def _guardPrintStart(self):
+        """Wraps printer.start_print, which every start from OctoPrint goes through.
+
+        OctoPrint has no hook to refuse a print start. Print after select calls
+        start_print on the printer object too, so the wrapper covers it; the
+        previous binding is kept, so wrappers of other plugins stay in the chain.
+        """
+        printer = self._printer
+        original = printer.start_print
+        plugin = self
+
+        def start_print(*args, **kwargs):
+            if plugin._printStartBlocked(kwargs.get("user")):
+                return None
+            return original(*args, **kwargs)
+
+        start_print.__wrapped__ = original
+        printer.start_print = start_print
+
+    def get_before_request_handlers(self, *args, **kwargs):
+        """Refuses print starts via the API with 409 while in maintenance mode."""
+        return [self._refusePrintStartRequest]
+
+    def _refusePrintStartRequest(self):
+        # Runs before every API request: only a cheap check while the mode is off.
+        if not self.maintenanceModeActive():
+            return None
+        request = flask.request
+        endpoint = request.endpoint
+        if endpoint not in printstart.ENDPOINTS or request.method != "POST":
+            return None
+        data = None
+        values = None
+        if endpoint == printstart.UPLOAD_ENDPOINT:
+            values = request.values
+        else:
+            data = request.get_json(silent=True)
+        if not printstart.startsPrint(endpoint, request.method, data, values):
+            return None
+        self._printStartBlocked(self._currentUserName())
+        return flask.make_response(flask.jsonify({"error": printstart.MESSAGE}), 409)
+
+    def get_custom_events(self, *args, **kwargs):
+        return [MAINTENANCE_MODE_EVENT]
+
     def on_counters_changed(self, active):
         """The printer setup counts other counters now."""
         airFilterService = getattr(self, "airFilterService", None)
@@ -209,6 +321,19 @@ class MaintenanceManagerProPlusPlugin(
         self._settings.save()
         self._logger.info("Instance name for the counter database: %s", instanceName)
         return instanceName
+
+    def _migrateTimeFormat(self):
+        """Moves the time format of versions before 0.1.0a2 to the time unit."""
+        try:
+            oldFormat = self._settings.get(["timeFormat"])
+        except Exception:
+            oldFormat = None
+        if oldFormat is None:
+            return
+        if oldFormat in ("dhms", "hms"):
+            self._settings.set(["timeUnit"], oldFormat)
+        self._settings.remove(["timeFormat"])
+        self._settings.save()
 
     def instanceName(self):
         """The name of this OctoPrint instance, as kept in the database."""
@@ -249,6 +374,7 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
+        self._guardPrintStart()
         if self.airFilterService is not None:
             self.airFilterService.start()
         if self.fanService is not None:
@@ -306,6 +432,7 @@ class MaintenanceManagerProPlusPlugin(
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
                 "filters": self.filterInfo(),
+                "maintenanceMode": self.maintenanceModeInfo(),
             },
         )
 
@@ -370,6 +497,16 @@ class MaintenanceManagerProPlusPlugin(
             },
         )
 
+    def _noteMaintenancePrint(self):
+        """A print started on the printer itself while in maintenance mode: allowed,
+        but the browsers say so. Starts from OctoPrint never get this far."""
+        if not self.maintenanceModeActive():
+            return
+        self._logger.info("A print started on the printer while in maintenance mode")
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"maintenancePrintStarted": True}
+        )
+
     def on_event(self, event, payload):
         if event == Events.CONNECTED:
             if self.airFilterService is not None:
@@ -405,6 +542,7 @@ class MaintenanceManagerProPlusPlugin(
             if self.jobTravelService is not None:
                 self.jobTravelService.jobStarted()
             self.warn_at_print_start()
+            self._noteMaintenancePrint()
             return
         if event == Events.PRINT_PAUSED:
             self.trackingService.pauseTracking()
@@ -485,7 +623,8 @@ class MaintenanceManagerProPlusPlugin(
                 "name": "Manage maintenance",
                 "description": gettext(
                     "Allows to add, change, delete and complete maintenance tasks, "
-                    "to reset the trip counters and to switch air filters run by hand"
+                    "to reset the trip counters, to switch air filters run by hand "
+                    "and to switch the maintenance mode"
                 ),
                 "default_groups": [ADMIN_GROUP],
                 "roles": ["manage"],
@@ -509,8 +648,13 @@ class MaintenanceManagerProPlusPlugin(
             mqttDiscoveryPrefix=DEFAULT_PREFIX,
             # The navbar menu and the tab replace the popup; it stays as an option.
             showPopup=False,
-            # "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09
-            timeFormat="dhms",
+            # Display units of the counters and tasks; "auto" picks one per value.
+            # Distances (axes, motors) and extrusion: "auto", "mm", "cm", "m", "km".
+            distanceUnit="auto",
+            extrusionUnit="auto",
+            # Times: "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09 (both automatic),
+            # or "min", "h", "d".
+            timeUnit="dhms",
             # First day of the week in the schedule: "locale" follows OctoPrint's
             # language, else "monday" or "sunday".
             weekStart="locale",
@@ -640,4 +784,6 @@ def __plugin_load__():
         "octoprint.comm.protocol.firmware.capability_report": __plugin_implementation__.capabilityReportHook,
         "octoprint.filemanager.preprocessor": __plugin_implementation__.filePreprocessorHook,
         "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
+        "octoprint.server.api.before_request": __plugin_implementation__.get_before_request_handlers,
+        "octoprint.events.register_custom_events": __plugin_implementation__.get_custom_events,
     }

@@ -1,4 +1,18 @@
 <div class="mmpp-tab">
+    <div class="mmpp-maintenance-bar"
+         data-bind="visible: maintenanceActive() || canManage(), css: {'mmpp-maintenance-on': maintenanceActive}">
+        <i class="fas fa-screwdriver-wrench"></i>
+        <span class="mmpp-maintenance-text">
+            <strong data-bind="visible: maintenanceActive">{{ _("Maintenance mode is on: print starts are blocked.") }}</strong>
+            <span data-bind="visible: !maintenanceActive()">{{ _("Maintenance mode is off.") }}</span>
+            <span class="mmpp-maintenance-since"
+                  data-bind="text: maintenanceSince"></span>
+        </span>
+        <button type="button"
+                class="btn btn-small mmpp-maintenance-switch"
+                data-bind="visible: canManage, click: toggleMaintenanceMode, enable: !maintenanceSwitching(), text: maintenanceButtonText">
+        </button>
+    </div>
     <ul class="nav nav-tabs" id="mmpp_tabs">
         <li class="active">
             <a href="#mmpp_tab_counters" data-toggle="tab">{{ _("Counters") }}</a>

@@ -3,12 +3,13 @@
 With the [OctoPrint-MQTT](https://plugins.octoprint.org/plugins/mqtt/) plugin installed and
 **Publish via MQTT** on (see [Configuration](Configuration.md#mqtt)), the plugin publishes the
 counters, the task states and the alerts. The broker (host, login, TLS) is set in
-OctoPrint-MQTT. The only thing that can be changed via MQTT is the switch of an air filter
-run by hand.
+OctoPrint-MQTT. The only things that can be changed via MQTT are the
+[maintenance mode](User-Guide.md#maintenance-mode) and the switch of an air filter run by
+hand.
 
 Only changed values are sent: while printing at most once per *Minimum interval*, at once
 when a print is paused or ends. A task that becomes due soon or due, every change you make
-to a task, a trip reset and a switched air filter go out at once.
+to a task, a trip reset, a switched air filter and the maintenance mode go out at once.
 
 ## Topics
 
@@ -23,10 +24,11 @@ without the instance name:
 | `<t>/alert` | never | a task became due soon or due (with *Maintenance alerts* on) |
 | `<t>/status` | always | `online` while OctoPrint runs, `offline` after it stopped |
 | `<t>/filter/<id>/set` | never | subscribed: `ON` or `OFF` switches the air filter `<id>` if it is switched by hand |
+| `<t>/maintenance_mode/set` | never | subscribed: `ON` or `OFF` switches the maintenance mode |
 
 A switch command is taken on the next second, only while *Publish via MQTT* is on;
 retained commands are ignored. Anyone who can publish on the broker can switch these
-filters, so protect the broker with a login.
+filters and the maintenance mode, so protect the broker with a login.
 
 ## Payloads
 
@@ -45,6 +47,7 @@ id, dates in ISO 8601 with the local offset:
   "fan_on_time": {"fan0": 3000, "hotend0": 4100},
   "filter_on_time": {"1": 7200, "2": 3600},
   "filter_switch": {"2": "ON"},
+  "maintenance_mode": "OFF",
   "extrusion": {"tool1": 20.5},
   "tool_changes": {"tool0": 3, "tool1": 4},
   "job": {
@@ -67,8 +70,9 @@ changes per head in `tool_changes` (only with several heads) and the filament ch
 single nozzle in `filament_changes`. `motor_travel` (millimetres per motor) is there on
 CoreXY, CoreXZ and hybrid kinematics only. `filter_on_time` is there once an air filter
 is counted, also in the job and the trips; `filter_switch` (top level only) holds the
-switch of every counted air filter run by hand. Counters that are switched off are left
-out.
+switch of every counted air filter run by hand, `maintenance_mode` (top level only) is
+`ON` while print starts are blocked. Counters that are switched off are left out. The
+values stay in seconds and millimetres whatever units the UI shows.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
 job, with `since` for the last reset. A reset is published at once.
@@ -130,6 +134,7 @@ Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
   filter (seconds and millimetres; Home Assistant can show them in hours or metres), the
   tool changes per head and the filament changes, and the tracking start
 - a switch for every counted air filter run by hand, named like the filter
+- the switch *Maintenance mode*, which blocks print starts while it is on
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date

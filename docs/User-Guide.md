@@ -130,6 +130,10 @@ The gauge icon in the navbar takes the colour of the most urgent task. Its menu 
 tasks are due or due soon (a click opens the task list) and lists the lifetime counters
 with the air filters; fan times are left out. **Details…** opens the Maintenance tab.
 
+While the [maintenance mode](#maintenance-mode) is on, a wrench shows next to the gauge, and
+the menu says since when and who switched it on. With the permission *Manage maintenance*
+the menu switches it on and off.
+
 ## Maintenance tab
 
 The tab has four sub-tabs: *Counters*, *Schedule*, *Task list* and *Task history*. Values
@@ -158,7 +162,9 @@ reset would move every task. To track a part, add a task for it or use a trip.
 
 Distances show in millimetres below one metre and as metres or kilometres with three
 decimals above (`54.729 m`, `1.234 km`), with the decimal separator of OctoPrint's UI
-language. Times read `1d 04h 05m 09s`, or `28:05:09` (see [Display](Configuration.md#display)).
+language. Times read `1d 04h 05m 09s`, or `28:05:09`. Instead you can pick one unit for
+distances, one for extrusion and one for times, such as kilometres for the axes, metres
+for the filament and hours for the heaters (see [Display](Configuration.md#display)).
 
 ### Task list
 
@@ -168,8 +174,8 @@ The list shows the maintenance tasks, most urgent first, each with a progress ba
 trigger:
 
 - **Counter**: print time, a heater, a fan, an air filter, an axis, a motor, an extruder,
-  the tool or filament changes, every so many hours, metres or changes since the task was
-  last done.
+  the tool or filament changes, every so many hours, metres or changes (or the units picked
+  in [Display](Configuration.md#display)) since the task was last done.
 - **Days**: every so many days.
 - **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
   hours or every 180 days".
@@ -185,7 +191,7 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | --- | --- |
 | Name | shown everywhere, also in MQTT and Home Assistant |
 | Counter | the counter the interval runs on, or none for days only |
-| Every | the interval in the counter's unit (hours or metres) |
+| Every | the interval in the counter's unit: hours or metres, or the unit picked in [Display](Configuration.md#display) |
 | Or every … days | optional; due on whichever comes first |
 | Last done on | new tasks only: when it was last done, for the days |
 | Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
@@ -274,6 +280,39 @@ Only what use and time bring about is alerted. Your own changes, such as adding 
 is already due or making an interval shorter, are not. *Done* starts the alerts of a
 recurring task again. A task with *Alerts* turned off raises neither alerts nor a print
 start warning, but it still shows when it is due.
+
+## Maintenance mode
+
+![Bar above the Maintenance tab with the maintenance mode on](../assets/img/maintenance-tab.png)
+
+While the printer is being serviced, the maintenance mode blocks every print start from
+OctoPrint, so nobody starts a print by mistake or from afar. It is switched in the navbar
+menu, in the bar above the Maintenance tab, through the API and, with MQTT, as a switch in
+Home Assistant. Switching it needs the permission *Manage maintenance*; it stays on across
+restarts.
+
+![Navbar menu with the maintenance mode on](../assets/img/maintenance-navbar.png)
+
+What it blocks:
+
+- **Print** and **Load and Print** in OctoPrint's UI are greyed out; the tooltip of
+  **Print** says why. Should a print start from the browser some other way, a dialog says
+  the mode is on; with *Manage maintenance* it offers **Turn off and print**.
+- Starts through OctoPrint's API, such as from apps, slicers or Home Assistant's OctoPrint
+  integration: job start and restart, select or slice with print and upload with print get
+  `409 Conflict` with the message "Maintenance mode is on: print starts are blocked". An
+  upload with print is refused as a whole.
+- Starts from other plugins, which go through OctoPrint's printer: they don't start, and
+  open browsers get a notice.
+
+A print started on the printer itself (its display, Klipper's interface, the SD menu) is
+allowed: whoever stands at the printer may print a test. Open browsers get a notice once it
+runs. A print that is running when the mode is switched on goes on. The counters keep
+counting in maintenance mode, as heating or moving the printer wears it all the same.
+
+Every switch fires the OctoPrint event `plugin_MaintenanceManagerProPlus_maintenance_mode_changed`
+with `active`, `since`, `user` and `source` (`api` or `mqtt`), for example for an event
+handler that switches a light.
 
 ## Counter popup
 

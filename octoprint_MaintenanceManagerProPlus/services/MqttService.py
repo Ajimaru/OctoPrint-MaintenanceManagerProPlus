@@ -118,9 +118,17 @@ class MqttService:
         return self.core.publish(
             identity.topic,
             mqttpayloads.countersMessage(
-                values, trips, self._activeCounters(), self._filterInfo()
+                values,
+                trips,
+                self._activeCounters(),
+                self._filterInfo(),
+                self._maintenanceMode(),
             ),
         )
+
+    def _maintenanceMode(self):
+        active = getattr(self._plugin, "maintenanceModeActive", None)
+        return bool(active()) if active is not None else None
 
     def _filterInfo(self):
         filterInfo = getattr(self._plugin, "filterInfo", None)
@@ -139,15 +147,18 @@ class MqttService:
         identity = self.core.identity
         if self._subscribe is None or identity is None:
             return
-        topic = hadiscovery.filterCommandWildcard(identity)
-        if topic in self._commandTopics:
-            return
-        try:
-            self._subscribe(topic, self._onCommand)
-        except Exception as error:
-            self._logger.warning("Subscribing to %s failed: %s", topic, error)
-            return
-        self._commandTopics.add(topic)
+        for topic in (
+            hadiscovery.filterCommandWildcard(identity),
+            hadiscovery.maintenanceCommandTopic(identity),
+        ):
+            if topic in self._commandTopics:
+                continue
+            try:
+                self._subscribe(topic, self._onCommand)
+            except Exception as error:
+                self._logger.warning("Subscribing to %s failed: %s", topic, error)
+                continue
+            self._commandTopics.add(topic)
 
     def _onCommand(self, topic, payload, *args, **kwargs):
         # OctoPrint-MQTT's network thread: queue only. A retained command is stale.
@@ -161,16 +172,24 @@ class MqttService:
             topic, payload = self._commands.popleft()
             if identity is None or not self.core.enabled:
                 continue
+            maintenance = topic == hadiscovery.maintenanceCommandTopic(identity)
             filterId = hadiscovery.filterCommandId(identity, topic)
-            if filterId is None:
+            if filterId is None and not maintenance:
                 continue
             if isinstance(payload, bytes):
                 payload = payload.decode("utf-8", "replace")
             command = str(payload or "").strip().upper()
             if command not in (COMMAND_ON, COMMAND_OFF):
                 self._logger.info(
-                    "Ignored the command %r for air filter %s", command, filterId
+                    "Ignored the command %r for %s",
+                    command,
+                    "the maintenance mode" if maintenance else "air filter " + filterId,
                 )
+                continue
+            if maintenance:
+                setMode = getattr(self._plugin, "set_maintenance_mode", None)
+                if setMode is not None:
+                    setMode(command == COMMAND_ON)
                 continue
             setManual = getattr(self._plugin, "set_filter_manual", None)
             if setManual is not None:

@@ -351,7 +351,45 @@ def test_the_popup_is_off_by_default():
     defaults = plugin.get_settings_defaults()
 
     assert defaults["showPopup"] is False
-    assert defaults["timeFormat"] == "dhms"
+
+
+def test_display_units_are_automatic_by_default():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+    defaults = plugin.get_settings_defaults()
+
+    assert defaults["distanceUnit"] == "auto"
+    assert defaults["extrusionUnit"] == "auto"
+    assert defaults["timeUnit"] == "dhms"
+    assert "timeFormat" not in defaults
+
+
+@pytest.mark.parametrize("old", ["dhms", "hms"])
+def test_the_old_time_format_becomes_the_time_unit(old):
+    plugin = make_plugin(timeFormat=old)
+
+    plugin._migrateTimeFormat()
+
+    assert plugin._settings.values["timeUnit"] == old
+    assert "timeFormat" not in plugin._settings.values
+    assert plugin._settings.saved
+
+
+def test_an_unknown_old_time_format_is_only_dropped():
+    plugin = make_plugin(timeFormat="weird")
+
+    plugin._migrateTimeFormat()
+
+    assert "timeUnit" not in plugin._settings.values
+    assert "timeFormat" not in plugin._settings.values
+
+
+def test_without_an_old_time_format_nothing_is_saved():
+    plugin = make_plugin()
+
+    plugin._migrateTimeFormat()
+
+    assert not plugin._settings.saved
 
 
 def test_counters_payload_has_raw_values_and_a_unix_timestamp():
@@ -396,6 +434,7 @@ def test_push_sends_the_payload_as_plugin_message():
             "active": None,
             "fans": [],
             "filters": [],
+            "maintenanceMode": {"active": False, "since": None, "user": None},
         },
     )
 
@@ -414,6 +453,7 @@ def test_counters_api_returns_the_raw_payload():
         "active": None,
         "fans": [],
         "filters": [],
+        "maintenanceMode": {"active": False, "since": None, "user": None},
     }
 
 
@@ -429,6 +469,7 @@ def test_counters_api_before_initialisation():
         "active": None,
         "fans": [],
         "filters": [],
+        "maintenanceMode": {"active": False, "since": None, "user": None},
     }
 
 

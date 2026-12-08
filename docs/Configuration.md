@@ -89,7 +89,10 @@ The *Air filters* row lists every air filter with its counter switch and what it
 | Name, Place | how the filter is named everywhere, such as *HEPA (lid)* |
 | Runs | the source, see [Air filters](User-Guide.md#air-filters); a fan or a heater is picked from the printer setup |
 | Replace after | optional, only when adding: a recurring maintenance task on the filter's run time; needs the permission *Manage maintenance* |
-| Already ran | the hours the filter in place has run so far; the task counts them; prefilled with the printer's own counter |
+| Already ran | how long the filter in place has run so far; the task counts it; prefilled with the printer's own counter |
+
+Both run times are entered in the time unit picked in [Display](#display), in hours while
+it is automatic.
 | Task name | defaults to *Replace &lt;name&gt;* |
 
 Air filters are added, changed and deleted at once, without saving the settings. A changed
@@ -104,8 +107,16 @@ says so.
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Show the counters in a popup | off | adds a popup in the lower right corner, as in the original plugin, next to the navbar menu and the Maintenance tab |
-| Time format | `1d 04h 05m 09s` | or `28:05:09` |
+| Distances | Automatic | unit of the axes and motors: automatic (`mm` below a metre, `m`, `km` above), or always `mm`, `cm`, `m` or `km` |
+| Extrusion | Automatic | the same for the extruders |
+| Times | Automatic (`1d 04h 05m 09s`) | print time, heaters, fans and air filters: automatic as `1d 04h 05m 09s` or `28:05:09`, or always `min`, `h` or `d` |
 | Week starts on | By language | first day of the week in the schedule: by OctoPrint's UI language, Monday or Sunday |
+
+The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance
+tasks; the task dialog and the air filter editor take intervals in them too. With
+*Automatic*, tasks use hours and metres. The stored values don't change, so switching a
+unit never moves a task. MQTT and Home Assistant keep seconds and millimetres; Home
+Assistant can show another unit per entity.
 
 ## Alerts
 

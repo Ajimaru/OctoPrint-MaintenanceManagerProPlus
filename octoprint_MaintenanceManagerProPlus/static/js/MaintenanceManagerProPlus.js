@@ -11,7 +11,8 @@ $(function () {
      * Navbar menu, Maintenance tab, dialogs, alerts and popup.
      *
      * @constructor
-     * @param {Array} parameters - settingsViewModel and loginStateViewModel.
+     * @param {Array} parameters - settingsViewModel, loginStateViewModel,
+     *     printerStateViewModel and filesViewModel.
      */
     function MaintenanceManagerProPlusViewModel(parameters) {
         var PLUGIN_ID = "MaintenanceManagerProPlus"; // from setup.py plugin_identifier
@@ -45,14 +46,25 @@ $(function () {
             return settings.plugins[PLUGIN_ID];
         };
 
+        self._setting = function (name, fallback) {
+            var settings = self._pluginSettings();
+            return settings && settings[name] ? settings[name]() : fallback;
+        };
+
         self._locale = function () {
             return typeof LOCALE !== "undefined" && LOCALE ? LOCALE : undefined;
         };
 
-        self.timeFormat = ko.pureComputed(function () {
-            var settings = self._pluginSettings();
-            return settings ? settings.timeFormat() : "dhms";
-        });
+        // The picked display units; "auto" (times: "dhms" or "hms") picks per value.
+        // A function, not a computed: read inside the computeds that format, it makes
+        // them follow the settings once those are loaded.
+        self.units = function () {
+            return {
+                distance: self._setting("distanceUnit", "auto"),
+                extrusion: self._setting("extrusionUnit", "auto"),
+                time: self._setting("timeUnit", "dhms")
+            };
+        };
 
         self.labels = {
             printTime: gettext("Print time"),
@@ -93,7 +105,7 @@ $(function () {
             return format.counterRows(self.counters(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
-                timeFormat: self.timeFormat(),
+                units: self.units(),
                 active: self.activeCounters()
             });
         });
@@ -115,7 +127,7 @@ $(function () {
             return format.counterTable(self.counters(), self.trips(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
-                timeFormat: self.timeFormat(),
+                units: self.units(),
                 active: self.activeCounters()
             });
         });
@@ -199,6 +211,107 @@ $(function () {
                 : gettext("Off: click to switch on");
         };
 
+        // ~~ maintenance mode
+
+        // As sent by the server: active, since (last switch, Unix time) and user.
+        self.maintenanceMode = ko.observable({active: false, since: null, user: null});
+        self.maintenanceSwitching = ko.observable(false);
+        self.maintenanceActive = ko.pureComputed(function () {
+            return Boolean(self.maintenanceMode().active);
+        });
+
+        self._applyMaintenanceMode = function (mode) {
+            if (mode && typeof mode.active === "boolean") {
+                self.maintenanceMode(mode);
+            }
+        };
+
+        // "since 7.12.2026 14:02 (robby)"; empty while off.
+        self.maintenanceSince = ko.pureComputed(function () {
+            var mode = self.maintenanceMode();
+            if (!mode.active || !mode.since) {
+                return "";
+            }
+            var since = _.sprintf(gettext("since %(date)s"), {
+                date: formatDate(mode.since)
+            });
+            return mode.user ? since + " (" + mode.user + ")" : since;
+        });
+
+        self.maintenanceButtonText = ko.pureComputed(function () {
+            return self.maintenanceActive()
+                ? gettext("Turn off")
+                : gettext("Turn on maintenance mode");
+        });
+
+        /**
+         * Switches the maintenance mode (permission Manage maintenance).
+         *
+         * @param {boolean} on - Block print starts.
+         * @returns {Promise} Request, resolved once the new state is applied.
+         */
+        self.setMaintenanceMode = function (on) {
+            self.maintenanceSwitching(true);
+            return self.apiClient
+                .setMaintenanceMode(on)
+                .done(function (data) {
+                    self._applyMaintenanceMode(data && data.maintenanceMode);
+                })
+                .fail(function (jqXHR) {
+                    self._notifyError(jqXHR, gettext("Maintenance mode"));
+                })
+                .always(function () {
+                    self.maintenanceSwitching(false);
+                });
+        };
+
+        self.toggleMaintenanceMode = function () {
+            if (!self.canManage() || self.maintenanceSwitching()) {
+                return;
+            }
+            self.setMaintenanceMode(!self.maintenanceActive());
+        };
+
+        /**
+         * Greys out OctoPrint's print buttons while the maintenance mode is on.
+         * Wrapped before binding, so the buttons bind the wrappers; another plugin's
+         * onBeforePrintStart dialog could otherwise come first and hide ours.
+         *
+         * @param {Object} printerState - OctoPrint's printerStateViewModel.
+         * @param {Object} files - OctoPrint's filesViewModel.
+         */
+        self._guardPrintButtons = function (printerState, files) {
+            if (printerState && ko.isObservable(printerState.enablePrint)) {
+                var enablePrint = printerState.enablePrint;
+                printerState.enablePrint = ko.pureComputed(function () {
+                    return enablePrint() && !self.maintenanceActive();
+                });
+            }
+            if (printerState && ko.isObservable(printerState.titlePrintButton)) {
+                // OctoPrint sets the title itself, so writes go to its observable.
+                var title = printerState.titlePrintButton;
+                printerState.titlePrintButton = ko.pureComputed({
+                    read: function () {
+                        return self.maintenanceActive()
+                            ? gettext("Maintenance mode is on: print starts are blocked.")
+                            : title();
+                    },
+                    write: title
+                });
+            }
+            ["enablePrint", "enableSelectAndPrint"].forEach(function (name) {
+                if (files && typeof files[name] === "function") {
+                    var enable = files[name];
+                    files[name] = function () {
+                        return (
+                            !self.maintenanceActive() && enable.apply(files, arguments)
+                        );
+                    };
+                }
+            });
+        };
+        self._guardPrintButtons(parameters[2], parameters[3]);
+
         // ~~ maintenance tasks
 
         // Tasks as sent by the server, each with its due state.
@@ -213,6 +326,7 @@ $(function () {
             var rows = format.taskRows(self.tasks(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters()
             });
             // Most urgent first; tasks without a known progress last.
@@ -261,6 +375,7 @@ $(function () {
             var options = {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
@@ -340,7 +455,10 @@ $(function () {
             alerts: ko.observable(true),
             lastDone: ko.observable(""),
             errors: ko.observableArray([]),
-            saving: ko.observable(false)
+            saving: ko.observable(false),
+            // The interval as loaded, kept when it is saved unchanged, so converting
+            // to a display unit and back never shifts it.
+            loaded: null
         };
         self.editor.isNew = ko.pureComputed(function () {
             return self.editor.taskId() === null;
@@ -351,7 +469,9 @@ $(function () {
                 : gettext("Edit maintenance task");
         });
         self.editor.unit = ko.pureComputed(function () {
-            return self.editor.counter() ? format.dialogUnit(self.editor.counter()) : "";
+            return self.editor.counter()
+                ? format.dialogUnit(self.editor.counter(), self.units())
+                : "";
         });
         self.editor.counterOptions = ko.pureComputed(function () {
             var keys = self.availableCounters().slice();
@@ -394,11 +514,15 @@ $(function () {
             editor.counter(task && task.counter ? task.counter : "");
             var interval =
                 task && task.counter
-                    ? format.toDialogUnits(task.counter, task.interval)
+                    ? format.toDialogUnits(task.counter, task.interval, self.units())
                     : null;
-            editor.interval(
-                interval === null ? "" : String(Math.round(interval * 1000) / 1000)
-            );
+            var text =
+                interval === null ? "" : String(Math.round(interval * 1000) / 1000);
+            editor.interval(text);
+            editor.loaded =
+                interval === null
+                    ? null
+                    : {counter: task.counter, text: text, value: task.interval};
             editor.intervalDays(
                 task && task.intervalDays ? String(task.intervalDays) : ""
             );
@@ -428,10 +552,18 @@ $(function () {
             var editor = self.editor;
             var counter = editor.counter() || null;
             var interval = null;
-            if (counter) {
+            var loaded = editor.loaded;
+            if (
+                counter &&
+                loaded &&
+                loaded.counter === counter &&
+                String(editor.interval()).trim() === loaded.text
+            ) {
+                interval = loaded.value;
+            } else if (counter) {
                 interval = numberOrNull(editor.interval());
                 if (typeof interval === "number") {
-                    interval = format.fromDialogUnits(counter, interval);
+                    interval = format.fromDialogUnits(counter, interval, self.units());
                 }
             }
             var data = {
@@ -771,6 +903,7 @@ $(function () {
             return {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
@@ -888,6 +1021,7 @@ $(function () {
                     self.fans(data.fans || []);
                     self.filters(data.filters || []);
                 }
+                self._applyMaintenanceMode(data && data.maintenanceMode);
             });
         };
 
@@ -984,11 +1118,6 @@ $(function () {
         // A print start warning from the server this soon after this browser's own
         // dialog is about the same start.
         var PRINT_START_CONFIRM_WINDOW = 120000;
-
-        self._setting = function (name, fallback) {
-            var settings = self._pluginSettings();
-            return settings && settings[name] ? settings[name]() : fallback;
-        };
 
         self._alertsOn = function () {
             return self.loginState.loggedIn() && Boolean(self._setting("alerts", false));
@@ -1189,12 +1318,58 @@ $(function () {
 
         /**
          * Called by OctoPrint before a print starts from its UI; false holds the start
-         * back until the dialog calls callback.
+         * back until a dialog calls callback. The maintenance mode blocks the start,
+         * due tasks ask first.
          *
          * @param {function()} callback - Starts the print.
-         * @returns {(boolean|undefined)} false while the dialog asks.
+         * @returns {(boolean|undefined)} false while a dialog holds the start.
          */
         self.onBeforePrintStart = function (callback) {
+            if (self.maintenanceActive()) {
+                self._showMaintenanceStartDialog(callback);
+                return false;
+            }
+            return self._askAboutDueTasks(callback);
+        };
+
+        // Users who may switch the mode can turn it off and print in one go.
+        self._showMaintenanceStartDialog = function (callback) {
+            var title = gettext("Maintenance mode is on");
+            var text = gettext(
+                "The printer is being serviced, so print starts are blocked."
+            );
+            if (!self.canManage()) {
+                showMessageDialog({
+                    title: _.escape(title),
+                    message: _.escape(text),
+                    nofade: true
+                });
+                return;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    _.escape(text) +
+                    "</p><p>" +
+                    _.escape(gettext("Turn the maintenance mode off and print?")) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Turn off and print"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(false).done(function () {
+                        if (self._askAboutDueTasks(callback) !== false) {
+                            callback();
+                        }
+                    });
+                }
+            });
+        };
+
+        // Asks before a print starts while tasks are due; false while the dialog asks.
+        self._askAboutDueTasks = function (callback) {
             if (
                 !self.loginState.loggedIn() ||
                 !self._setting("printStartWarning", false)
@@ -1391,12 +1566,40 @@ $(function () {
             if (data.printStartWarning) {
                 self._showPrintStartWarning(data.printStartWarning);
             }
+            if (data.maintenanceMode) {
+                self._applyMaintenanceMode(data.maintenanceMode);
+            }
+            if (data.printStartBlocked && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Print start blocked"),
+                    text: _.escape(
+                        gettext("A print was not started: the maintenance mode is on.")
+                    ),
+                    type: "error"
+                });
+            }
+            if (data.maintenancePrintStarted && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Print started in maintenance mode"),
+                    text: _.escape(
+                        gettext(
+                            "A print was started on the printer itself while the maintenance mode is on."
+                        )
+                    ),
+                    type: "notice"
+                });
+            }
         };
     }
 
     OCTOPRINT_VIEWMODELS.push({
         construct: MaintenanceManagerProPlusViewModel,
-        dependencies: ["settingsViewModel", "loginStateViewModel"],
+        dependencies: [
+            "settingsViewModel",
+            "loginStateViewModel",
+            "printerStateViewModel",
+            "filesViewModel"
+        ],
         elements: [
             "#navbar_plugin_MaintenanceManagerProPlus",
             "#tab_plugin_MaintenanceManagerProPlus"
@@ -1454,6 +1657,12 @@ $(function () {
                         suffix: "filter/+/set",
                         note: gettext(
                             "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
+                        )
+                    },
+                    {
+                        suffix: "maintenance_mode/set",
+                        note: gettext(
+                            "subscribed: ON or OFF switches the maintenance mode"
                         )
                     }
                 ];

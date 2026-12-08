@@ -261,7 +261,8 @@
                                   data-bind="visible: !recurring">{{ _("one-time") }}</span>
                         </td>
                         <td class="mmpp-history-used" data-bind="text: used"></td>
-                        <td data-bind="text: note"></td>
+                        <td class="mmpp-note-html"
+                            data-bind="html: $root.noteHtml(note, noteHtml)"></td>
                         <td class="mmpp-task-actions"
                             data-bind="visible: $root.canManage">
                             <button class="btn btn-mini"
@@ -389,14 +390,11 @@
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label"
-                           for="mmpp_task_notes">{{ _("Notes") }}</label>
+                    <label class="control-label">{{ _("Notes") }}</label>
                     <div class="controls">
-                        <textarea id="mmpp_task_notes"
-                                  class="input-xlarge"
-                                  rows="3"
-                                  maxlength="2000"
-                                  data-bind="value: notes"></textarea>
+                        <div class="mmpp-note-editor">
+                            <div id="mmpp_task_notes"></div>
+                        </div>
                     </div>
                 </div>
                 <button type="submit" class="hide"></button>
@@ -472,7 +470,7 @@
                 <!-- /ko -->
                 <!-- ko if: notes -->
                 <dt>{{ _("Notes") }}</dt>
-                <dd class="mmpp-schedule-notes" data-bind="text: notes">
+                <dd class="mmpp-note-html" data-bind="html: notes">
                 </dd>
                 <!-- /ko -->
                 <dt>{{ _("Repeats") }}</dt>
@@ -488,7 +486,7 @@
                 </dd>
                 <!-- ko if: note -->
                 <dt>{{ _("Note") }}</dt>
-                <dd class="mmpp-schedule-notes" data-bind="text: note">
+                <dd class="mmpp-note-html" data-bind="html: note">
                 </dd>
                 <!-- /ko -->
                 <!-- ko if: next -->
@@ -542,14 +540,11 @@
                     </div>
                 </div>
                 <div class="control-group">
-                    <label class="control-label"
-                           for="mmpp_done_note">{{ _("Note") }}</label>
+                    <label class="control-label">{{ _("Note") }}</label>
                     <div class="controls">
-                        <textarea id="mmpp_done_note"
-                                  class="input-xlarge"
-                                  rows="3"
-                                  maxlength="2000"
-                                  data-bind="value: note"></textarea>
+                        <div class="mmpp-note-editor">
+                            <div id="mmpp_done_note"></div>
+                        </div>
                     </div>
                 </div>
                 <button type="submit" class="hide"></button>

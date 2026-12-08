@@ -1068,6 +1068,7 @@
                     taskName: entry.taskName,
                     used: usedText(entry, options),
                     note: entry.note || "",
+                    noteHtml: entry.noteHtml || "",
                     recurring: entry.recurring !== false,
                     canRepeat: canRepeat
                 };

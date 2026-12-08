@@ -20,7 +20,10 @@ class MaintenanceLogModel(BaseModel):
     taskId = IntegerField(null=True)
     taskName = CharField()
     doneAt = DateTimeField(default=datetime.datetime.now)
+    # Plain text of the note, its editor document (JSON) and its sanitized HTML.
     note = TextField(default="")
+    noteDelta = TextField(default="")
+    noteHtml = TextField(default="")
     # What the task used since it was last done (or added): its counter and the time.
     counter = CharField(null=True)
     counterUsed = FloatField(null=True)  # seconds or mm, like the counter

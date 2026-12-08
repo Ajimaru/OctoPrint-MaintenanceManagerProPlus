@@ -22,6 +22,7 @@ $(function () {
         var TASKS_TAB = "#mmpp_tab_tasks";
         var HISTORY_TAB = "#mmpp_tab_history";
         var format = MaintenanceManagerProPlusFormat;
+        var notes = MaintenanceManagerProPlusNotes;
         var self = this;
 
         self.settingsViewModel = parameters[0];
@@ -450,7 +451,6 @@ $(function () {
             interval: ko.observable(""),
             intervalDays: ko.observable(""),
             durationMinutes: ko.observable(""),
-            notes: ko.observable(""),
             recurring: ko.observable(true),
             alerts: ko.observable(true),
             lastDone: ko.observable(""),
@@ -529,7 +529,13 @@ $(function () {
             editor.durationMinutes(
                 task && task.durationMinutes ? String(task.durationMinutes) : ""
             );
-            editor.notes(task ? task.notes || "" : "");
+            if (self._taskNotes) {
+                notes.load(
+                    self._taskNotes,
+                    task ? task.notes : "",
+                    task ? task.notesDelta : ""
+                );
+            }
             editor.recurring(task ? task.recurring !== false : true);
             editor.alerts(task ? task.alerts !== false : true);
             editor.lastDone("");
@@ -566,13 +572,18 @@ $(function () {
                     interval = format.fromDialogUnits(counter, interval, self.units());
                 }
             }
+            var note = self._taskNotes
+                ? notes.read(self._taskNotes)
+                : {text: "", delta: "", html: ""};
             var data = {
                 name: editor.name(),
                 counter: counter,
                 interval: interval,
                 intervalDays: numberOrNull(editor.intervalDays()),
                 durationMinutes: numberOrNull(editor.durationMinutes()),
-                notes: editor.notes(),
+                notes: note.text,
+                notesDelta: note.delta,
+                notesHtml: note.html,
                 recurring: Boolean(editor.recurring()),
                 alerts: Boolean(editor.alerts())
             };
@@ -656,7 +667,6 @@ $(function () {
             taskId: ko.observable(null),
             name: ko.observable(""),
             recurring: ko.observable(true),
-            note: ko.observable(""),
             date: ko.observable(""),
             today: ko.observable(""),
             errors: ko.observableArray([]),
@@ -673,7 +683,9 @@ $(function () {
             self.done.taskId(row.id);
             self.done.name(row.name);
             self.done.recurring(row.recurring !== false);
-            self.done.note("");
+            if (self._doneNotes) {
+                notes.load(self._doneNotes, "", "");
+            }
             self.done.today(today);
             self.done.date(today);
             self.done.errors([]);
@@ -684,11 +696,16 @@ $(function () {
         /** Marks the task of the done dialog as done. */
         self.saveDone = function () {
             var done = self.done;
+            var note = self._doneNotes
+                ? notes.read(self._doneNotes)
+                : {text: "", delta: "", html: ""};
             done.saving(true);
             done.errors([]);
             self.apiClient
                 .markTaskDone(done.taskId(), {
-                    note: done.note(),
+                    note: note.text,
+                    noteDelta: note.delta,
+                    noteHtml: note.html,
                     doneAt: format.dateInputToTimestamp(done.date(), new Date())
                 })
                 .done(function (response) {
@@ -946,7 +963,7 @@ $(function () {
                           minutes: task.durationMinutes
                       })
                     : "",
-                notes: task.notes || "",
+                notes: notes.displayHtml(task.notes, task.notesHtml),
                 repeats:
                     task.recurring !== false
                         ? gettext("Recurring: Done starts it again")
@@ -966,7 +983,7 @@ $(function () {
                 statusText: STATUS_TEXT.done,
                 date: formatDate(entry.doneAt),
                 used: format.usedText(entry, self._formatOptions()),
-                note: entry.note || "",
+                note: notes.displayHtml(entry.note, entry.noteHtml),
                 next: open ? self._dueText(open) : ""
             };
         };
@@ -1444,6 +1461,25 @@ $(function () {
             self.schedule.firstDay.subscribe(self._reloadScheduleIfShown);
         };
 
+        /** HTML of a note for the history table. */
+        self.noteHtml = notes.displayHtml;
+
+        // The note editors; null where Quill is missing.
+        self._taskNotes = null;
+        self._doneNotes = null;
+
+        self._createNoteEditors = function () {
+            if (typeof Quill === "undefined") {
+                return;
+            }
+            var create = function (id) {
+                var element = document.getElementById(id);
+                return notes.createEditor(Quill, element, element.parentNode);
+            };
+            self._taskNotes = create("mmpp_task_notes");
+            self._doneNotes = create("mmpp_done_note");
+        };
+
         /**
          * Bootstrap modals inside the tab pane would sit in its stacking context;
          * moved nodes keep their bindings.
@@ -1452,6 +1488,7 @@ $(function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
             $(self.SCHEDULE_DIALOG).appendTo("body");
+            self._createNoteEditors();
             $('#mmpp_tabs a[href="' + SCHEDULE_TAB + '"]').on("shown", function () {
                 self.loadSchedule();
             });

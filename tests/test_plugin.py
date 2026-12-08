@@ -804,6 +804,8 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
         "since",
         "durationMinutes",
         "notes",
+        "notesDelta",
+        "notesHtml",
         "recurring",
         "completed",
         "alerts",
@@ -865,6 +867,38 @@ def test_a_one_time_task_is_completed_and_can_be_repeated(tmp_path):
     assert [(entry["note"], entry["recurring"]) for entry in log] == [("once", False)]
 
 
+def test_formatted_notes_are_stored_sanitized(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    delta = '{"ops":[{"insert":"brass","attributes":{"bold":true}},{"insert":"\\n"}]}'
+
+    task = call(
+        plugin,
+        "createTask",
+        "POST",
+        {
+            **NOZZLE,
+            "notes": "brass",
+            "notesDelta": delta,
+            "notesHtml": '<p><strong>brass</strong><img src="x" onerror="alert(1)"></p>',
+        },
+    ).get_json()["tasks"][0]
+    call(
+        plugin,
+        "markTaskDone",
+        "POST",
+        {"note": "guide", "noteHtml": '<p><a href="javascript:alert(1)">guide</a></p>'},
+        taskId=task["id"],
+    )
+
+    assert (task["notes"], task["notesDelta"], task["notesHtml"]) == (
+        "brass",
+        delta,
+        "<p><strong>brass</strong></p>",
+    )
+    entry = call(plugin, "getLog").get_json()["log"][0]
+    assert entry["noteHtml"] == "<p><span>guide</span></p>"
+
+
 def test_the_log_payload_says_what_was_used(tmp_path):
     plugin = make_task_plugin(tmp_path)
     call(plugin, "createTask", "POST", NOZZLE)
@@ -878,6 +912,8 @@ def test_the_log_payload_says_what_was_used(tmp_path):
         "taskName",
         "doneAt",
         "note",
+        "noteDelta",
+        "noteHtml",
         "counter",
         "counterUsed",
         "secondsUsed",

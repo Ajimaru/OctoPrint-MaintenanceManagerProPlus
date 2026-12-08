@@ -26,7 +26,10 @@ class MaintenanceTaskModel(BaseModel):
     # When the task was created or last done; the day interval counts from here.
     since = DateTimeField(default=datetime.datetime.now)
     durationMinutes = IntegerField(null=True)
+    # Plain text of the note, its editor document (JSON) and its sanitized HTML.
     notes = TextField(default="")
+    notesDelta = TextField(default="")
+    notesHtml = TextField(default="")
     # A one-time task (recurring False) is completed when done and leaves the task list.
     recurring = BooleanField(default=True)
     completed = DateTimeField(null=True)

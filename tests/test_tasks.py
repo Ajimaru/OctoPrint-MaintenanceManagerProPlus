@@ -178,6 +178,8 @@ def test_a_valid_task_is_cleaned_up():
         "intervalDays": 180,
         "durationMinutes": None,
         "notes": "",
+        "notesDelta": "",
+        "notesHtml": "",
         "recurring": True,
         "alerts": True,
         "lastDone": None,
@@ -283,9 +285,10 @@ def test_the_counter_of_an_edited_task_stays_allowed():
 
 
 def test_done_takes_an_optional_note_and_date():
-    assert validateDone(None) == ("", None)
+    empty = {"note": "", "noteDelta": "", "noteHtml": ""}
+    assert validateDone(None) == (empty, None)
     assert validateDone({"note": " swapped ", "doneAt": NOW - DAY}, now=NOW) == (
-        "swapped",
+        {**empty, "note": "swapped"},
         NOW - DAY,
     )
     with pytest.raises(TaskValidationError):

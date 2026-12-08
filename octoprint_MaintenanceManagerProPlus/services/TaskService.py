@@ -287,7 +287,7 @@ class TaskService:
                 raise TaskCompleted(taskId)
             entry = {
                 "doneAt": doneAt,
-                "note": note,
+                **note,
                 "counter": current["counter"],
                 "counterUsed": self._counterUsed(current, counters),
                 "secondsUsed": max(0.0, (doneAt - current["since"]).total_seconds()),

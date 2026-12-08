@@ -197,11 +197,12 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
 | Alerts | off: no notice and no print start warning for this task; it still shows when due |
 | Takes about | how long the work takes, in minutes |
-| Notes | free text |
+| Notes | text with bold, italic, underline, colours, lists and links |
 
 A new task counts from now; for the days you can enter when it was last done.
 
-**Done** asks for the day (today or earlier) and an optional note:
+**Done** asks for the day (today or earlier) and an optional note, formatted like the task
+notes:
 
 ![Done dialog of a recurring task](../assets/img/done-dialog.png)
 

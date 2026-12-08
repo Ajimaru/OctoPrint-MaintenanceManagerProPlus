@@ -269,6 +269,8 @@ TASK = {
     "since": datetime(2026, 11, 29, 10, 0, 0),
     "durationMinutes": 15,
     "notes": "0.4 mm brass",
+    "notesDelta": "",
+    "notesHtml": "",
     "recurring": True,
     "completed": None,
     "alerts": True,
@@ -401,6 +403,8 @@ def test_done_sets_the_reference_and_logs_in_one_go(tmp_path):
             "taskName": "Nozzle",
             "doneAt": doneAt,
             "note": "swapped",
+            "noteDelta": "",
+            "noteHtml": "",
             "counter": "heater:tool0",
             "counterUsed": 1000.0,
             "secondsUsed": 7200.0,
@@ -564,9 +568,13 @@ def make_scheme_4_database(folder):
     manager.close()
     connection = sqlite3.connect(os.path.join(str(folder), DATABASE_FILE_NAME))
     with connection:
-        for column in ("alerts", "alertedStatus", "alertedAt"):
+        for column in ("alerts", "alertedStatus", "alertedAt", "notesDelta", "notesHtml"):
             connection.execute(
                 "ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN %s" % column
+            )
+        for column in ("noteDelta", "noteHtml"):
+            connection.execute(
+                "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
             )
         connection.execute(
             "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE key='databaseSchemeVersion'"
@@ -1074,7 +1082,11 @@ def test_a_scheme_11_database_gets_the_maintenance_mode_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 12" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadCounters() == VALUES
     assert manager.loadMaintenanceMode() == {"active": False, "since": None, "user": None}
 
@@ -1179,3 +1191,69 @@ def test_air_filters_are_kept_apart_per_instance(tmp_path):
     assert second.loadCounters()["filterTime"] == {}
     assert second.updateFilter("1", {"name": "x"}) is None
     assert second.deleteFilter("1") is False
+
+
+def log_columns(folder):
+    return [
+        row[1] for row in query(folder, "PRAGMA table_info(mmpp_maintenancelogmodel)")
+    ]
+
+
+def test_a_scheme_12_database_gets_the_formatted_note_columns(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("swapped"), {})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        for column in ("notesDelta", "notesHtml"):
+            connection.execute(
+                "ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN %s" % column
+            )
+        for column in ("noteDelta", "noteHtml"):
+            connection.execute(
+                "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
+            )
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='12' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 13" in caplog.text
+    assert {"notesDelta", "notesHtml"} <= set(task_columns(tmp_path))
+    assert {"noteDelta", "noteHtml"} <= set(log_columns(tmp_path))
+    # Older notes stay plain text.
+    assert manager.loadTasks() == [{**TASK, "id": taskId}]
+    assert manager.loadLog()[0]["note"] == "swapped"
+    assert manager.loadLog()[0]["noteHtml"] == ""
+
+
+def test_formatted_notes_round_trip(tmp_path):
+    manager = open_manager(tmp_path)
+    formatted = {
+        "notes": "brass",
+        "notesDelta": '{"ops":[{"insert":"brass\\n"}]}',
+        "notesHtml": "<p><strong>brass</strong></p>",
+    }
+    taskId = manager.createTask({**TASK, **formatted})["id"]
+    manager.markTaskDone(
+        taskId,
+        {},
+        {
+            **entry("new"),
+            "noteDelta": '{"ops":[{"insert":"new\\n"}]}',
+            "noteHtml": "<p><em>new</em></p>",
+        },
+        {},
+    )
+
+    task = open_manager(tmp_path).loadTasks()[0]
+    assert {key: task[key] for key in formatted} == formatted
+    log = manager.loadLog()[0]
+    assert (log["noteDelta"], log["noteHtml"]) == (
+        '{"ops":[{"insert":"new\\n"}]}',
+        "<p><em>new</em></p>",
+    )

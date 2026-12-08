@@ -211,6 +211,8 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
       "since": 1764400000.0,
       "durationMinutes": 15,
       "notes": "",
+      "notesDelta": "",
+      "notesHtml": "",
       "recurring": true,
       "completed": null,
       "alerts": true,
@@ -232,7 +234,11 @@ With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `co
 or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` and `alerts`
 (both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
 `POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and
-`POST /tasks/<id>/repeat` brings back a completed one-time task. Each answers with the new
+`POST /tasks/<id>/repeat` brings back a completed one-time task. A note is plain text
+(`notes`, `note`, at most 2000 characters) with optional formatting: `notesDelta`/`noteDelta`
+is the editor document (a Quill delta as JSON) and `notesHtml`/`noteHtml` its HTML, which
+the server reduces to the editor's formatting (bold, italic, underline, colours, lists, links
+to web and mail addresses, opening in a new tab). Each answers with the new
 task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
 latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
 used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`

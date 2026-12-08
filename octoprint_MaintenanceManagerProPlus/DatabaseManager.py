@@ -38,7 +38,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 12
+CURRENT_DATABASE_SCHEME_VERSION = 13
 
 MODELS = [
     PluginMetaDataModel,
@@ -65,6 +65,8 @@ TASK_FIELDS = (
     "since",
     "durationMinutes",
     "notes",
+    "notesDelta",
+    "notesHtml",
     "recurring",
     "completed",
     "alerts",
@@ -73,12 +75,23 @@ TASK_FIELDS = (
 )
 # Task columns added by scheme 5.
 SCHEME_5_TASK_COLUMNS = ("alerts", "alertedStatus", "alertedAt")
+# Formatted note columns added by scheme 13.
+SCHEME_13_TASK_COLUMNS = ("notesDelta", "notesHtml")
+SCHEME_13_LOG_COLUMNS = ("noteDelta", "noteHtml")
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
 FILTER_FIELDS = ("name", "place", "source", "ref", "manualOn")
 # Log fields a caller passes to markTaskDone.
-LOG_FIELDS = ("doneAt", "note", "counter", "counterUsed", "secondsUsed")
+LOG_FIELDS = (
+    "doneAt",
+    "note",
+    "noteDelta",
+    "noteHtml",
+    "counter",
+    "counterUsed",
+    "secondsUsed",
+)
 # Journal files belong to their database and move with it.
 SIDE_FILE_SUFFIXES = ("-journal", "-wal", "-shm")
 
@@ -604,6 +617,8 @@ class DatabaseManager:
                     "taskName": row.taskName,
                     "doneAt": row.doneAt,
                     "note": row.note,
+                    "noteDelta": row.noteDelta,
+                    "noteHtml": row.noteHtml,
                     "counter": row.counter,
                     "counterUsed": row.counterUsed,
                     "secondsUsed": row.secondsUsed,
@@ -667,6 +682,7 @@ class DatabaseManager:
             9: self._upgradeFrom9To10,
             10: self._upgradeFrom10To11,
             11: self._upgradeFrom11To12,
+            12: self._upgradeFrom12To13,
         }
         version = fromVersion
         try:
@@ -699,15 +715,18 @@ class DatabaseManager:
         pass
 
     def _upgradeFrom4To5(self):
-        # The alert columns of the task table. A task table made by create_tables
-        # during this start has them already, so only missing ones are added.
-        table = MaintenanceTaskModel._meta.table_name
+        # The alert columns of the task table.
+        self._addMissingColumns(MaintenanceTaskModel, SCHEME_5_TASK_COLUMNS)
+
+    def _addMissingColumns(self, model, names):
+        # A table made by create_tables during this start has them already.
+        table = model._meta.table_name
         existing = {column.name for column in self._database.get_columns(table)}
-        fields = MaintenanceTaskModel._meta.fields
+        fields = model._meta.fields
         migrator = SchemaMigrator.from_database(self._database)
         operations = [
             migrator.add_column(table, fields[name].column_name, fields[name])
-            for name in SCHEME_5_TASK_COLUMNS
+            for name in names
             if fields[name].column_name not in existing
         ]
         if operations:
@@ -765,6 +784,11 @@ class DatabaseManager:
     def _upgradeFrom11To12(self):
         # The maintenance mode table is new; create_tables has already made it.
         pass
+
+    def _upgradeFrom12To13(self):
+        # Formatted notes: the editor document and its HTML, next to the plain text.
+        self._addMissingColumns(MaintenanceTaskModel, SCHEME_13_TASK_COLUMNS)
+        self._addMissingColumns(MaintenanceLogModel, SCHEME_13_LOG_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

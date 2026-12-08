@@ -378,8 +378,141 @@
     max-width: 320px;
 }
 
-.mmpp-schedule-notes {
-    white-space: pre-line;
+/* Formatted notes as shown: compact paragraphs and lists, links readable on any theme. */
+.mmpp-note-html p {
+    margin: 0 0 4px;
+}
+
+.mmpp-note-html ul,
+.mmpp-note-html ol {
+    margin: 0 0 4px 1.5em;
+}
+
+.mmpp-note-html a {
+    text-decoration: underline;
+}
+
+/* Note editor. The snow theme hardcodes a light palette; inherit from the dialog instead,
+   so it reads on light and dark themes alike. Other plugins ship their own snow
+   stylesheet into the same bundle, hence !important where colours are set. */
+.mmpp-note-editor {
+    max-width: 420px;
+}
+
+.mmpp-note-editor .ql-toolbar.ql-snow,
+.mmpp-note-editor .ql-container.ql-snow {
+    border-color: rgba(128, 128, 128, 0.35) !important;
+}
+
+.mmpp-note-editor .ql-toolbar.ql-snow {
+    border-radius: 4px 4px 0 0;
+}
+
+.mmpp-note-editor .ql-container.ql-snow {
+    border-radius: 0 0 4px 4px;
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.mmpp-note-editor .ql-container.ql-snow,
+.mmpp-note-editor .ql-editor {
+    background-color: transparent !important;
+    color: inherit !important;
+}
+
+.mmpp-note-editor .ql-editor {
+    min-height: 80px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.mmpp-note-editor .ql-editor.ql-blank::before {
+    color: inherit;
+    opacity: 0.55;
+}
+
+.mmpp-note-editor .ql-snow .ql-stroke,
+.mmpp-note-editor .ql-snow .ql-stroke-miter {
+    stroke: currentColor !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-fill,
+.mmpp-note-editor .ql-snow .ql-stroke.ql-fill {
+    fill: currentColor !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-empty {
+    fill: none !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-picker,
+.mmpp-note-editor .ql-snow .ql-picker-label {
+    color: inherit;
+}
+
+.mmpp-note-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label {
+    color: inherit;
+    border-color: rgba(128, 128, 128, 0.35);
+}
+
+/* Popovers overlap the text behind them, so they need a solid surface. */
+.mmpp-note-editor .ql-snow .ql-picker-options,
+.mmpp-note-editor .ql-snow .ql-tooltip {
+    background-color: #2b2f33;
+    color: #e6e6e6;
+    border-color: rgba(128, 128, 128, 0.35);
+    box-shadow: 0 5px 10px rgba(0, 0, 0, 0.35);
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip input[type="text"] {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    border-color: rgba(128, 128, 128, 0.35);
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip a,
+.mmpp-note-editor .ql-snow .ql-tooltip a.ql-preview {
+    color: #74b8ff;
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip a.ql-action::after {
+    border-right-color: rgba(128, 128, 128, 0.35);
+}
+
+/* The snow accent is too dark on a dark surface. */
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-item:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-item.ql-selected {
+    color: #74b8ff;
+}
+
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label:hover .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active .ql-stroke {
+    stroke: #74b8ff !important;
+}
+
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke.ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke.ql-fill {
+    fill: #74b8ff !important;
+}
+
+/* Swatches keep their literal colours; only the selection outline is themed. */
+.mmpp-note-editor .ql-toolbar.ql-snow .ql-color-picker .ql-picker-item.ql-selected,
+.mmpp-note-editor .ql-toolbar.ql-snow .ql-color-picker .ql-picker-item:hover {
+    border-color: #74b8ff;
 }
 
 /* Narrow screens: chips shrink to their icon. */

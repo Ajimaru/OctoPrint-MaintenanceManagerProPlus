@@ -187,6 +187,8 @@ def test_done_restarts_both_intervals_and_logs(make_service, tracking, clock):
             "taskName": "Nozzle",
             "doneAt": datetime.fromtimestamp(NOW + 10 * DAY),
             "note": "swapped",
+            "noteDelta": "",
+            "noteHtml": "",
             "counter": "heater:tool0",
             "counterUsed": 4000.0,
             "secondsUsed": 10 * DAY,

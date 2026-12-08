@@ -3,6 +3,8 @@
 import math
 import numbers
 
+from octoprint_MaintenanceManagerProPlus.utils.notes import validateNote
+
 # Share of an interval from which a task is shown as due soon.
 SOON = 0.9
 
@@ -28,7 +30,6 @@ FILAMENT_CHANGES = "filamentChanges"
 TOOL_PREFIX = "tool"
 
 NAME_MAX_LENGTH = 100
-NOTES_MAX_LENGTH = 2000
 
 # Days are measured in whole minutes, so the state changes about once a minute.
 DAYS_RESOLUTION = 60
@@ -228,14 +229,9 @@ def validateTask(data, available, now=None, current=None):
         else:
             durationMinutes = int(durationMinutes)
 
-    notes = data.get("notes")
-    if notes is None:
-        notes = ""
-    if not isinstance(notes, str):
-        errors.append("The notes must be text")
-        notes = ""
-    elif len(notes) > NOTES_MAX_LENGTH:
-        errors.append("The notes are longer than {} characters".format(NOTES_MAX_LENGTH))
+    notes, notesDelta, notesHtml = validateNote(
+        data, "notes", "notesDelta", "notesHtml", "notes", errors
+    )
 
     recurring = _flag(data, "recurring", "Recurring", errors)
     alerts = _flag(data, "alerts", "Alerts", errors)
@@ -253,6 +249,8 @@ def validateTask(data, available, now=None, current=None):
         "intervalDays": intervalDays,
         "durationMinutes": durationMinutes,
         "notes": notes,
+        "notesDelta": notesDelta,
+        "notesHtml": notesHtml,
         "recurring": recurring,
         "alerts": alerts,
         "lastDone": float(lastDone) if lastDone is not None else None,
@@ -271,26 +269,22 @@ def _flag(data, key, label, errors):
 
 
 def validateDone(data, now=None):
-    """Checks a "done" request; returns (note, doneAt as Unix timestamp or None)."""
+    """Checks a "done" request; returns (note fields, doneAt as Unix timestamp or None)."""
     if data is None:
         data = {}
     if not isinstance(data, dict):
         raise TaskValidationError(["The request must be a JSON object"])
     errors = []
-    note = data.get("note")
-    if note is None:
-        note = ""
-    if not isinstance(note, str):
-        errors.append("The note must be text")
-        note = ""
-    elif len(note) > NOTES_MAX_LENGTH:
-        errors.append("The note is longer than {} characters".format(NOTES_MAX_LENGTH))
+    note, noteDelta, noteHtml = validateNote(
+        data, "note", "noteDelta", "noteHtml", "note", errors
+    )
     doneAt = data.get("doneAt")
     if doneAt is not None:
         errors.extend(_checkTimestamp(doneAt, now, "done"))
     if errors:
         raise TaskValidationError(errors)
-    return note.strip(), float(doneAt) if doneAt is not None else None
+    note = {"note": note, "noteDelta": noteDelta, "noteHtml": noteHtml}
+    return note, float(doneAt) if doneAt is not None else None
 
 
 def _checkTimestamp(value, now, label):

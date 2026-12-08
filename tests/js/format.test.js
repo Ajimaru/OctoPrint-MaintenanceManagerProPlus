@@ -760,6 +760,7 @@ test("the history can be filtered by task, deleted tasks included", () => {
             taskName: "Belts",
             doneAt: 2,
             note: "tight",
+            noteHtml: "<p><strong>tight</strong></p>",
             counter: null,
             secondsUsed: 86400,
             recurring: true
@@ -794,6 +795,9 @@ test("the history can be filtered by task, deleted tasks included", () => {
         format.historyRows(entries, options, "id:1").map((row) => row.taskName),
         ["Nozzle 0.6", "Nozzle 0.4"]
     );
+    const belts = format.historyRows(entries, options, "id:2")[0];
+    assert.equal(belts.note, "tight");
+    assert.equal(belts.noteHtml, "<p><strong>tight</strong></p>");
     const ptfe = format.historyRows(entries, options, "id:9")[0];
     assert.equal(ptfe.recurring, false);
     assert.equal(ptfe.used, "-");

@@ -708,13 +708,15 @@ class MaintenanceManagerProPlusPlugin(
     def get_assets(self):
         return {
             "js": [
+                "js/quill.min.js",
                 "js/MaintenanceManagerProPlus-format.js",
+                "js/MaintenanceManagerProPlus-notes.js",
                 "js/MaintenanceManagerProPlus-mqtt.js",
                 "js/MaintenanceManagerProPlus-setup.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],
-            "css": ["css/MaintenanceManagerProPlus.css"],
+            "css": ["css/quill.snow.css", "css/MaintenanceManagerProPlus.css"],
         }
 
     ##~~ Softwareupdate hook

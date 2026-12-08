@@ -1031,6 +1031,97 @@
         return parts.length ? parts.join(" · ") : "-";
     }
 
+    /** A part quantity as typed: up to three decimals, no trailing zeros. */
+    function formatQuantity(quantity, locale) {
+        var tag = locale ? String(locale).replace(/_/g, "-") : undefined;
+        var key = tag + "|qty";
+        if (!formats[key]) {
+            var options = {maximumFractionDigits: 3};
+            try {
+                formats[key] = new Intl.NumberFormat(tag, options);
+            } catch (e) {
+                formats[key] = new Intl.NumberFormat(undefined, options);
+            }
+        }
+        return formats[key].format(isNumber(quantity) ? quantity : 1);
+    }
+
+    /** The web address of a part number or link, or null when it is no http(s) link. */
+    function partLink(ref) {
+        var text = String(ref || "").trim();
+        return /^https?:\/\/[^\s]+$/i.test(text) ? text : null;
+    }
+
+    /** Parts for display: "2× Nozzle 0.4" with the part number or link beside it. */
+    function partItems(parts, locale) {
+        return (parts || []).map(function (part) {
+            var ref = String(part.ref || "");
+            return {
+                text: formatQuantity(part.quantity, locale) + "× " + part.name,
+                ref: ref,
+                link: partLink(ref)
+            };
+        });
+    }
+
+    /** All parts in one line: "1× Nozzle 0.4, 2× M3 screw"; empty without parts. */
+    function partsText(parts, locale) {
+        return partItems(parts, locale)
+            .map(function (item) {
+                return item.text;
+            })
+            .join(", ");
+    }
+
+    /**
+     * The parts of a dialog as the server takes them. Rows without name and part
+     * number are left out, as are rows not ticked as used; a quantity that is no
+     * number is sent as typed, so the server reports it.
+     */
+    function cleanParts(rows) {
+        var parts = [];
+        (rows || []).forEach(function (row) {
+            if (row.used === false) {
+                return;
+            }
+            var name = String(row.name || "").trim();
+            var ref = String(row.ref || "").trim();
+            if (!name && !ref) {
+                return;
+            }
+            var text = String(
+                row.quantity === null || row.quantity === undefined ? "" : row.quantity
+            )
+                .trim()
+                .replace(",", ".");
+            var quantity = text === "" ? 1 : Number(text);
+            parts.push({
+                name: name,
+                quantity: text !== "" && isFinite(quantity) ? quantity : text || 1,
+                ref: ref
+            });
+        });
+        return parts;
+    }
+
+    /** Every part name of the tasks and the history, sorted, for name suggestions. */
+    function partNames(tasks, entries) {
+        var seen = {};
+        var names = [];
+        (tasks || []).concat(entries || []).forEach(function (item) {
+            (item.parts || []).forEach(function (part) {
+                var name = String(part.name || "").trim();
+                if (name && !seen[name.toLowerCase()]) {
+                    seen[name.toLowerCase()] = true;
+                    names.push(name);
+                }
+            });
+        });
+        return names.sort(function (a, b) {
+            return a.localeCompare(b);
+        });
+    }
+
     /** Key of a task in the history; deleted tasks keep theirs by id. */
     function historyKey(entry) {
         return entry.taskId !== null && entry.taskId !== undefined
@@ -1069,6 +1160,7 @@
                     used: usedText(entry, options),
                     note: entry.note || "",
                     noteHtml: entry.noteHtml || "",
+                    partItems: partItems(entry.parts, options.locale),
                     recurring: entry.recurring !== false,
                     canRepeat: canRepeat
                 };
@@ -1148,6 +1240,7 @@
                     id: task.id,
                     name: task.name,
                     notes: task.notes || "",
+                    partsText: partsText(task.parts, options.locale),
                     recurring: task.recurring !== false,
                     status: state.status || "ok",
                     parts: parts,
@@ -1477,6 +1570,12 @@
         dueForPrintStart: dueForPrintStart,
         taskRows: taskRows,
         usedText: usedText,
+        formatQuantity: formatQuantity,
+        partLink: partLink,
+        partItems: partItems,
+        partsText: partsText,
+        cleanParts: cleanParts,
+        partNames: partNames,
         historyKey: historyKey,
         historyRows: historyRows,
         historyFilterOptions: historyFilterOptions,

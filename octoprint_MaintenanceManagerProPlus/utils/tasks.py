@@ -30,6 +30,10 @@ FILAMENT_CHANGES = "filamentChanges"
 TOOL_PREFIX = "tool"
 
 NAME_MAX_LENGTH = 100
+# Parts a task uses: a name, how many, and a part number or shop link.
+PARTS_MAX_COUNT = 30
+PART_REF_MAX_LENGTH = 300
+PART_QUANTITY_MAX = 10000
 
 # Days are measured in whole minutes, so the state changes about once a minute.
 DAYS_RESOLUTION = 60
@@ -233,6 +237,7 @@ def validateTask(data, available, now=None, current=None):
         data, "notes", "notesDelta", "notesHtml", "notes", errors
     )
 
+    parts = validateParts(data.get("parts"), errors)
     recurring = _flag(data, "recurring", "Recurring", errors)
     alerts = _flag(data, "alerts", "Alerts", errors)
 
@@ -251,10 +256,63 @@ def validateTask(data, available, now=None, current=None):
         "notes": notes,
         "notesDelta": notesDelta,
         "notesHtml": notesHtml,
+        "parts": parts,
         "recurring": recurring,
         "alerts": alerts,
         "lastDone": float(lastDone) if lastDone is not None else None,
     }
+
+
+def validateParts(value, errors):
+    """Checks a list of parts; returns it cleaned, an empty list if there is none."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        errors.append("The parts must be a list")
+        return []
+    if len(value) > PARTS_MAX_COUNT:
+        errors.append("A list holds at most {} parts".format(PARTS_MAX_COUNT))
+        return []
+    parts = []
+    for number, part in enumerate(value, 1):
+        if not isinstance(part, dict):
+            errors.append("Part {} must be a JSON object".format(number))
+            continue
+        name = part.get("name")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name:
+            errors.append("Part {} needs a name".format(number))
+        elif len(name) > NAME_MAX_LENGTH:
+            errors.append(
+                "The name of part {} is longer than {} characters".format(
+                    number, NAME_MAX_LENGTH
+                )
+            )
+        quantity = part.get("quantity", 1)
+        if not isNumber(quantity) or not 0 < quantity <= PART_QUANTITY_MAX:
+            errors.append(
+                "The quantity of part {} must be a number above zero, at most {}".format(
+                    number, PART_QUANTITY_MAX
+                )
+            )
+            quantity = 1
+        ref = part.get("ref")
+        if ref is None:
+            ref = ""
+        if not isinstance(ref, str):
+            errors.append(
+                "The part number or link of part {} must be text".format(number)
+            )
+            ref = ""
+        ref = ref.strip()
+        if len(ref) > PART_REF_MAX_LENGTH:
+            errors.append(
+                "The part number or link of part {} is longer than {} characters".format(
+                    number, PART_REF_MAX_LENGTH
+                )
+            )
+        parts.append({"name": name, "quantity": float(quantity), "ref": ref})
+    return parts
 
 
 def _flag(data, key, label, errors):
@@ -269,7 +327,11 @@ def _flag(data, key, label, errors):
 
 
 def validateDone(data, now=None):
-    """Checks a "done" request; returns (note fields, doneAt as Unix timestamp or None)."""
+    """Checks a "done" request; returns (note fields, doneAt, parts).
+
+    doneAt is a Unix timestamp or None; parts are the parts used, or None when the
+    request names none, so the task's own list applies.
+    """
     if data is None:
         data = {}
     if not isinstance(data, dict):
@@ -281,10 +343,13 @@ def validateDone(data, now=None):
     doneAt = data.get("doneAt")
     if doneAt is not None:
         errors.extend(_checkTimestamp(doneAt, now, "done"))
+    parts = data.get("parts")
+    if parts is not None:
+        parts = validateParts(parts, errors)
     if errors:
         raise TaskValidationError(errors)
     note = {"note": note, "noteDelta": noteDelta, "noteHtml": noteHtml}
-    return note, float(doneAt) if doneAt is not None else None
+    return note, float(doneAt) if doneAt is not None else None, parts
 
 
 def _checkTimestamp(value, now, label):

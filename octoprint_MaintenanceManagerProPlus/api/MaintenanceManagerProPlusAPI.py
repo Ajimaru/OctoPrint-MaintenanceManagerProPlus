@@ -98,6 +98,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "notes": task["notes"],
             "notesDelta": task["notesDelta"],
             "notesHtml": task["notesHtml"],
+            "parts": task["parts"],
             "recurring": task["recurring"],
             "completed": timestamp(task["completed"]),
             "alerts": task["alerts"],
@@ -129,6 +130,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "note": entry["note"],
             "noteDelta": entry["noteDelta"],
             "noteHtml": entry["noteHtml"],
+            "parts": entry["parts"],
             "counter": entry["counter"],
             "counterUsed": entry["counterUsed"],
             "secondsUsed": entry["secondsUsed"],
@@ -337,6 +339,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                         "counter": filterKey(airFilter["id"]),
                         "interval": replaceAfter,
                         "recurring": True,
+                        "parts": [{"name": airFilter["name"], "quantity": 1}],
                     },
                     used=fields["alreadyRanSeconds"],
                 )

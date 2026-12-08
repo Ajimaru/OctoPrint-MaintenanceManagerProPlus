@@ -117,6 +117,8 @@ flowchart LR
   fan query) or a Panda Breath of OctoPrint-PandaBreath is handed on by
   `ChamberHeaterService` on the one-second tick, and the temperature updates then leave
   `chamber` out. `HeaterTime` keeps an interval per source, so neither closes the other's.
+- **Task parts:** tasks and history entries keep their parts as a JSON list in a
+  `parts` column (database scheme 14); a damaged list reads as empty.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
   refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
@@ -242,6 +244,7 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
       "notes": "",
       "notesDelta": "",
       "notesHtml": "",
+      "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
       "recurring": true,
       "completed": null,
       "alerts": true,
@@ -260,17 +263,21 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
 ```
 
 With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `counter`
-or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `recurring` and `alerts`
+or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `parts`, `recurring` and `alerts`
 (both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
-`POST /tasks/<id>/done` (optional `note`, `doneAt`) marks one as done and
+`POST /tasks/<id>/done` (optional `note`, `doneAt`, `parts`) marks one as done and
 `POST /tasks/<id>/repeat` brings back a completed one-time task. A note is plain text
 (`notes`, `note`, at most 2000 characters) with optional formatting: `notesDelta`/`noteDelta`
 is the editor document (a Quill delta as JSON) and `notesHtml`/`noteHtml` its HTML, which
 the server reduces to the editor's formatting (bold, italic, underline, colours, lists, links
-to web and mail addresses, opening in a new tab). Each answers with the new
+to web and mail addresses, opening in a new tab). `parts` is a list of at most 30 objects
+with `name` (required, at most 100 characters), `quantity` (above 0, at most 10000, default
+1) and `ref` (part number or link, at most 300 characters); a missing list is empty. On
+*done*, `parts` are the parts used: without it the entry takes the task's list, `[]` means
+none; the task's own list stays. Each answers with the new
 task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
 latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
-used since it was last done) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
+used since it was last done), `parts` (the parts used) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
 list. `alertedAt` is when the task last became due soon or due. Alerts arrive as an
 `alerts` list (`id`, `name`, `status`, `previous`, `alertedAt`), a print started elsewhere
 while tasks are due as `printStartWarning` with the due `tasks`.

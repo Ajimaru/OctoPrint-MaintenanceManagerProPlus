@@ -372,6 +372,10 @@ $(function () {
                 format.historyFilterOptions(self.history())
             );
         });
+        // Part names of the tasks and the history, offered while typing a part.
+        self.partNames = ko.pureComputed(function () {
+            return format.partNames(self.tasks(), self.history());
+        });
         self.historyRows = ko.pureComputed(function () {
             var options = {
                 labels: self.formatLabels(),
@@ -441,6 +445,43 @@ $(function () {
             return [gettext("The request failed, please try again.")];
         };
 
+        // ~~ part lists of the task and done dialogs
+
+        /**
+         * One row of a part list; every row has every bound field.
+         *
+         * @param {Object} [part] - Part with `name`, `quantity` and `ref`.
+         * @returns {Object} Row with observables.
+         */
+        self.partRow = function (part) {
+            var row = {
+                quantity: ko.observable(
+                    part && typeof part.quantity === "number"
+                        ? String(Math.round(part.quantity * 1000) / 1000)
+                        : "1"
+                ),
+                name: ko.observable(part ? part.name || "" : ""),
+                ref: ko.observable(part ? part.ref || "" : ""),
+                used: ko.observable(true)
+            };
+            row.link = ko.pureComputed(function () {
+                return format.partLink(row.ref());
+            });
+            return row;
+        };
+
+        /** The plain values of part rows, as format.cleanParts takes them. */
+        self.partValues = function (rows) {
+            return rows.map(function (row) {
+                return {
+                    quantity: row.quantity(),
+                    name: row.name(),
+                    ref: row.ref(),
+                    used: row.used()
+                };
+            });
+        };
+
         // ~~ task dialog (add and edit)
 
         self.TASK_DIALOG = "#mmpp_task_dialog";
@@ -451,6 +492,7 @@ $(function () {
             interval: ko.observable(""),
             intervalDays: ko.observable(""),
             durationMinutes: ko.observable(""),
+            parts: ko.observableArray([]),
             recurring: ko.observable(true),
             alerts: ko.observable(true),
             lastDone: ko.observable(""),
@@ -529,6 +571,7 @@ $(function () {
             editor.durationMinutes(
                 task && task.durationMinutes ? String(task.durationMinutes) : ""
             );
+            editor.parts(((task && task.parts) || []).map(self.partRow));
             if (self._taskNotes) {
                 notes.load(
                     self._taskNotes,
@@ -542,6 +585,20 @@ $(function () {
             editor.errors([]);
             editor.saving(false);
             $(self.TASK_DIALOG).modal("show");
+        };
+
+        /** Adds an empty part row to the task dialog. */
+        self.addTaskPart = function () {
+            self.editor.parts.push(self.partRow());
+        };
+
+        /**
+         * Removes a part row from the task dialog.
+         *
+         * @param {Object} row - Part row.
+         */
+        self.removeTaskPart = function (row) {
+            self.editor.parts.remove(row);
         };
 
         /**
@@ -584,6 +641,7 @@ $(function () {
                 notes: note.text,
                 notesDelta: note.delta,
                 notesHtml: note.html,
+                parts: format.cleanParts(self.partValues(editor.parts())),
                 recurring: Boolean(editor.recurring()),
                 alerts: Boolean(editor.alerts())
             };
@@ -667,6 +725,7 @@ $(function () {
             taskId: ko.observable(null),
             name: ko.observable(""),
             recurring: ko.observable(true),
+            parts: ko.observableArray([]),
             date: ko.observable(""),
             today: ko.observable(""),
             errors: ko.observableArray([]),
@@ -676,13 +735,16 @@ $(function () {
         /**
          * Opens the done dialog with today's date.
          *
-         * @param {Object} row - Task row or task with `id`, `name` and `recurring`.
+         * @param {Object} row - Task row or task with `id`, `name`, `recurring` and `parts`.
          */
         self.showDoneDialog = function (row) {
             var today = format.dateInputValue(new Date());
+            var task = row.task || row;
             self.done.taskId(row.id);
             self.done.name(row.name);
             self.done.recurring(row.recurring !== false);
+            // The task's parts, ticked; untick what was not used, add what else was.
+            self.done.parts((task.parts || []).map(self.partRow));
             if (self._doneNotes) {
                 notes.load(self._doneNotes, "", "");
             }
@@ -691,6 +753,20 @@ $(function () {
             self.done.errors([]);
             self.done.saving(false);
             $(self.DONE_DIALOG).modal("show");
+        };
+
+        /** Adds an empty part row to the done dialog. */
+        self.addDonePart = function () {
+            self.done.parts.push(self.partRow());
+        };
+
+        /**
+         * Removes a part row the user added to the done dialog.
+         *
+         * @param {Object} row - Part row.
+         */
+        self.removeDonePart = function (row) {
+            self.done.parts.remove(row);
         };
 
         /** Marks the task of the done dialog as done. */
@@ -706,6 +782,7 @@ $(function () {
                     note: note.text,
                     noteDelta: note.delta,
                     noteHtml: note.html,
+                    parts: format.cleanParts(self.partValues(done.parts())),
                     doneAt: format.dateInputToTimestamp(done.date(), new Date())
                 })
                 .done(function (response) {
@@ -997,6 +1074,7 @@ $(function () {
                       })
                     : "",
                 notes: notes.displayHtml(task.notes, task.notesHtml),
+                partItems: format.partItems(task.parts, self._locale()),
                 repeats:
                     task.recurring !== false
                         ? gettext("Recurring: Done starts it again")
@@ -1017,6 +1095,7 @@ $(function () {
                 date: formatDate(entry.doneAt),
                 used: format.usedText(entry, self._formatOptions()),
                 note: notes.displayHtml(entry.note, entry.noteHtml),
+                partItems: format.partItems(entry.parts, self._locale()),
                 next: open ? self._dueText(open) : ""
             };
         };
@@ -1048,7 +1127,8 @@ $(function () {
                 self.showDoneDialog({
                     id: task.id,
                     name: task.name,
-                    recurring: task.recurring
+                    recurring: task.recurring,
+                    parts: task.parts
                 });
             });
         };

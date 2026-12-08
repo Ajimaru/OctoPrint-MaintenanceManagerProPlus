@@ -38,7 +38,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 13
+CURRENT_DATABASE_SCHEME_VERSION = 14
 
 MODELS = [
     PluginMetaDataModel,
@@ -67,6 +67,7 @@ TASK_FIELDS = (
     "notes",
     "notesDelta",
     "notesHtml",
+    "parts",
     "recurring",
     "completed",
     "alerts",
@@ -78,6 +79,9 @@ SCHEME_5_TASK_COLUMNS = ("alerts", "alertedStatus", "alertedAt")
 # Formatted note columns added by scheme 13.
 SCHEME_13_TASK_COLUMNS = ("notesDelta", "notesHtml")
 SCHEME_13_LOG_COLUMNS = ("noteDelta", "noteHtml")
+# Part list columns added by scheme 14.
+SCHEME_14_TASK_COLUMNS = ("parts",)
+SCHEME_14_LOG_COLUMNS = ("parts",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -88,6 +92,7 @@ LOG_FIELDS = (
     "note",
     "noteDelta",
     "noteHtml",
+    "parts",
     "counter",
     "counterUsed",
     "secondsUsed",
@@ -586,7 +591,7 @@ class DatabaseManager:
                     taskName=row.name,
                     recurring=row.recurring,
                     counters=json.dumps(counters, sort_keys=True),
-                    **entry,
+                    **self._logFields(entry),
                 )
                 return self._taskDict(row)
 
@@ -619,6 +624,7 @@ class DatabaseManager:
                     "note": row.note,
                     "noteDelta": row.noteDelta,
                     "noteHtml": row.noteHtml,
+                    "parts": self._loadParts(row.parts),
                     "counter": row.counter,
                     "counterUsed": row.counterUsed,
                     "secondsUsed": row.secondsUsed,
@@ -638,11 +644,37 @@ class DatabaseManager:
         unknown = set(fields) - set(TASK_FIELDS)
         if unknown:
             raise ValueError("Unknown task fields: {}".format(sorted(unknown)))
-        return dict(fields)
+        fields = dict(fields)
+        if "parts" in fields:
+            fields["parts"] = DatabaseManager._dumpParts(fields["parts"])
+        return fields
+
+    @staticmethod
+    def _logFields(entry):
+        entry = dict(entry)
+        if "parts" in entry:
+            entry["parts"] = DatabaseManager._dumpParts(entry["parts"])
+        return entry
+
+    @staticmethod
+    def _dumpParts(parts):
+        return json.dumps(list(parts or []), separators=(",", ":"))
+
+    @staticmethod
+    def _loadParts(text):
+        # A damaged list reads as no parts instead of breaking the task list.
+        try:
+            parts = json.loads(text or "[]")
+        except ValueError:
+            return []
+        if not isinstance(parts, list):
+            return []
+        return [part for part in parts if isinstance(part, dict)]
 
     @staticmethod
     def _taskDict(row):
         task = {name: getattr(row, name) for name in TASK_FIELDS}
+        task["parts"] = DatabaseManager._loadParts(task["parts"])
         task["id"] = row.databaseId
         return task
 
@@ -683,6 +715,7 @@ class DatabaseManager:
             10: self._upgradeFrom10To11,
             11: self._upgradeFrom11To12,
             12: self._upgradeFrom12To13,
+            13: self._upgradeFrom13To14,
         }
         version = fromVersion
         try:
@@ -789,6 +822,11 @@ class DatabaseManager:
         # Formatted notes: the editor document and its HTML, next to the plain text.
         self._addMissingColumns(MaintenanceTaskModel, SCHEME_13_TASK_COLUMNS)
         self._addMissingColumns(MaintenanceLogModel, SCHEME_13_LOG_COLUMNS)
+
+    def _upgradeFrom13To14(self):
+        # Parts a task uses and the parts used when it was done.
+        self._addMissingColumns(MaintenanceTaskModel, SCHEME_14_TASK_COLUMNS)
+        self._addMissingColumns(MaintenanceLogModel, SCHEME_14_LOG_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

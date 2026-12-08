@@ -279,13 +279,14 @@ class TaskService:
     def markDone(self, taskId, data, countersPayload):
         """Logs the task as done with what it used since it was last done.
 
+        The log entry keeps the parts used: those of the request, else the task's.
         A recurring task starts again: its counter from the current value, its
         days from the done date. A one-time task is completed instead.
         countersPayload is the JSON form of the counters kept in the log entry.
         """
         counters = self.trackingService.getCounters()
         now = self._clock()
-        note, doneAt = validateDone(data, now=now)
+        note, doneAt, parts = validateDone(data, now=now)
         doneAt = datetime.fromtimestamp(doneAt if doneAt else now)
         with self._lock:
             current = self._get(taskId)
@@ -294,6 +295,8 @@ class TaskService:
             entry = {
                 "doneAt": doneAt,
                 **note,
+                # Without a list of its own, the done task used the parts it lists.
+                "parts": parts if parts is not None else current["parts"],
                 "counter": current["counter"],
                 "counterUsed": self._counterUsed(current, counters),
                 "secondsUsed": max(0.0, (doneAt - current["since"]).total_seconds()),

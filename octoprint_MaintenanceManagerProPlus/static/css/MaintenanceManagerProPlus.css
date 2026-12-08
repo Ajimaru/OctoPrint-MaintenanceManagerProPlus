@@ -135,6 +135,69 @@
     font-size: 90%;
 }
 
+.mmpp-task-parts {
+    display: block;
+    font-size: 90%;
+}
+
+/* Part lists of the task and done dialogs: quantity, name, part number or link. */
+.mmpp-part-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.mmpp-part-row .input-append,
+.mmpp-part-row input,
+.mmpp-part-row .btn {
+    margin-bottom: 0;
+}
+
+.mmpp-part-row input.mmpp-part-used {
+    margin-top: 0;
+}
+
+.mmpp-part-row input.mmpp-part-quantity {
+    width: 40px;
+}
+
+.mmpp-part-row input.mmpp-part-name {
+    flex: 2 1 0;
+    min-width: 0;
+}
+
+.mmpp-part-row input.mmpp-part-ref {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* Room for name and part number side by side; small screens keep the full-width dialog. */
+@media (min-width: 768px) {
+    #mmpp_task_dialog,
+    #mmpp_done_dialog {
+        width: 700px;
+        margin-left: -350px;
+    }
+}
+
+.mmpp-part-items {
+    margin: 0;
+}
+
+.mmpp-part-items a,
+.mmpp-part-items .muted {
+    margin-left: 4px;
+    overflow-wrap: anywhere;
+}
+
+/* Parts used under the history amounts: a link as an icon, a part number on hover. */
+.mmpp-history-parts {
+    display: block;
+    font-size: 90%;
+    white-space: normal;
+}
+
 /* One part per trigger: label and amount above a full-width bar. */
 /* Name and date | progress bars, taking the rest | buttons. */
 .mmpp-task-table .mmpp-task-name {

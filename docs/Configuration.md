@@ -108,7 +108,7 @@ The *Air filters* row lists every air filter with its counter switch and what it
 | --- | --- |
 | Name, Place | how the filter is named everywhere, such as *HEPA (lid)* |
 | Runs | the source, see [Air filters](User-Guide.md#air-filters); a fan or a heater is picked from the printer setup |
-| Replace after | optional, only when adding: a recurring maintenance task on the filter's run time; needs the permission *Manage maintenance* |
+| Replace after | optional, only when adding: a recurring maintenance task on the filter's run time, with the filter as its part; needs the permission *Manage maintenance* |
 | Already ran | how long the filter in place has run so far; the task counts it; prefilled with the printer's own counter |
 
 Both run times are entered in the time unit picked in [Display](#display), in hours while

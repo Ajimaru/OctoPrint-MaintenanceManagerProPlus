@@ -806,6 +806,7 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
         "notes",
         "notesDelta",
         "notesHtml",
+        "parts",
         "recurring",
         "completed",
         "alerts",
@@ -914,6 +915,7 @@ def test_the_log_payload_says_what_was_used(tmp_path):
         "note",
         "noteDelta",
         "noteHtml",
+        "parts",
         "counter",
         "counterUsed",
         "secondsUsed",
@@ -1559,6 +1561,8 @@ def test_an_air_filter_is_added_with_its_replacement_task(tmp_path, monkeypatch)
     assert task["counter"] == "filter:1"
     assert task["interval"] == 300 * 3600.0
     assert task["state"]["counter"]["used"] == 12 * 3600.0
+    # The new filter is the part the task replaces.
+    assert task["parts"] == [{"name": HEPA["name"], "quantity": 1.0, "ref": ""}]
     message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
     assert message["tasks"][0]["name"] == "Replace HEPA"
     assert plugin.filterInfo()[0]["manual"] is False

@@ -1542,3 +1542,106 @@ test("task rows show the picked unit of their counter", () => {
     );
     assert.equal(rows[0].parts[0].text, "3 km / 30 km");
 });
+
+const REPORT_OPTIONS = {
+    labels: {
+        printTime: "Print time",
+        bedHeater: "Bed heater",
+        hotendHeater: "Hotend heater",
+        axisX: "X axis",
+        axisY: "Y axis",
+        axisZ: "Z axis",
+        extruder: "Extruder",
+        toolChanges: "Tool changes",
+        filamentChanges: "Filament changes"
+    },
+    locale: "en",
+    units: {},
+    dateText: (timestamp) => "T" + timestamp,
+    texts: {
+        file: "File",
+        result: "Result",
+        results: {success: "Finished", canceled: "Cancelled"},
+        started: "Started",
+        ended: "Ended",
+        wear: "Wear",
+        noWear: "Nothing counted",
+        tasks: "Maintenance tasks",
+        noTasks: "No task moved",
+        statuses: {ok: "Planned", soon: "Due soon", due: "Due"}
+    }
+};
+
+test("the job report lists only what the print counted", () => {
+    const text = format.jobReportText(
+        {
+            apiVersion: 1,
+            job: {path: "part.gcode", origin: "local", status: "success"},
+            startedAt: 100,
+            endedAt: 200,
+            counters: {
+                printTime: 3725,
+                axisX: 1500,
+                axisY: 0,
+                axisZ: 12,
+                extrusion: [30],
+                heaterTime: {bed: 3600, tool0: 0}
+            },
+            tasks: [
+                {
+                    name: "Clean nozzle",
+                    before: {progress: 0.45, status: "ok"},
+                    after: {progress: 0.9, status: "soon"}
+                },
+                {
+                    name: "Lube rods",
+                    before: {progress: 0.2, status: "ok"},
+                    after: {progress: 0.25, status: "ok"}
+                }
+            ]
+        },
+        REPORT_OPTIONS
+    );
+
+    assert.equal(
+        text,
+        [
+            "File: part.gcode",
+            "Result: Finished",
+            "Started: T100",
+            "Ended: T200",
+            "",
+            "Wear",
+            "  Print time: 1h 02m 05s",
+            "  Bed heater: 1h 00m 00s",
+            "  X axis: 1.500 m",
+            "  Z axis: 12 mm",
+            "  Extruder: 30 mm",
+            "",
+            "Maintenance tasks",
+            "  Clean nozzle: 45 % → 90 %, Planned → Due soon",
+            "  Lube rods: 20 % → 25 %, Planned"
+        ].join("\n")
+    );
+});
+
+test("an empty job report says that nothing was counted", () => {
+    const text = format.jobReportText(
+        {job: {status: "canceled"}, counters: {printTime: 0, extrusion: [0]}, tasks: []},
+        REPORT_OPTIONS
+    );
+
+    assert.equal(
+        text,
+        [
+            "Result: Cancelled",
+            "",
+            "Wear",
+            "  Nothing counted",
+            "",
+            "Maintenance tasks",
+            "  No task moved"
+        ].join("\n")
+    );
+    assert.equal(format.jobReportText(null, REPORT_OPTIONS), "");
+});

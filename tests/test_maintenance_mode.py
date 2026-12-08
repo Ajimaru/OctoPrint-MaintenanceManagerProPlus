@@ -197,9 +197,7 @@ def test_a_switch_is_pushed_fired_as_event_and_republished():
 
 
 def test_the_custom_event_is_registered():
-    assert MaintenanceManagerProPlusPlugin().get_custom_events() == [
-        MAINTENANCE_MODE_EVENT
-    ]
+    assert MAINTENANCE_MODE_EVENT in MaintenanceManagerProPlusPlugin().get_custom_events()
 
 
 def test_the_wrapper_lets_prints_start_while_the_mode_is_off():

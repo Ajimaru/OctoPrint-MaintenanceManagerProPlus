@@ -1370,6 +1370,81 @@
         return date || "YYYY-MM-DD";
     }
 
+    function reportPercent(progress, locale) {
+        if (!isNumber(progress)) {
+            return "-";
+        }
+        return numberFormat(locale, 0).format(progress * 100) + " %";
+    }
+
+    /**
+     * The maintenance report of one print as plain text, for other plugins to show:
+     * the file and its end, what the print wore and the tasks it moved. options holds
+     * labels, locale, units, the texts and dateText (Unix timestamp -> text).
+     */
+    function jobReportText(report, options) {
+        if (!report) {
+            return "";
+        }
+        var texts = options.texts;
+        var statuses = texts.statuses || {};
+        var job = report.job || {};
+        var lines = [];
+        if (job.path) {
+            lines.push(texts.file + ": " + job.path);
+        }
+        if (job.status) {
+            lines.push(texts.result + ": " + (texts.results[job.status] || job.status));
+        }
+        if (report.startedAt) {
+            lines.push(texts.started + ": " + options.dateText(report.startedAt));
+        }
+        if (report.endedAt) {
+            lines.push(texts.ended + ": " + options.dateText(report.endedAt));
+        }
+
+        var counters = report.counters || {};
+        var worn = counterSpecs(counters, options.labels, null, true).filter(
+            function (spec) {
+                var value = spec.value(counters);
+                return isNumber(value) && value > 0;
+            }
+        );
+        lines.push("", texts.wear);
+        if (!worn.length) {
+            lines.push("  " + texts.noWear);
+        }
+        worn.forEach(function (spec) {
+            lines.push(
+                "  " + spec.label + ": " + specText(spec, spec.value(counters), options)
+            );
+        });
+
+        var tasks = report.tasks || [];
+        lines.push("", texts.tasks);
+        if (!tasks.length) {
+            lines.push("  " + texts.noTasks);
+        }
+        tasks.forEach(function (task) {
+            var before = task.before || {};
+            var after = task.after || {};
+            var status = statuses[after.status] || after.status || "";
+            if (before.status !== after.status) {
+                status = (statuses[before.status] || before.status) + " → " + status;
+            }
+            lines.push(
+                "  " +
+                    task.name +
+                    ": " +
+                    reportPercent(before.progress, options.locale) +
+                    " → " +
+                    reportPercent(after.progress, options.locale) +
+                    (status ? ", " + status : "")
+            );
+        });
+        return lines.join("\n");
+    }
+
     var api = {
         dateInputValue: dateInputValue,
         dateInputToTimestamp: dateInputToTimestamp,
@@ -1377,6 +1452,7 @@
         formatPrintTime: formatPrintTime,
         counterRows: counterRows,
         counterTable: counterTable,
+        jobReportText: jobReportText,
         counterColumns: counterColumns,
         counterKind: counterKind,
         counterMeasure: counterMeasure,

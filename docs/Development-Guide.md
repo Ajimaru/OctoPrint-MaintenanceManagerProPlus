@@ -135,10 +135,28 @@ flowchart LR
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
 | `octoprint.server.api.before_request` | `409` for print starts through the API in maintenance mode |
-| `octoprint.events.register_custom_events` | the event `plugin_MaintenanceManagerProPlus_maintenance_mode_changed` |
+| `octoprint.events.register_custom_events` | the events `plugin_MaintenanceManagerProPlus_maintenance_mode_changed` and `plugin_MaintenanceManagerProPlus_job_maintenance_report` |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling, air filter sources |
 | Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters |
 | `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file, the print start warning and the notice of a print started in maintenance mode |
+
+### Job maintenance report
+
+When a print ends (done, failed or cancelled), the plugin fires
+`plugin_MaintenanceManagerProPlus_job_maintenance_report` once, for other plugins such as
+PrintJobHistoryExtended to keep with the job:
+
+| Field | Content |
+| --- | --- |
+| `apiVersion` | `1`; raised when a field changes meaning |
+| `job` | `path` and `origin` of the print file, `status` (`success`, `failed`, `canceled`) |
+| `startedAt`, `endedAt` | Unix timestamps of the job |
+| `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres) |
+| `tasks` | open tasks the print moved: `id`, `name`, `counter`, `before` and `after` with `progress`, `status` and `counterProgress` |
+
+In the browser, `window.MaintenanceManagerProPlusReport.text(report)` turns a report into
+translated plain text with the user's display units. Travel that a Bambu or Moonraker
+printer books after the end of the print, once its file is downloaded, is not in the report.
 | `FileAdded`, `FileRemoved`, `TransferFailed` | SD uploads: analyse the copy of a file sent to the card, drop it when it is gone |
 
 ## REST API

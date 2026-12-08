@@ -42,12 +42,26 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 from octoprint_MaintenanceManagerProPlus.utils import printstart
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
+from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
+    STATUS_CANCELED,
+    STATUS_FAILED,
+    STATUS_SUCCESS,
+    jobReport,
+)
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
 
 # Fired on every switch of the maintenance mode, as
 # plugin_MaintenanceManagerProPlus_maintenance_mode_changed.
 MAINTENANCE_MODE_EVENT = "maintenance_mode_changed"
+# Fired once per ended print with its maintenance report, as
+# plugin_MaintenanceManagerProPlus_job_maintenance_report.
+JOB_REPORT_EVENT = "job_maintenance_report"
+JOB_END_STATUS = {
+    Events.PRINT_DONE: STATUS_SUCCESS,
+    Events.PRINT_FAILED: STATUS_FAILED,
+    Events.PRINT_CANCELLED: STATUS_CANCELED,
+}
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -288,7 +302,7 @@ class MaintenanceManagerProPlusPlugin(
         return flask.make_response(flask.jsonify({"error": printstart.MESSAGE}), 409)
 
     def get_custom_events(self, *args, **kwargs):
-        return [MAINTENANCE_MODE_EVENT]
+        return [MAINTENANCE_MODE_EVENT, JOB_REPORT_EVENT]
 
     def on_counters_changed(self, active):
         """The printer setup counts other counters now."""
@@ -560,8 +574,30 @@ class MaintenanceManagerProPlusPlugin(
                     self.jobTravelService.jobDone()
                 else:
                     self.jobTravelService.jobStopped()
-            self.trackingService.stopTracking()
+            job = self.trackingService.stopTracking()
+            self._reportJob(job, event, payload or {})
             return
+
+    def _reportJob(self, job, event, payload):
+        """Fires the maintenance report of a print that just ended."""
+        if job is None:
+            return
+        try:
+            report = jobReport(
+                job,
+                self.taskService.openStateInputs(),
+                path=payload.get("path"),
+                origin=payload.get("origin"),
+                status=JOB_END_STATUS.get(event),
+            )
+        except Exception:
+            self._logger.exception("Could not build the maintenance report of the print")
+            return
+        if report is None:
+            return
+        self._event_bus.fire(
+            "plugin_%s_%s" % (self._identifier, JOB_REPORT_EVENT), payload=report
+        )
 
     def _noteSdUpload(self, event, payload):
         uploads = self.sdUploadService

@@ -1687,3 +1687,72 @@ def test_the_temperature_listeners_get_every_update_first():
 
     assert seen == [data]
     service.processTemperatures.assert_called_once_with({"bed": {"target": 60.0}})
+
+
+def make_reporting_plugin(job):
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._event_bus = mock.Mock()
+    plugin.trackingService = mock.Mock()
+    plugin.trackingService.stopTracking.side_effect = [job, None]
+    plugin.taskService = mock.Mock()
+    plugin.taskService.openStateInputs.return_value = []
+    plugin.jobTravelService = None
+    return plugin
+
+
+ENDED_JOB = {
+    "startedAt": datetime(2026, 12, 8, 10, 0, 0),
+    "endedAt": datetime(2026, 12, 8, 10, 30, 0),
+    "baseline": {
+        "printTime": 0,
+        "axisX": 0.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [0.0],
+        "heaterTime": {},
+    },
+    "final": {
+        "printTime": 1800,
+        "axisX": 10.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [5.0],
+        "heaterTime": {},
+    },
+}
+
+
+def test_the_job_report_event_is_registered():
+    plugin = make_plugin()
+
+    assert "job_maintenance_report" in plugin.get_custom_events()
+
+
+def test_a_cancelled_print_fires_one_report_with_its_status_and_file():
+    plugin = make_reporting_plugin(ENDED_JOB)
+    payload = {"path": "folder/part.gcode", "origin": "local"}
+
+    plugin.on_event(plugin_module.Events.PRINT_CANCELLED, payload)
+    plugin.on_event(plugin_module.Events.PRINT_FAILED, payload)
+
+    plugin._event_bus.fire.assert_called_once()
+    (event,) = plugin._event_bus.fire.call_args.args
+    report = plugin._event_bus.fire.call_args.kwargs["payload"]
+    assert event == "plugin_MaintenanceManagerProPlus_job_maintenance_report"
+    assert report["job"] == {
+        "path": "folder/part.gcode",
+        "origin": "local",
+        "status": "canceled",
+    }
+    assert report["counters"]["printTime"] == 1800
+
+
+def test_a_failing_report_does_not_break_the_print_end(caplog):
+    plugin = make_reporting_plugin(ENDED_JOB)
+    plugin.taskService.openStateInputs.side_effect = RuntimeError("boom")
+
+    plugin.on_event(plugin_module.Events.PRINT_DONE, {"path": "part.gcode"})
+
+    plugin._event_bus.fire.assert_not_called()
+    assert "Could not build the maintenance report" in caplog.text

@@ -13,7 +13,10 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     READING_RESET,
     FilterTime,
 )
-from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
+from octoprint_MaintenanceManagerProPlus.utils.heatertime import (
+    SOURCE_CHAMBER,
+    HeaterTime,
+)
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
@@ -348,6 +351,17 @@ class TrackingService:
         timestamp = now()
         with self._lock:
             self.heaterTime.update(data, timestamp)
+
+    def processChamber(self, on):
+        """Takes the chamber heater read by the plugin itself; None when unknown.
+
+        Counted apart from OctoPrint's temperature updates, which then leave the
+        chamber out (see PrinterSetupService.countedHeaters).
+        """
+        timestamp = now()
+        data = {} if on is None else {"chamber": {"target": 1.0 if on else 0.0}}
+        with self._lock:
+            self.heaterTime.update(data, timestamp, source=SOURCE_CHAMBER)
 
     def processFanSpeeds(self, speeds):
         """Takes the speeds of the counted fans (id -> 0..1); fans count printing or not."""

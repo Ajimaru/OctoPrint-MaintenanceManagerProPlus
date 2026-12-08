@@ -382,7 +382,8 @@ def test_payload_for_the_settings_tab(monkeypatch):
     assert payload["profile"]["name"] == "U1"
     assert payload["profile"]["tools"] == 4
     assert isinstance(payload["detectedAt"], float)
-    assert payload["properties"]["externalChamberHeater"]["counter"] == "heater:chamber"
+    assert payload["chamberHeater"]["value"] == "klipper:panda_breath"
+    assert payload["chamberHeater"]["external"] is True
     assert payload["properties"]["externalChamberHeater"]["plugin"] is True
     assert payload["fans"][0]["id"] == "fan"
     assert payload["fans"][0]["role"] == "part"
@@ -519,3 +520,49 @@ def test_without_a_purifier_its_count_is_not_asked_for():
     service, _, _ = make(K9_PROFILE, SimpleNamespace(connector="serial"))
 
     assert service.payload()["airFilters"]["printerCounterSeconds"] is None
+
+
+def test_a_chamber_heater_read_by_name_is_left_out_of_the_temperatures():
+    service, _, _ = make(U1_PROFILE, moonraker())
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] == "klipper"
+    assert service.chamberHeater()["name"] == "panda_breath"
+    assert "heater:chamber" in service.activeCounters()
+    assert "chamber" not in service.countedHeaters()
+    assert "bed" in service.countedHeaters()
+
+
+def test_the_printers_own_chamber_heater_counts_from_the_temperatures():
+    connection = SimpleNamespace(connector="serial", name="Serial Connection")
+    service, _, _ = make({**K9_PROFILE, "heatedChamber": True}, connection)
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] == "printer"
+    assert "chamber" in service.countedHeaters()
+
+
+def test_a_switched_off_chamber_counter_is_read_nowhere():
+    settings = FakeSettings({"disabledCounters": ["heater:chamber"]})
+    service, _, _ = make(U1_PROFILE, moonraker(), settings=settings)
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] is None
+    assert "chamber" not in service.countedHeaters()
+
+
+def test_picking_another_chamber_heater_applies_the_setup_anew():
+    settings = FakeSettings({"setupOverrides": {"chamberHeater": "auto"}})
+    service, plugin, _ = make(K9_PROFILE, None, settings=settings)
+    service.initialize()
+    before = len(plugin.changes)
+    assert service.chamberHeater()["kind"] is None
+
+    settings.values["setupOverrides"] = {"chamberHeater": "printer"}
+    assert service.apply() is True
+    assert len(plugin.changes) == before + 1
+    assert service.chamberHeater()["kind"] == "printer"
+    assert "chamber" in service.countedHeaters()

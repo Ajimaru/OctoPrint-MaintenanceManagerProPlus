@@ -34,7 +34,8 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
-| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state; also reads what the air filters need. |
+| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
+| `services/ChamberHeaterService.py` | On-time of a chamber heater OctoPrint's temperatures do not carry: a Klipper heater by name or a Panda Breath via OctoPrint-PandaBreath's messages. |
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points. |
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
@@ -74,6 +75,10 @@ flowchart LR
     temps --> filters
     plugins["Plugin messages<br/>OctoPrint-PandaBreath"] --> filters
     filters -->|"1 s tick"| tracking
+    fans --> chamber["ChamberHeaterService"]
+    plugins --> chamber
+    temps --> chamber
+    chamber -->|"1 s tick"| tracking
     events --> tracking
     caps --> setup["PrinterSetupService"]
     setup -->|"active counters"| tracking
@@ -106,6 +111,12 @@ flowchart LR
   temperature update, Klipper's `panda_breath` and `purifier` objects from the same query
   as the fans, OctoPrint-PandaBreath's `status` messages via `register_message_receiver`)
   and works out which filters run on the one-second tick, before the save.
+- **Chamber heater:** `heater:chamber` counts the heater picked in the printer setup
+  (`printersetup.chamberHeaterSource`). A heater OctoPrint reports comes with the
+  temperature updates; a Klipper `heater_generic` picked by name (its `target` joins the
+  fan query) or a Panda Breath of OctoPrint-PandaBreath is handed on by
+  `ChamberHeaterService` on the one-second tick, and the temperature updates then leave
+  `chamber` out. `HeaterTime` keeps an interval per source, so neither closes the other's.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
   refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
@@ -137,7 +148,7 @@ flowchart LR
 | `octoprint.server.api.before_request` | `409` for print starts through the API in maintenance mode |
 | `octoprint.events.register_custom_events` | the events `plugin_MaintenanceManagerProPlus_maintenance_mode_changed` and `plugin_MaintenanceManagerProPlus_job_maintenance_report` |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling, air filter sources |
-| Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters |
+| Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters and the chamber heater |
 | `PrintStarted`, `PrintPaused`, `PrintResumed`, `PrintDone`/`Failed`/`Cancelled` | job tracking, travel from the print file, the print start warning and the notice of a print started in maintenance mode |
 
 ### Job maintenance report
@@ -295,7 +306,10 @@ the first message), `lastPublishAge` in seconds, `discovery`, `entities` and `to
 `GET /printersetup` (settings permission) returns what the *Printer setup* settings tab
 shows: the connection (`connected`, `connector`, `connectorName`, `firmware`), `model`,
 `profile`, `detectedAt`, the detected `properties` (value, source and detail of
-`kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `fans`, the
+`kinematics`, `filamentChanger`, `externalChamberHeater` and `airFilter`), `chamberHeater`
+(the stored `override`, the `detected` choice, the `choices` this printer offers, Klipper's
+`heaters` by kind, and the one in use: `value`, `kind`, `name`, `manual`, `missing`,
+`external`), `fans`, the
 `parts` with their counters (`key`, `available`, `reason`, `defaultOn`, `enabled`, `tasks`;
 fans also `assumed`) and
 `warnings` where printer and printer profile differ. `airFilters` holds the `filters`, the

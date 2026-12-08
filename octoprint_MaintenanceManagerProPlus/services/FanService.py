@@ -1,7 +1,8 @@
 """Reads the fan speeds and hands them to the tracking service and the air filters.
 
 The fans the air filters run on are read as well; only the counted fans reach the
-fan run time. Klipper objects the air filters need come with the same query.
+fan run time. Klipper objects the air filters and the chamber heater need come with
+the same query.
 """
 
 import logging
@@ -23,12 +24,22 @@ class FanService:
     MOONRAKER_TIMEOUT = 4.0
 
     def __init__(
-        self, plugin, trackingService, setupService, logger=None, airFilters=None
+        self,
+        plugin,
+        trackingService,
+        setupService,
+        logger=None,
+        airFilters=None,
+        klipperReaders=(),
     ):
         self._plugin = plugin
         self._trackingService = trackingService
         self._setupService = setupService
         self._airFilters = airFilters
+        # Each has klipperObjects() and noteKlipperStatus(status, names).
+        self._klipperReaders = tuple(
+            reader for reader in (airFilters, *klipperReaders) if reader is not None
+        )
         self._logger = logger or logging.getLogger(__name__)
         # Serialises reading the serial state and handing it on, so an older read
         # never follows a newer one.
@@ -191,21 +202,22 @@ class FanService:
                     self._logger.exception("Handing the fan speeds on failed")
 
     def _noteKlipper(self, status, names=None):
-        if self._airFilters is None:
-            return
-        try:
-            self._airFilters.noteKlipperStatus(status, names)
-        except Exception:
-            self._logger.exception("Handing Klipper's status on failed")
+        for reader in self._klipperReaders:
+            try:
+                reader.noteKlipperStatus(status, names)
+            except Exception:
+                self._logger.exception("Handing Klipper's status on failed")
 
     def _klipperObjects(self):
-        if self._airFilters is None:
-            return {}
-        try:
-            return self._airFilters.klipperObjects()
-        except Exception:
-            self._logger.exception("Could not read what the air filters need")
-            return {}
+        objects = {}
+        for reader in self._klipperReaders:
+            try:
+                for name, fields in (reader.klipperObjects() or {}).items():
+                    merged = objects.setdefault(name, [])
+                    merged.extend(field for field in fields if field not in merged)
+            except Exception:
+                self._logger.exception("Could not read which Klipper objects to query")
+        return objects
 
     def _connection(self):
         printer = getattr(self._plugin, "_printer", None)

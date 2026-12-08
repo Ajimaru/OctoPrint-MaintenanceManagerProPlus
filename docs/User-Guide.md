@@ -38,13 +38,14 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle |
 | Tracking start | when counting began |
 
-Heaters are those of the printer profile (*Heated bed*, *Heated chamber*, the number of
-extruders, one for a shared nozzle). The Bambu connector reports only the active nozzle and
-the Moonraker connector only the first extruder; with further heaters the Moonraker
-connector currently passes on no temperatures at all
+Heaters are those of the printer profile (*Heated bed*, the number of extruders, one for a
+shared nozzle) and the chamber heater picked in the printer setup. The Bambu connector
+reports only the active nozzle and the Moonraker connector only the first extruder; with
+further heaters the Moonraker connector currently passes on no temperatures at all
 ([MoonrakerConnector #2](https://github.com/OctoPrint/OctoPrint-MoonrakerConnector/issues/2)).
-A chamber heater OctoPrint does not know as a heater, such as a Panda Breath, is not
-counted.
+On Klipper the plugin reads the chamber heater by name itself, so it counts whatever the
+connector reports; a Panda Breath without Klipper counts through OctoPrint-PandaBreath
+(see [Configuration](Configuration.md)).
 
 Fans come from the connection:
 

@@ -33,6 +33,8 @@ class PrinterSetupService:
         self._toolConfig = None
         # Motor model for the odometer (utils/kinematics.py), None for axes only.
         self._motorModel = None
+        # The counted chamber heater (printersetup.chamberHeaterSource).
+        self._chamber = None
         # The serial firmware's capability report, by capability; None until it came.
         self._capabilities = None
         # A newer connect stops the reads of an older one.
@@ -97,11 +99,31 @@ class PrinterSetupService:
             return self._motorModel
 
     def countedHeaters(self):
-        """The OctoPrint heater names whose on-time is counted."""
+        """The OctoPrint heater names whose on-time is counted from its temperatures.
+
+        A chamber heater read by the plugin itself is left out here.
+        """
         active = self.activeCounters() or []
-        return {
+        names = {
             key[len(HEATER_PREFIX) :] for key in active if key.startswith(HEATER_PREFIX)
         }
+        if self.chamberHeater()["kind"] != setup.CHAMBER_PRINTER:
+            names.discard("chamber")
+        return names
+
+    def chamberHeater(self):
+        """The counted chamber heater as last applied: kind, name, value, ...
+
+        Its kind is None when no chamber heater is counted.
+        """
+        with self._lock:
+            chamber = self._chamber
+        if chamber is None:
+            return {"kind": None, "name": None}
+        active = self.activeCounters() or []
+        if HEATER_PREFIX + "chamber" not in active:
+            return {**chamber, "kind": None, "name": None}
+        return dict(chamber)
 
     def fans(self):
         """Every fan of the printer, in display order."""
@@ -138,19 +160,37 @@ class PrinterSetupService:
         )
         tools = setup.toolConfig(profile, facts, overrides)
         motorModel = setup.motorModel(facts, overrides)
+        chamber = setup.chamberHeaterSource(facts, overrides, profile)
         with self._lock:
+            chamberChanged = chamber != self._chamber
             changed = (
                 active != self._active
                 or tools != self._toolConfig
                 or motorModel != self._motorModel
+                or chamberChanged
             )
             self._active = active
             self._toolConfig = tools
             self._motorModel = motorModel
+            self._chamber = chamber
+        if chamberChanged:
+            self._logger.info("Chamber heater: %s", self._describeChamber(chamber))
         if changed:
             self._logger.info("Counted: %s", ", ".join(active) or "nothing")
             self._plugin.on_counters_changed(active)
         return changed
+
+    @staticmethod
+    def _describeChamber(chamber):
+        if chamber["missing"]:
+            return "%s (not on this printer)" % chamber["value"]
+        if chamber["kind"] == setup.CHAMBER_KLIPPER:
+            return "Klipper heater %s" % chamber["name"]
+        if chamber["kind"] == setup.CHAMBER_PANDA_PLUGIN:
+            return "Panda Breath (OctoPrint-PandaBreath)"
+        if chamber["kind"] == setup.CHAMBER_PRINTER:
+            return "reported by the printer"
+        return "none"
 
     # ~~ detection
 
@@ -391,6 +431,7 @@ class PrinterSetupService:
                 "heatedChamber": bool(profile.get("heatedChamber")),
             },
             "properties": setup.propertiesPayload(facts),
+            "chamberHeater": setup.chamberHeaterPayload(facts, overrides, profile),
             "fans": setup.fanList(facts, profile),
             "parts": setup.buildParts(
                 profile,
@@ -401,7 +442,7 @@ class PrinterSetupService:
                 overrides,
                 filters,
             ),
-            "warnings": setup.profileWarnings(profile, facts),
+            "warnings": setup.profileWarnings(profile, facts, overrides),
             "airFilters": {
                 "filters": [
                     {

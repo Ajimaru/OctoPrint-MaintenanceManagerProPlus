@@ -1184,6 +1184,7 @@ def test_printer_setup_settings_defaults():
         "filamentChanger": "auto",
         "externalChamberHeater": "auto",
         "airFilter": "auto",
+        "chamberHeater": "auto",
     }
 
 
@@ -1756,3 +1757,31 @@ def test_a_failing_report_does_not_break_the_print_end(caplog):
 
     plugin._event_bus.fire.assert_not_called()
     assert "Could not build the maintenance report" in caplog.text
+
+
+def test_the_chamber_heater_service_follows_the_plugins_life():
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.databaseManager = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin.chamberHeaterService = mock.Mock()
+    plugin.airFilterService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=None)
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.on_after_startup()
+    plugin.chamberHeaterService.start.assert_called_once_with()
+    plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "moonraker"})
+    plugin.chamberHeaterService.connected.assert_called_once_with()
+    plugin.on_event(plugin_module.Events.DISCONNECTED, {})
+    plugin.chamberHeaterService.disconnected.assert_called_once_with()
+
+    # The counter timer ticks the chamber heater before the air filters; a failure
+    # there leaves the filters counting.
+    plugin.chamberHeaterService.tick.side_effect = RuntimeError("boom")
+    plugin.filter_tick()
+    plugin.chamberHeaterService.tick.assert_called_once_with()
+    plugin.airFilterService.tick.assert_called_once_with()
+
+    plugin.on_shutdown()
+    plugin.chamberHeaterService.shutdown.assert_called_once_with()

@@ -260,7 +260,8 @@
                         <th data-bind="visible: $root.canManage"></th>
                     </tr>
                 </thead>
-                <tbody data-bind="foreach: rows">
+                <tbody>
+                    <!-- ko foreach: rows -->
                     <tr data-bind="css: 'mmpp-part-' + status">
                         <td class="mmpp-part-name">
                             <span class="mmpp-part-number"
@@ -292,6 +293,13 @@
                                     {{ _("since") }} <span data-bind="text: sinceText"></span>
                                 </span>
                             </span>
+                            <button type="button"
+                                    class="btn btn-link mmpp-part-history-toggle"
+                                    data-bind="visible: historyCount > 0, click: $parent.toggleHistory, attr: {'aria-expanded': $parent.isExpanded($data) ? 'true' : 'false'}">
+                                <i class="fas"
+                                   data-bind="css: $parent.isExpanded($data) ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
+                                {{ _("Install history") }} (<span data-bind="text: historyCount"></span>)
+                            </button>
                         </td>
                         <td class="mmpp-part-metrics" data-bind="foreach: metrics">
                             <div>
@@ -344,6 +352,69 @@
                             </button>
                         </td>
                     </tr>
+                    <!-- ko if: historyCount > 0 && $parent.isExpanded($data) -->
+                    <tr class="mmpp-part-history-row"
+                        data-bind="css: 'mmpp-part-' + status">
+                        <td data-bind="attr: {colspan: ko.unwrap($root.canManage) ? 3 : 2}">
+                            <div class="mmpp-part-history"
+                                 data-bind="with: $parent.historyFor($data)">
+                                <table class="table table-condensed">
+                                    <thead>
+                                        <tr>
+                                            <th>{{ _("Place") }}</th>
+                                            <th>{{ _("Installed") }}</th>
+                                            <th>{{ _("Removed") }}</th>
+                                            <th class="mmpp-num">{{ _("Days") }}</th>
+                                            <!-- ko foreach: columns -->
+                                            <th class="mmpp-num" data-bind="text: label">
+                                            </th>
+                                            <!-- /ko -->
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- ko foreach: rows -->
+                                        <tr>
+                                            <td data-bind="text: placeText"></td>
+                                            <td class="mmpp-nowrap"
+                                                data-bind="text: fromText"></td>
+                                            <td class="mmpp-nowrap">
+                                                <!-- ko if: open -->
+                                                <span class="label label-success">{{ _("Installed") }}</span>
+                                                <!-- /ko -->
+                                                <!-- ko ifnot: open -->
+                                                <span class="mmpp-nowrap"
+                                                      data-bind="text: toText"></span>
+                                                <span class="muted"
+                                                      data-bind="text: outText"></span>
+                                                <!-- /ko -->
+                                            </td>
+                                            <td class="mmpp-num"
+                                                data-bind="text: daysText"></td>
+                                            <!-- ko foreach: cells -->
+                                            <td class="mmpp-num" data-bind="text: text">
+                                            </td>
+                                            <!-- /ko -->
+                                        </tr>
+                                        <!-- /ko -->
+                                        <tr class="mmpp-part-history-total">
+                                            <td colspan="3">{{ _("Total") }}</td>
+                                            <td class="mmpp-num"
+                                                data-bind="text: total.daysText"></td>
+                                            <!-- ko foreach: total.cells -->
+                                            <td class="mmpp-num" data-bind="text: text">
+                                            </td>
+                                            <!-- /ko -->
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <p class="muted">
+                                    {{ _("Every time the part was installed, newest first, with what it counted there. The total adds them up.") }}
+                                </p>
+                            </div>
+                        </td>
+                    </tr>
+                    <!-- /ko -->
+                    <!-- /ko -->
                 </tbody>
             </table>
             <p class="muted" data-bind="visible: rows().length === 0">

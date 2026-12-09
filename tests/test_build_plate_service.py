@@ -217,6 +217,8 @@ def test_swap_mode_installs_the_plate_for_the_print(
     assert (smooth["status"], textured["status"]) == ("stock", "installed")
     assert textured["periods"][-1]["from"] == STARTED.timestamp()
     assert smooth["periods"][-1]["to"] == STARTED.timestamp()
+    ended = parts.info()[0]["periods"][-1]
+    assert (ended["out"], ended["replacedBy"]) == ("stock", 2)
     # The print counts for the new plate from its start, not for the old one.
     counters = tracking.getCounters()
     assert partValues(textured, counters)["prints"] == 1

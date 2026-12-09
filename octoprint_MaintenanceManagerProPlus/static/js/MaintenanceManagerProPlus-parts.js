@@ -234,6 +234,35 @@
             );
         });
 
+        // Part ids whose install history is open; kept while the parts reload.
+        self.expanded = ko.observable({});
+
+        self.isExpanded = function (row) {
+            return Boolean(self.expanded()[String(row.id)]);
+        };
+
+        self.toggleHistory = function (row) {
+            var next = Object.assign({}, self.expanded());
+            if (next[String(row.id)]) {
+                delete next[String(row.id)];
+            } else {
+                next[String(row.id)] = true;
+            }
+            self.expanded(next);
+        };
+
+        /** The install history of a row's part, with the newest pushed totals. */
+        self.historyFor = function (row) {
+            var live = self.live()[String(row.id)];
+            return format.partHistory(row.part, live || null, {
+                labels: labels(),
+                locale: options.locale(),
+                units: options.units(),
+                tools: self.tools(),
+                dateText: options.dateText
+            });
+        };
+
         self.hasParts = ko.pureComputed(function () {
             return self.parts().length > 0;
         });

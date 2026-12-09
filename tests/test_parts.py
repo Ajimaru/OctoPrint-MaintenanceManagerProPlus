@@ -149,6 +149,69 @@ def test_a_stocked_part_keeps_its_totals():
     assert parts.shownMetrics(part, {"heaterTime": 60.0}) == ["heaterTime"]
 
 
+def test_period_history_keeps_where_each_install_ended():
+    part = {
+        "id": 1,
+        "status": parts.STOCK,
+        "periods": [
+            {"place": "bed", "from": 0.0, "to": 100.0, "out": "retired"},
+            {"place": "bed", "from": 200.0, "to": 300.0, "out": "stock"},
+        ],
+    }
+    assert parts.periodHistory(part, [part]) == [
+        {"out": "retired", "replacedBy": None},
+        {"out": "stock", "replacedBy": None},
+    ]
+
+
+def test_period_history_derives_the_end_of_older_periods():
+    part = {
+        "id": 1,
+        "status": parts.RETIRED,
+        "periods": [
+            # Followed by an own install at the same moment: a move.
+            {"place": "tool0", "from": 0.0, "to": 100.0},
+            # A gap before the next install: unknown.
+            {"place": "tool1", "from": 100.5, "to": 200.0},
+            # The last one ends in the status now.
+            {"place": "tool0", "from": 300.0, "to": 400.0},
+        ],
+    }
+    assert [end["out"] for end in parts.periodHistory(part, [part])] == [
+        parts.MOVED,
+        None,
+        parts.RETIRED,
+    ]
+
+
+def test_period_history_names_the_part_installed_in_its_place():
+    old = {
+        "id": 3,
+        "status": parts.STOCK,
+        "periods": [
+            {"place": "bed", "from": 0.0, "to": 100.0, "out": "stock"},
+            {"place": "bed", "from": 200.0, "to": 300.0, "out": "stock"},
+        ],
+    }
+    new = {
+        "id": 7,
+        "status": parts.INSTALLED,
+        "periods": [
+            {"place": "bed", "from": 100.4, "to": 200.0, "out": "stock"},
+            # Another place at the same moment does not replace it.
+            {"place": "printer", "from": 300.0, "to": None},
+        ],
+    }
+    assert [end["replacedBy"] for end in parts.periodHistory(old, [old, new])] == [
+        7,
+        None,
+    ]
+    assert parts.periodHistory(new, [old, new]) == [
+        {"out": "stock", "replacedBy": 3},
+        {"out": None, "replacedBy": None},
+    ]
+
+
 def test_tasks_read_part_counters_from_the_part_metrics():
     part = installed("tool0", {"extrusion": 2000.0})
     counters = parts.withPartMetrics(COUNTERS, [part])

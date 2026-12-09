@@ -32,6 +32,11 @@ RETIRED = "retired"
 STATUSES = (STOCK, INSTALLED, RETIRED)
 # Where a part goes when it leaves its place.
 OUT_STATES = (STOCK, RETIRED)
+# A closed period also ends when the part moves to another place.
+MOVED = "moved"
+PERIOD_OUTS = (STOCK, RETIRED, MOVED)
+# Seconds two period ends may lie apart and still be one swap or move.
+SAME_MOMENT = 1.0
 
 PRINT_TIME = "printTime"
 HEATER_TIME = "heaterTime"
@@ -257,6 +262,49 @@ def partValues(part, counters):
             totals, periodMetrics(current["place"], counters, current.get("baseline"))
         )
     return totals
+
+
+def periodHistory(part, parts):
+    """Where each install period of a part ended: [{out, replacedBy}], one per period.
+
+    out is the stored destination (stock, retired, moved); periods closed before it
+    was stored take it from what followed: an own install at the same moment is a
+    move, the last period ends in the part's status now, else it stays None.
+    replacedBy is the part installed at the same place at the moment it left.
+    """
+    periods = part.get("periods") or []
+    result = []
+    for index, period in enumerate(periods):
+        end = period.get("to")
+        if end is None:
+            result.append({"out": None, "replacedBy": None})
+            continue
+        out = period.get("out")
+        if out not in PERIOD_OUTS:
+            out = None
+            following = periods[index + 1] if index + 1 < len(periods) else None
+            if following is not None and _sameMoment(following.get("from"), end):
+                out = MOVED
+            elif following is None and part.get("status") in OUT_STATES:
+                out = part["status"]
+        result.append({"out": out, "replacedBy": _replacedBy(part, period, end, parts)})
+    return result
+
+
+def _replacedBy(part, period, end, parts):
+    for other in parts or []:
+        if other.get("id") == part.get("id"):
+            continue
+        for candidate in other.get("periods") or []:
+            if candidate.get("place") == period.get("place") and _sameMoment(
+                candidate.get("from"), end
+            ):
+                return other["id"]
+    return None
+
+
+def _sameMoment(a, b):
+    return _isNumber(a) and _isNumber(b) and abs(a - b) <= SAME_MOMENT
 
 
 def shownMetrics(part, totals):

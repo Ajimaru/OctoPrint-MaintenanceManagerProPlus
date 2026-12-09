@@ -315,6 +315,45 @@ def test_a_part_moves_to_another_place(make, tracking):
     ]
 
 
+def test_the_install_history_says_where_each_install_ended(make, tracking, clock):
+    parts, _ = make()
+    parts.create({"name": "Nozzle", "place": "tool0"})
+    parts.create({"name": "Spare"})
+    clock.value += DAY
+    parts.install(1, {"place": "tool1"})
+    clock.value += DAY
+    parts.install(2, {"place": "tool1", "replaces": 1, "replacedTo": "stock"})
+    clock.value += DAY
+    parts.remove(1, {"to": "retired"})
+
+    old, spare = parts.info()
+    assert [
+        (period["place"], period["out"], period["replacedBy"])
+        for period in old["periods"]
+    ] == [("tool0", "moved", None), ("tool1", "stock", 2)]
+    assert [(period["out"], period["replacedBy"]) for period in spare["periods"]] == [
+        (None, None)
+    ]
+    # Kept over a restart.
+    parts, _ = make()
+    assert parts.get(1)["periods"][1]["out"] == "stock"
+
+
+def test_a_backdated_swap_names_the_replacement(make, clock):
+    parts, _ = make()
+    parts.create({"name": "Bed plate", "place": "bed", "installedAt": NOW - 20 * DAY})
+    parts.create({"name": "Smooth plate"})
+
+    parts.install(2, {"place": "bed", "replaces": 1, "installedAt": NOW - 5 * DAY})
+
+    period = parts.info()[0]["periods"][0]
+    assert (period["to"], period["out"], period["replacedBy"]) == (
+        NOW - 5 * DAY,
+        "retired",
+        2,
+    )
+
+
 def test_install_refuses_what_cannot_be(make):
     parts, _ = make()
     parts.create({"name": "Nozzle", "place": "tool0"})
@@ -450,6 +489,21 @@ def test_done_with_a_new_part_swaps_and_logs(make, tracking, clock):
         "out": {"id": 1, "name": "Nozzle 0.4"},
         "in": {"id": 2, "name": "Nozzle 0.4"},
     }
+
+
+def test_a_done_task_swap_shows_in_the_install_history(make):
+    parts, tasks = make()
+    parts.create({"name": "Nozzle", "place": "tool0"})
+    task = tasks.create({"name": "Swap", "intervalDays": 30})
+
+    with parts.writing():
+        _, result = tasks.markDoneWithSwap(
+            task["id"], {}, payload, parts, {"out": 1, "in": "new"}
+        )
+        parts.applyResult(result)
+
+    period = parts.info()[0]["periods"][0]
+    assert (period["out"], period["replacedBy"]) == ("retired", 2)
 
 
 def test_done_with_a_spare_from_stock(make, tracking):

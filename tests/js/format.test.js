@@ -1923,6 +1923,7 @@ test("every part row has every field the template binds", () => {
         "retired",
         "placeText",
         "sinceText",
+        "historyCount",
         "metrics"
     ];
     partRows("all").forEach((row) => {
@@ -1930,6 +1931,140 @@ test("every part row has every field the template binds", () => {
             assert.ok(field in row, field);
         });
     });
+});
+
+const HISTORY_LABELS = Object.assign({}, PART_LABELS, {
+    history: {
+        toStock: "→ stock",
+        toRetired: "→ retired",
+        moved: "→ moved",
+        forPart: "for %(part)s"
+    }
+});
+
+const PLATE = {
+    id: 3,
+    name: "PEI sheet",
+    status: "installed",
+    place: "bed",
+    metrics: ["printTime", "heaterTime"],
+    totals: {printTime: 7200, heaterTime: 9000},
+    periods: [
+        {
+            place: "bed",
+            from: 0,
+            to: 10 * 86400,
+            out: "stock",
+            replacedBy: 7,
+            metrics: {printTime: 3600, heaterTime: 4000}
+        },
+        {
+            place: "printer",
+            from: 20 * 86400,
+            to: 1848960,
+            out: null,
+            replacedBy: null,
+            metrics: {printTime: 0}
+        },
+        {
+            place: "bed",
+            from: 30 * 86400,
+            to: null,
+            metrics: {printTime: 3600, heaterTime: 5000}
+        }
+    ]
+};
+
+function history(live) {
+    return format.partHistory(PLATE, live || null, {
+        labels: HISTORY_LABELS,
+        locale: "en",
+        units: {},
+        tools: 1,
+        dateText: (timestamp) => "T" + timestamp,
+        now: 37.4 * 86400
+    });
+}
+
+test("the install history lists every install, newest first, with a total", () => {
+    const result = history();
+
+    assert.deepEqual(
+        result.columns.map((column) => column.label),
+        ["Print time", "Heater time"]
+    );
+    assert.deepEqual(
+        result.rows.map((row) => [
+            row.placeText,
+            row.fromText,
+            row.toText,
+            row.open,
+            row.outText,
+            row.daysText
+        ]),
+        [
+            ["Heated bed", "T2592000", "", true, "", "7"],
+            ["Whole printer", "T1728000", "T1848960", false, "", "1"],
+            ["Heated bed", "T0", "T864000", false, "→ stock, for #7", "10"]
+        ]
+    );
+    assert.deepEqual(
+        result.rows[1].cells.map((cell) => cell.text),
+        ["0s", ""]
+    );
+    assert.equal(result.rows[2].cells[0].text, "1h 00m");
+    assert.equal(result.total.daysText, "18");
+    assert.deepEqual(
+        result.total.cells.map((cell) => cell.text),
+        ["2h 00m", "2h 30m"]
+    );
+});
+
+test("the open install takes what pushed totals add over the closed ones", () => {
+    const result = history({printTime: 10800, heaterTime: 9000});
+    assert.deepEqual(
+        result.rows[0].cells.map((cell) => cell.text),
+        ["2h 00m", "1h 23m"]
+    );
+    assert.equal(result.total.cells[0].text, "3h 00m");
+});
+
+test("install history times are short unless a unit is picked", () => {
+    assert.equal(format.formatShortTime(12 * 86400 + 8 * 3600 + 59), "12d 08h");
+    assert.equal(format.formatShortTime(4 * 3600 + 5 * 60), "4h 05m");
+    assert.equal(format.formatShortTime(309), "5m 09s");
+    assert.equal(format.formatShortTime(9), "9s");
+    const total = (units) =>
+        format.partHistory(PLATE, null, {
+            labels: HISTORY_LABELS,
+            locale: "en",
+            units: units,
+            tools: 1,
+            now: 0
+        }).total.cells[0].text;
+    assert.equal(total({}), "2h 00m");
+    assert.equal(total({time: "hms"}), "02:00:00");
+    assert.equal(
+        total({time: "h"}),
+        format.metricText("printTime", 7200, {units: {time: "h"}, locale: "en"})
+    );
+});
+
+test("a removed install says where the part went", () => {
+    const labels = HISTORY_LABELS;
+    const text = (period) =>
+        format.partHistory(
+            {
+                metrics: [],
+                periods: [Object.assign({place: "bed", from: 0, to: 1}, period)]
+            },
+            null,
+            {labels: labels, tools: 1, now: 2}
+        ).rows[0].outText;
+    assert.equal(text({out: "retired"}), "→ retired");
+    assert.equal(text({out: "moved"}), "→ moved");
+    assert.equal(text({replacedBy: 4}), "for #4");
+    assert.equal(text({}), "");
 });
 
 test("names and part numbers are suggested from tasks, history and parts", () => {

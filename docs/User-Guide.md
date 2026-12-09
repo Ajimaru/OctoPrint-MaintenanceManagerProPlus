@@ -250,6 +250,15 @@ A part's totals add up over every time it was installed, wherever that was: a no
 from the first to the second tool head keeps its extrusion. A part in stock or retired
 keeps what it counted.
 
+**Install history (N)** under a part opens a table of every time it was installed, newest
+first: the place, when it was installed and removed, where it went (*→ stock*, *→ retired*
+or *→ moved* to another place, and *for #N* when another part took its place), the days
+and what it counted there. The *Total* row adds them up to the part's totals. Removals from
+before this table existed show where the part went only when that can be told from what
+followed.
+
+![Install history of a build plate: three installs on the bed with what each counted](../assets/img/part-history.png)
+
 **Add part** opens the part dialog:
 
 ![Part dialog: a build plate with its plate types, installed on the bed since a date](../assets/img/part-dialog.png)

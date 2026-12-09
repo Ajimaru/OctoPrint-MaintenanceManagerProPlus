@@ -13,6 +13,8 @@ from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
 )
 from octoprint_MaintenanceManagerProPlus.utils.parts import (
     INSTALLED,
+    MOVED,
+    PERIOD_OUTS,
     RETIRED,
     STOCK,
     PartValidationError,
@@ -20,6 +22,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     lastPlace,
     openPeriod,
     partValues,
+    periodHistory,
     periodMetrics,
     placesFrom,
     shownMetrics,
@@ -134,10 +137,12 @@ class PartService:
         """Every part for the UI and the API, with its totals; dates as Unix time."""
         if counters is None:
             counters = self._tracking.getCounters()
+        records = self.records()
         result = []
-        for part in self.records():
+        for part in records:
             totals = partValues(part, counters)
             current = openPeriod(part)
+            ends = periodHistory(part, records)
             result.append(
                 {
                     "id": part["id"],
@@ -162,8 +167,10 @@ class PartService:
                             else periodMetrics(
                                 period.get("place"), counters, period.get("baseline")
                             ),
+                            "out": end["out"],
+                            "replacedBy": end["replacedBy"],
                         }
-                        for period in part["periods"]
+                        for period, end in zip(part["periods"], ends)
                     ],
                     "totals": totals,
                     "metrics": shownMetrics(part, totals),
@@ -517,7 +524,7 @@ class PartService:
         # A part moved from another place closes its period there first.
         periods = list(part["periods"])
         if openPeriod(part) is not None:
-            periods[-1] = self._closed(periods[-1], counters, now)
+            periods[-1] = self._closed(periods[-1], counters, now, MOVED)
         periods.append(
             {"place": place, "from": now, "to": None, "baseline": triggerValues(counters)}
         )
@@ -543,6 +550,7 @@ class PartService:
                 "place": period.get("place"),
                 "from": period.get("from"),
                 "to": at,
+                "out": status if status in PERIOD_OUTS else None,
                 "delta": {
                     key: max(value - (baseline.get(key) or 0.0), 0.0)
                     for key, value in values.items()
@@ -556,11 +564,11 @@ class PartService:
     def _leave(self, part, status, counters, now):
         periods = list(part["periods"])
         if openPeriod(part) is not None:
-            periods[-1] = self._closed(periods[-1], counters, now)
+            periods[-1] = self._closed(periods[-1], counters, now, status)
         return {"status": status, "place": None, "periods": periods}
 
     @staticmethod
-    def _closed(period, counters, now):
+    def _closed(period, counters, now, out=None):
         # The full difference stays, so the period can be read for other metrics later.
         baseline = period.get("baseline") or {}
         values = triggerValues(counters)
@@ -572,6 +580,7 @@ class PartService:
             "place": period.get("place"),
             "from": period.get("from"),
             "to": now,
+            "out": out if out in PERIOD_OUTS else None,
             "delta": delta,
             "metrics": periodMetrics(period.get("place"), counters, baseline),
         }

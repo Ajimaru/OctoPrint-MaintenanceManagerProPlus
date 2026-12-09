@@ -33,6 +33,9 @@
             <a href="#mmpp_tab_parts" data-toggle="tab">{{ _("Parts") }}</a>
         </li>
         <li>
+            <a href="#mmpp_tab_guides" data-toggle="tab">{{ _("Guides") }}</a>
+        </li>
+        <li>
             <a href="#mmpp_tab_history" data-toggle="tab">{{ _("Task history") }}</a>
         </li>
     </ul>
@@ -187,6 +190,8 @@
                                   data-bind="visible: partsText">
                                 <i class="fas fa-box-open"></i> <span data-bind="text: partsText"></span>
                             </span>
+                            <span class="mmpp-guide-links"
+                                  data-bind="template: {name: 'mmpp_guide_links', data: $root.guideLinks(task.guides)}"></span>
                         </td>
                         <td class="mmpp-task-progress" data-bind="foreach: parts">
                             <div class="mmpp-task-part">
@@ -273,6 +278,8 @@
                                   data-bind="visible: plateText, attr: {title: plateText}">
                                 <i class="fas fa-layer-group"></i> <span data-bind="text: plateText"></span>
                             </span>
+                            <span class="mmpp-guide-links"
+                                  data-bind="template: {name: 'mmpp_guide_links', data: $root.guideLinks(part.guides)}"></span>
                             <span class="mmpp-part-ref muted"
                                   data-bind="visible: ref, attr: {title: ref}">
                                 <!-- ko if: link -->
@@ -424,6 +431,79 @@
             <p class="muted">
                 {{ _("A part counts what its place counts while it is installed: the prints and the print time, and at a tool head also its heater time, extrusion and tool changes; at a heated bed or the chamber the heater time; at an axis or motor the travel. A fan counts its run time only.") }}
                 {{ _("Its totals add up over every time it was installed, wherever that was. Tasks can count on them; done offers to swap the part.") }}
+            </p>
+        </div>
+
+        <div class="tab-pane" id="mmpp_tab_guides" data-bind="with: guides">
+            <div class="mmpp-tasks-toolbar mmpp-guides-toolbar">
+                <label for="mmpp_guides_filter">{{ _("Show") }}</label>
+                <select id="mmpp_guides_filter"
+                        class="input-large"
+                        data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
+                </select>
+                <button class="btn btn-small"
+                        data-bind="visible: $root.canManage, click: function () { showEditor(null); }">
+                    <i class="fas fa-plus"></i> {{ _("Add guide") }}
+                </button>
+            </div>
+            <table class="table table-condensed mmpp-guide-table"
+                   data-bind="visible: rows().length > 0">
+                <thead>
+                    <tr>
+                        <th>{{ _("Guide") }}</th>
+                        <th>{{ _("Kind") }}</th>
+                        <th>{{ _("Used by") }}</th>
+                        <th data-bind="visible: $root.canManage"></th>
+                    </tr>
+                </thead>
+                <tbody data-bind="foreach: rows">
+                    <tr>
+                        <td class="mmpp-guide-title">
+                            <i class="fas muted" data-bind="css: icon"></i>
+                            <!-- ko if: url -->
+                            <a target="_blank"
+                               rel="noopener noreferrer"
+                               data-bind="attr: {href: url, title: url}, text: title"></a>
+                            <!-- /ko -->
+                            <!-- ko ifnot: url -->
+                            <span data-bind="text: title"></span>
+                            <!-- /ko -->
+                            <i class="fas fa-circle-info muted"
+                               data-bind="visible: notes, attr: {title: notes}"></i>
+                        </td>
+                        <td data-bind="text: kindText"></td>
+                        <td class="mmpp-guide-usage">
+                            <span data-bind="visible: tasksText">
+                                <i class="fas fa-list-check muted"></i> <span data-bind="text: tasksText"></span>
+                            </span>
+                            <span data-bind="visible: partsText">
+                                <i class="fas fa-box-open muted"></i> <span data-bind="text: partsText"></span>
+                            </span>
+                            <span class="muted"
+                                  data-bind="visible: !tasksText && !partsText">-</span>
+                        </td>
+                        <td class="mmpp-task-actions"
+                            data-bind="visible: $root.canManage">
+                            <button class="btn btn-mini"
+                                    data-bind="click: $parent.showEditor"
+                                    title="{{ _('Edit') }}">
+                                <i class="fas fa-pencil"></i>
+                            </button>
+                            <button class="btn btn-mini btn-danger"
+                                    data-bind="click: $parent.deleteGuide"
+                                    title="{{ _('Delete') }}">
+                                <i class="fas fa-trash-can"></i>
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="muted" data-bind="visible: rows().length === 0">
+                {{ _("No guides here.") }}
+                <span data-bind="visible: $root.canManage">{{ _("Add links to the manuals, maintenance guides, videos and support pages of your printer.") }}</span>
+            </p>
+            <p class="muted">
+                {{ _("Link guides to maintenance tasks and parts in their dialogs; the task list, the schedule, the alerts and Done then show them.") }}
             </p>
         </div>
 
@@ -638,6 +718,12 @@
                     </div>
                 </div>
                 <div class="control-group">
+                    <label class="control-label">{{ _("Guides") }}</label>
+                    <div class="controls"
+                         data-bind="template: {name: 'mmpp_guide_choices', data: {selected: guides}}">
+                    </div>
+                </div>
+                <div class="control-group">
                     <label class="control-label">{{ _("Notes") }}</label>
                     <div class="controls">
                         <div class="mmpp-note-editor">
@@ -721,6 +807,12 @@
                 <dd data-bind="template: {name: 'mmpp_part_items', data: partItems}">
                 </dd>
                 <!-- /ko -->
+                <!-- ko if: guideLinks.length -->
+                <dt>{{ _("Guides") }}</dt>
+                <dd class="mmpp-guide-links"
+                    data-bind="template: {name: 'mmpp_guide_links', data: guideLinks}">
+                </dd>
+                <!-- /ko -->
                 <!-- ko if: notes -->
                 <dt>{{ _("Notes") }}</dt>
                 <dd class="mmpp-note-html" data-bind="html: notes">
@@ -785,6 +877,12 @@
         </div>
         <div class="modal-body">
             <form class="form-horizontal" data-bind="submit: $root.saveDone">
+                <div class="control-group" data-bind="visible: guideLinks().length > 0">
+                    <label class="control-label">{{ _("Guides") }}</label>
+                    <div class="controls mmpp-guide-links mmpp-done-guides"
+                         data-bind="template: {name: 'mmpp_guide_links', data: guideLinks}">
+                    </div>
+                </div>
                 <div class="control-group">
                     <label class="control-label"
                            for="mmpp_done_date">{{ _("Done on") }}</label>
@@ -1018,6 +1116,12 @@
                 </div>
                 <!-- /ko -->
                 <div class="control-group">
+                    <label class="control-label">{{ _("Guides") }}</label>
+                    <div class="controls"
+                         data-bind="template: {name: 'mmpp_guide_choices', data: {selected: guides}}">
+                    </div>
+                </div>
+                <div class="control-group">
                     <label class="control-label">{{ _("Notes") }}</label>
                     <div class="controls">
                         <div class="mmpp-note-editor">
@@ -1190,6 +1294,109 @@
             </button>
         </div>
     </div>
+
+    <div id="mmpp_guide_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: guides.editor">
+        <div class="modal-header">
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
+            <h3 data-bind="text: heading"></h3>
+        </div>
+        <div class="modal-body">
+            <form class="form-horizontal" data-bind="submit: $root.guides.saveEditor">
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_guide_title">{{ _("Title") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               id="mmpp_guide_title"
+                               class="input-xlarge"
+                               maxlength="100"
+                               placeholder="{{ _('e.g. Replacing the hotend') }}"
+                               data-bind="textInput: title">
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_guide_url">{{ _("Link") }}</label>
+                    <div class="controls">
+                        <input type="url"
+                               id="mmpp_guide_url"
+                               class="input-xlarge"
+                               maxlength="500"
+                               placeholder="https://"
+                               data-bind="textInput: url">
+                        <span class="help-block">{{ _("A web address, such as a PDF, a wiki page or a video, or a mail address of the support.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_guide_kind">{{ _("Kind") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_guide_kind"
+                                class="input-large"
+                                data-bind="options: $root.guides.kindOptions, optionsText: 'text', optionsValue: 'value', value: kind">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label">{{ _("Notes") }}</label>
+                    <div class="controls">
+                        <div class="mmpp-note-editor">
+                            <div id="mmpp_guide_notes"></div>
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="hide"></button>
+            </form>
+            <div class="alert alert-error" data-bind="visible: errors().length > 0">
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.guides.saveEditor, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Save") }}
+            </button>
+        </div>
+    </div>
+
+    <script type="text/html" id="mmpp_guide_links">
+        <!-- ko foreach: $data -->
+        <a class="mmpp-guide-link"
+           target="_blank"
+           rel="noopener noreferrer"
+           data-bind="attr: {href: url, title: kindText + ': ' + url}"><i class="fas" data-bind="css: icon"></i> <span data-bind="text: title"></span></a>
+        <!-- /ko -->
+    </script>
+
+    <script type="text/html" id="mmpp_guide_choices">
+        <!-- ko if: $root.guides.choices().length -->
+        <div class="mmpp-guide-choices">
+            <!-- ko foreach: $root.guides.choices -->
+            <label class="checkbox">
+                <input type="checkbox"
+                       data-bind="checkedValue: value, checked: $parent.selected">
+                <span data-bind="text: text"></span>
+                <span class="muted" data-bind="text: '(' + kindText + ')'"></span>
+            </label>
+            <!-- /ko -->
+        </div>
+        <!-- /ko -->
+        <span class="help-block"
+              data-bind="visible: !$root.guides.choices().length">{{ _("No guides yet; add them in the Guides tab.") }}</span>
+    </script>
 
     <script type="text/html" id="mmpp_part_items">
         <ul class="unstyled mmpp-part-items" data-bind="foreach: $data">

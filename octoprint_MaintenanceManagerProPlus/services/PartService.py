@@ -154,6 +154,7 @@ class PartService:
                     "status": part["status"],
                     "place": part["place"],
                     "bedTypes": list(part.get("bedTypes") or []),
+                    "guides": list(part.get("guides") or []),
                     "lastPlace": lastPlace(part),
                     "installedAt": current["from"] if current else None,
                     "added": part["created"].timestamp() if part.get("created") else None,
@@ -208,7 +209,9 @@ class PartService:
         self._requireWritable()
         counters = self._tracking.getCounters()
         now = self._clock()
-        fields = validatePart(data, self.places(counters), now=now, isNew=True)
+        fields = validatePart(
+            data, self.places(counters), now=now, isNew=True, guides=self._guideIds()
+        )
         place = fields.pop("place")
         installedAt = fields.pop("installedAt")
         with self._writeLock:
@@ -251,7 +254,7 @@ class PartService:
     def update(self, partId, data):
         """Changes a part's name, part number and notes."""
         self._requireWritable()
-        fields = validatePart(data)
+        fields = validatePart(data, guides=self._guideIds())
         with self._writeLock:
             self._require(partId)
             part = self._database.updatePart(partId, fields)
@@ -601,6 +604,14 @@ class PartService:
         except Exception:
             self._logger.exception("Could not read the counters of %s", moment.date())
             return {}
+
+    def storeParts(self, parts):
+        """Takes parts changed elsewhere (a deleted guide taken off them)."""
+        self._store(parts)
+
+    def _guideIds(self):
+        guides = getattr(self._plugin, "guideService", None)
+        return guides.ids() if guides is not None else None
 
     def _activeCounters(self):
         active = getattr(self._plugin, "activeCounters", None)

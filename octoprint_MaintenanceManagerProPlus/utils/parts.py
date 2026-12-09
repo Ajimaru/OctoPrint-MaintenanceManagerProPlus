@@ -12,6 +12,7 @@ import math
 import numbers
 import re
 
+from octoprint_MaintenanceManagerProPlus.utils.guides import validateGuideIds
 from octoprint_MaintenanceManagerProPlus.utils.notes import validateNote
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FAN_PREFIX,
@@ -384,11 +385,12 @@ def jobParts(parts, baseline, final):
 # ~~ input checks
 
 
-def validatePart(data, places=None, now=None, isNew=False):
-    """Checks a submitted part; returns name, ref, the note fields and bedTypes.
+def validatePart(data, places=None, now=None, isNew=False, guides=None):
+    """Checks a submitted part; returns name, ref, the note fields, bedTypes, guides.
 
     A new part also takes where it goes: place (None keeps it in stock) and
     installedAt, the Unix time it was installed (defaults to now, never later).
+    guides is the set of existing guide ids, None skips that check.
     """
     if not isinstance(data, dict):
         raise PartValidationError(["The part must be a JSON object"])
@@ -423,6 +425,8 @@ def validatePart(data, places=None, now=None, isNew=False):
     # Left as it is when a change does not send it.
     if isNew or "bedTypes" in data:
         fields["bedTypes"] = validateBedTypes(data.get("bedTypes"), errors)
+    if isNew or "guides" in data:
+        fields["guides"] = validateGuideIds(data.get("guides"), errors, guides)
     if isNew:
         place = data.get("place") or None
         if place is not None and (

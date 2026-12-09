@@ -32,6 +32,8 @@ class MaintenanceTaskModel(BaseModel):
     notesHtml = TextField(default="")
     # Parts the task uses, as a JSON list of name, quantity and part number or link.
     parts = TextField(default="[]")
+    # Guides (GuideModel ids) for the task, as a JSON list.
+    guides = TextField(default="[]")
     # A one-time task (recurring False) is completed when done and leaves the task list.
     recurring = BooleanField(default=True)
     completed = DateTimeField(null=True)

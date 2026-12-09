@@ -11,6 +11,7 @@ from playhouse.migrate import SchemaMigrator, migrate
 from octoprint_MaintenanceManagerProPlus.models.AirFilterModel import AirFilterModel
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
 from octoprint_MaintenanceManagerProPlus.models.FanTimeModel import FanTimeModel
+from octoprint_MaintenanceManagerProPlus.models.GuideModel import GuideModel
 from octoprint_MaintenanceManagerProPlus.models.HeaterTimeModel import HeaterTimeModel
 from octoprint_MaintenanceManagerProPlus.models.MaintenanceLogModel import (
     MaintenanceLogModel,
@@ -34,13 +35,14 @@ from octoprint_MaintenanceManagerProPlus.models.ToolCountersModel import (
 )
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
+from octoprint_MaintenanceManagerProPlus.utils.guides import loadGuideIds
 from octoprint_MaintenanceManagerProPlus.utils.parts import retargetKey
 from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, triggerValues
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 16
+CURRENT_DATABASE_SCHEME_VERSION = 17
 
 MODELS = [
     PluginMetaDataModel,
@@ -57,6 +59,7 @@ MODELS = [
     AirFilterModel,
     MaintenanceModeModel,
     PartModel,
+    GuideModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -71,6 +74,7 @@ TASK_FIELDS = (
     "notesDelta",
     "notesHtml",
     "parts",
+    "guides",
     "recurring",
     "completed",
     "alerts",
@@ -90,6 +94,9 @@ SCHEME_15_LOG_COLUMNS = ("partSwap",)
 # The print counter and the slicer plate types of a part, added by scheme 16.
 SCHEME_16_COUNTER_COLUMNS = ("prints",)
 SCHEME_16_PART_COLUMNS = ("bedTypes",)
+# The guides of tasks and parts, added by scheme 17 with the guide table.
+SCHEME_17_TASK_COLUMNS = ("guides",)
+SCHEME_17_PART_COLUMNS = ("guides",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -105,7 +112,10 @@ PART_FIELDS = (
     "place",
     "periods",
     "bedTypes",
+    "guides",
 )
+# Guide fields a caller may set.
+GUIDE_FIELDS = ("title", "url", "kind", "notes", "notesDelta", "notesHtml")
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = (
     "doneAt",
@@ -682,6 +692,8 @@ class DatabaseManager:
             fields["bedTypes"] = json.dumps(
                 list(fields["bedTypes"] or []), separators=(",", ":")
             )
+        if "guides" in fields:
+            fields["guides"] = DatabaseManager._dumpGuides(fields["guides"])
         return fields
 
     @staticmethod
@@ -705,9 +717,106 @@ class DatabaseManager:
             if isinstance(bedTypes, list)
             else []
         )
+        part["guides"] = loadGuideIds(part["guides"])
         part["id"] = row.databaseId
         part["created"] = row.created
         return part
+
+    # ~~ guides
+
+    def loadGuides(self):
+        """The guides of this instance, oldest first."""
+        with self._database.connection_context():
+            rows = (
+                GuideModel.select()
+                .where(GuideModel.instanceName == self.instanceName)
+                .order_by(GuideModel.databaseId)
+            )
+            return [self._guideDict(row) for row in rows]
+
+    def createGuide(self, fields):
+        """Stores a new guide and returns it with its id."""
+        with self._database.connection_context():
+            row = GuideModel.create(
+                instanceName=self.instanceName,
+                updated=datetime.now(),
+                **self._guideFields(fields),
+            )
+            return self._guideDict(row)
+
+    def updateGuide(self, guideId, fields):
+        """Changes a guide; returns it, or None if this instance has no such guide."""
+        with self._database.connection_context():
+            with self._database.atomic():
+                changed = (
+                    GuideModel.update(updated=datetime.now(), **self._guideFields(fields))
+                    .where(self._ownGuide(guideId))
+                    .execute()
+                )
+                if changed == 0:
+                    return None
+                return self._guideDict(GuideModel.get(self._ownGuide(guideId)))
+
+    def deleteGuide(self, guideId):
+        """Deletes a guide and takes it off every task and part in one transaction.
+
+        Returns the changed tasks and parts, or None if this instance has no such guide.
+        """
+        guideId = int(guideId)
+        result = {"tasks": [], "parts": []}
+        with self._database.connection_context():
+            with self._database.atomic():
+                if GuideModel.delete().where(self._ownGuide(guideId)).execute() == 0:
+                    return None
+                now = datetime.now()
+                pattern = "%{}%".format(guideId)
+                for model, toDict, key in (
+                    (MaintenanceTaskModel, self._taskDict, "tasks"),
+                    (PartModel, self._partDict, "parts"),
+                ):
+                    condition = (model.instanceName == self.instanceName) & (
+                        model.guides**pattern
+                    )
+                    if model is PartModel:
+                        condition &= PartModel.deleted.is_null()
+                    for row in model.select().where(condition):
+                        guides = loadGuideIds(row.guides)
+                        if guideId not in guides:
+                            continue
+                        row.guides = self._dumpGuides(
+                            [item for item in guides if item != guideId]
+                        )
+                        row.updated = now
+                        row.save()
+                        result[key].append(toDict(row))
+        return result
+
+    def _ownGuide(self, guideId):
+        try:
+            databaseId = int(guideId)
+        except (TypeError, ValueError):
+            databaseId = -1
+        return (GuideModel.databaseId == databaseId) & (
+            GuideModel.instanceName == self.instanceName
+        )
+
+    @staticmethod
+    def _guideFields(fields):
+        unknown = set(fields) - set(GUIDE_FIELDS)
+        if unknown:
+            raise ValueError("Unknown guide fields: {}".format(sorted(unknown)))
+        return dict(fields)
+
+    @staticmethod
+    def _guideDict(row):
+        guide = {name: getattr(row, name) for name in GUIDE_FIELDS}
+        guide["id"] = row.databaseId
+        guide["created"] = row.created
+        return guide
+
+    @staticmethod
+    def _dumpGuides(guides):
+        return json.dumps([int(item) for item in guides or []], separators=(",", ":"))
 
     # ~~ maintenance tasks
 
@@ -859,6 +968,8 @@ class DatabaseManager:
         fields = dict(fields)
         if "parts" in fields:
             fields["parts"] = DatabaseManager._dumpParts(fields["parts"])
+        if "guides" in fields:
+            fields["guides"] = DatabaseManager._dumpGuides(fields["guides"])
         return fields
 
     @staticmethod
@@ -902,6 +1013,7 @@ class DatabaseManager:
     def _taskDict(row):
         task = {name: getattr(row, name) for name in TASK_FIELDS}
         task["parts"] = DatabaseManager._loadParts(task["parts"])
+        task["guides"] = loadGuideIds(task["guides"])
         task["id"] = row.databaseId
         return task
 
@@ -945,6 +1057,7 @@ class DatabaseManager:
             13: self._upgradeFrom13To14,
             14: self._upgradeFrom14To15,
             15: self._upgradeFrom15To16,
+            16: self._upgradeFrom16To17,
         }
         version = fromVersion
         try:
@@ -1065,6 +1178,11 @@ class DatabaseManager:
         # The print counter and the slicer plate types a part stands for.
         self._addMissingColumns(CountersModel, SCHEME_16_COUNTER_COLUMNS)
         self._addMissingColumns(PartModel, SCHEME_16_PART_COLUMNS)
+
+    def _upgradeFrom16To17(self):
+        # The guide table is new (create_tables has made it); tasks and parts link to it.
+        self._addMissingColumns(MaintenanceTaskModel, SCHEME_17_TASK_COLUMNS)
+        self._addMissingColumns(PartModel, SCHEME_17_PART_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

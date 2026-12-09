@@ -18,6 +18,13 @@
         return text;
     }
 
+    /** Text for HTML: OctoPrint's confirmation dialog takes its message as HTML. */
+    function escapeHtml(text) {
+        return String(text).replace(/[&<>"']/g, function (c) {
+            return "&#" + c.charCodeAt(0) + ";";
+        });
+    }
+
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -358,6 +365,8 @@
             plate: ko.observable(false),
             bedTypes: ko.observableArray([]),
             otherBedTypes: ko.observable(""),
+            // Ids of the guides for this part.
+            guides: ko.observableArray([]),
             installed: ko.observable(false),
             place: ko.observable(""),
             installedOn: ko.observable(""),
@@ -401,6 +410,7 @@
             editor.plate(plateTypes.known.length + plateTypes.other.length > 0);
             editor.bedTypes(plateTypes.known);
             editor.otherBedTypes(plateTypes.other.join(", "));
+            editor.guides(((part && part.guides) || []).slice());
             editor.installed(false);
             var places = self.placeOptions();
             editor.place(places.length ? places[0].value : "");
@@ -434,7 +444,8 @@
                 notesHtml: note.html,
                 bedTypes: editor.plate()
                     ? joinBedTypes(editor.bedTypes(), editor.otherBedTypes())
-                    : []
+                    : [],
+                guides: editor.guides().map(Number)
             };
             if (editor.isNew() && editor.installed()) {
                 data.place = editor.place();
@@ -673,7 +684,7 @@
                     t(
                         "%(part)s will be deleted with what it counted. Its number is not given again; tasks on its counters stop."
                     ),
-                    {part: format.partTitle(part)}
+                    {part: escapeHtml(format.partTitle(part))}
                 ),
                 proceed: t("Delete"),
                 onproceed: function () {

@@ -273,6 +273,7 @@ TASK = {
     "notesDelta": "",
     "notesHtml": "",
     "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
+    "guides": [],
     "recurring": True,
     "completed": None,
     "alerts": True,
@@ -1353,6 +1354,7 @@ PART = {
         {"place": "tool0", "from": 1.0, "to": None, "baseline": {"printTime": 5}}
     ],
     "bedTypes": [],
+    "guides": [],
 }
 
 
@@ -1530,7 +1532,11 @@ def test_a_scheme_15_database_gets_the_print_counter_and_plate_types(tmp_path, c
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 16" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert "prints" in counter_columns(tmp_path)
     assert manager.loadCounters()["prints"] == 0
     assert manager.loadParts()[0]["bedTypes"] == []
@@ -1570,3 +1576,81 @@ def test_usage_before_a_moment(tmp_path, monkeypatch):
     assert manager.loadUsageBefore(datetime(2026, 11, 29)) is None
     assert manager.loadUsageBefore(datetime(2026, 12, 1))["printTime"] == 100
     assert manager.loadUsageBefore(datetime(2026, 12, 3))["printTime"] == 300
+
+
+# ~~ guides and scheme 17
+
+GUIDE = {
+    "title": "Hotend manual",
+    "url": "https://example.com/hotend.pdf",
+    "kind": "manual",
+    "notes": "",
+    "notesDelta": "",
+    "notesHtml": "",
+}
+
+
+def test_guides_round_trip_and_stay_per_instance(tmp_path):
+    manager = open_manager(tmp_path)
+    guide = manager.createGuide(GUIDE)
+    other = open_manager(tmp_path, "U1")
+
+    assert {k: v for k, v in guide.items() if k not in ("id", "created")} == GUIDE
+    assert [item["id"] for item in manager.loadGuides()] == [guide["id"]]
+    assert other.loadGuides() == []
+    assert other.updateGuide(guide["id"], {"title": "x"}) is None
+    assert other.deleteGuide(guide["id"]) is None
+    assert manager.updateGuide(guide["id"], {"title": "Manual"})["title"] == "Manual"
+
+
+def test_deleting_a_guide_takes_it_off_tasks_and_parts(tmp_path):
+    manager = open_manager(tmp_path)
+    first = manager.createGuide(GUIDE)["id"]
+    second = manager.createGuide({**GUIDE, "title": "Video"})["id"]
+    task = manager.createTask({**TASK, "guides": [second, first]})
+    untouched = manager.createTask({**TASK, "guides": [second]})
+    part = manager.createPart({**PART, "guides": [first]})
+
+    result = manager.deleteGuide(first)
+
+    assert [item["id"] for item in result["tasks"]] == [task["id"]]
+    assert result["tasks"][0]["guides"] == [second]
+    assert [item["id"] for item in result["parts"]] == [part["id"]]
+    assert result["parts"][0]["guides"] == []
+    tasks = {item["id"]: item for item in manager.loadTasks()}
+    assert tasks[task["id"]]["guides"] == [second]
+    assert tasks[untouched["id"]]["guides"] == [second]
+    assert manager.loadParts()[0]["guides"] == []
+    assert [item["id"] for item in manager.loadGuides()] == [second]
+
+
+def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.createTask({key: value for key, value in TASK.items() if key != "guides"})
+    manager.createPart(
+        {
+            **{key: value for key, value in PART.items() if key != "guides"},
+            "status": "stock",
+            "place": None,
+            "periods": [],
+        }
+    )
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN guides")
+        connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN guides")
+        connection.execute("DROP TABLE mmpp_guidemodel")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='16' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 17" in caplog.text
+    assert "guides" in task_columns(tmp_path)
+    assert manager.loadTasks()[0]["guides"] == []
+    assert manager.loadParts()[0]["guides"] == []
+    assert manager.createGuide(GUIDE)["id"] == 1

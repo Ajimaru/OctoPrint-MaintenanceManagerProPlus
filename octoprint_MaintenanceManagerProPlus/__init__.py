@@ -24,6 +24,7 @@ from octoprint_MaintenanceManagerProPlus.services.ChamberHeaterService import (
     ChamberHeaterService,
 )
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
+from octoprint_MaintenanceManagerProPlus.services.GuideService import GuideService
 from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
     JobTravelService,
 )
@@ -93,6 +94,7 @@ class MaintenanceManagerProPlusPlugin(
     def __init__(self):
         self.mqttService = None
         self.partService = None
+        self.guideService = None
         self.buildPlateService = None
         self.setupService = None
         self.airFilterService = None
@@ -126,6 +128,7 @@ class MaintenanceManagerProPlusPlugin(
             self._logger,
             activeCounters=self.activeCounters,
             parts=lambda: getattr(self, "partService", None),
+            guides=lambda: getattr(self, "guideService", None),
         )
         self.taskService.initialize()
         self.partService = PartService(
@@ -136,6 +139,14 @@ class MaintenanceManagerProPlusPlugin(
             self._logger,
         )
         self.partService.initialize()
+        self.guideService = GuideService(
+            self,
+            self.databaseManager,
+            self.taskService,
+            self.partService,
+            self._logger,
+        )
+        self.guideService.initialize()
         self.buildPlateService = BuildPlateService(
             self,
             self.partService,
@@ -258,6 +269,19 @@ class MaintenanceManagerProPlusPlugin(
         buildPlateService = getattr(self, "buildPlateService", None)
         if buildPlateService is not None:
             buildPlateService.partsChanged()
+
+    def guideInfo(self):
+        """Every guide, for the UI."""
+        guideService = getattr(self, "guideService", None)
+        if guideService is None:
+            return []
+        return guideService.info()
+
+    def push_guides(self):
+        """Sends the guides to the browser clients."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"guides": self.guideInfo()}
+        )
 
     def buildPlateInfo(self):
         """The build plate check for the UI, None before the plugin is set up."""
@@ -861,6 +885,7 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-mqtt.js",
                 "js/MaintenanceManagerProPlus-setup.js",
                 "js/MaintenanceManagerProPlus-parts.js",
+                "js/MaintenanceManagerProPlus-guides.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],

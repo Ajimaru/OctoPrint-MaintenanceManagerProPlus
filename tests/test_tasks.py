@@ -194,6 +194,7 @@ def test_a_valid_task_is_cleaned_up():
         "recurring": True,
         "alerts": True,
         "lastDone": None,
+        "guides": [],
     }
 
 

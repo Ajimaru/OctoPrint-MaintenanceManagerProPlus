@@ -138,7 +138,7 @@ the menu switches it on and off.
 
 ## Maintenance tab
 
-The tab has five sub-tabs: *Counters*, *Schedule*, *Task list*, *Parts* and *Task
+The tab has six sub-tabs: *Counters*, *Schedule*, *Task list*, *Parts*, *Guides* and *Task
 history*. Values update live while printing.
 
 ### Counters
@@ -202,12 +202,14 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | Alerts | off: no notice and no print start warning for this task; it still shows when due |
 | Takes about | how long the work takes, in minutes |
 | Parts | what the task uses: quantity, name and an optional part number or shop link (`http://` or `https://` links open in a new tab); names used before are offered while typing |
+| Guides | the [guides](#guides) for the work; tick the ones that fit |
 | Notes | text with bold, italic, underline, colours, lists and links |
 
 A new task counts from now; for the days you can enter when it was last done. The task
-list shows the parts under the task name.
+list shows the parts and the guides under the task name.
 
-**Done** asks for the day (today or earlier), the parts used and an optional note,
+**Done** shows the task's guides as links, then asks for the day (today or earlier), the
+parts used and an optional note,
 formatted like the task notes. The parts used start as the task's list: untick a part that
 was not used, change its quantity, or add one. They go to the history; the task keeps its
 own list.
@@ -270,6 +272,7 @@ followed.
 | Build plate | marks the part as a build plate, with the slicer plate types it stands for (see [Build plates](#build-plates)) |
 | Where | new parts only: in stock as a spare, or installed at a place |
 | Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
+| Guides | the [guides](#guides) for the part, such as its data sheet; they show in the list |
 | Notes | formatted like the task notes |
 
 The buttons of a row (their names show on hover):
@@ -357,6 +360,23 @@ G-code* or the filament's *Start G-code*, or as `mmpp_plate=#3` in the printer, 
 process notes. The part dialog shows the line with the plate's number. The mark is read in
 any spelling: `; MMPP_PLATE: Satin` works as well.
 
+### Guides
+
+![Guides sub-tab: a manual, a maintenance guide and a video, with the tasks and parts that use them](../assets/img/guides.png)
+
+Guides are links to the documents you need for maintenance: the printer's manual, a
+maintenance guide, a video, a wiki page or the support's mail address. **Add guide** asks for
+a title, the link, the kind (*Maintenance guide*, *Support*, *Manual*, *Video* or *Other*)
+and an optional note. A link without `http://` or `https://` gets `https://`; only web and
+mail addresses are taken. Guides open in a new tab.
+
+![Guide dialog: title, link, kind and notes](../assets/img/guide-dialog.png)
+
+Link a guide in the task dialog or the part dialog: tick it under *Guides*. A task's guides
+show in the task list, in its *Schedule* details, in *Done* and in the alert notices and the
+print start warning; a part's guides show in the *Parts* list. The *Used by* column lists
+the open tasks and the parts that link to a guide. Deleting a guide removes it from them.
+
 ### Task history
 
 ![Task history sub-tab](../assets/img/task-history.png)
@@ -411,7 +431,7 @@ flowchart TD
 Both switches are in the [Alerts settings](Configuration.md#alerts) and off by default.
 
 **Maintenance alerts**: when a task becomes due soon (90 %) or due, every open browser shows
-a notice with a link to the task list, and an MQTT message goes out. Each change is alerted
+a notice with a link to the task list and the task's guides, and an MQTT message goes out. Each change is alerted
 once, and a restart doesn't repeat it. A browser that was closed at the time shows what it
 missed the next time it is opened, until its notice is closed.
 

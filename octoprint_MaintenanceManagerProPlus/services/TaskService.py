@@ -45,6 +45,7 @@ class TaskService:
         clock=time.time,
         activeCounters=None,
         parts=None,
+        guides=None,
     ):
         self.database = database
         self.trackingService = trackingService
@@ -52,6 +53,8 @@ class TaskService:
         self._activeCounters = activeCounters or (lambda: None)
         # The tracked parts (PartService) or None; their counters join the others.
         self._parts = parts or (lambda: None)
+        # The guides (GuideService) or None; task guides must exist there.
+        self._guides = guides or (lambda: None)
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock
         # Guards the task list and the last pushed states.
@@ -257,7 +260,9 @@ class TaskService:
         """
         counters = self._counters()
         now = self._clock()
-        fields = validateTask(data, self.availableCounters(counters), now=now)
+        fields = validateTask(
+            data, self.availableCounters(counters), now=now, guides=self._guideIds()
+        )
         lastDone = fields.pop("lastDone")
         fields["reference"] = self._reference(fields["counter"], counters, fromStart=True)
         if fields["counter"] and used:
@@ -277,7 +282,11 @@ class TaskService:
         with self._lock:
             current = self._get(taskId)
             fields = validateTask(
-                data, self.availableCounters(counters), now=now, current=current
+                data,
+                self.availableCounters(counters),
+                now=now,
+                current=current,
+                guides=self._guideIds(),
             )
             # Only new tasks take a last done date; a done task has its own.
             fields.pop("lastDone")
@@ -384,6 +393,10 @@ class TaskService:
             "done" if task["recurring"] else "completed",
         )
         return task, result
+
+    def _guideIds(self):
+        guides = self._guides()
+        return guides.ids() if guides is not None else None
 
     def storeTasks(self, tasks):
         """Takes tasks changed elsewhere (moved to another part's counters)."""

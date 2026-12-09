@@ -230,7 +230,7 @@ every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
 
-![Parts sub-tab: installed parts with what they counted, spares and a build plate in stock](../assets/img/parts.png)
+![Parts sub-tab: installed parts with what they counted, their purchase and how far they are used up, spares and a build plate in stock](../assets/img/parts.png)
 
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
@@ -263,7 +263,7 @@ followed.
 
 **Add part** opens the part dialog:
 
-![Part dialog: a build plate with its plate types, installed on the bed since a date](../assets/img/part-dialog.png)
+![Part dialog: a build plate with its plate types, installed on the bed since a date, with vendor, price and an expected life of 2000 prints](../assets/img/part-dialog.png)
 
 | Field | Meaning |
 | --- | --- |
@@ -272,8 +272,21 @@ followed.
 | Build plate | marks the part as a build plate, with the slicer plate types it stands for (see [Build plates](#build-plates)) |
 | Where | new parts only: in stock as a spare, or installed at a place |
 | Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
+| Vendor | optional, where the part was bought; vendors of other parts are offered while typing |
+| Purchased on | optional purchase date |
+| Price | optional, in the currency symbol of the [display settings](Configuration.md#display) |
+| Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. Without a value it suggests the interval of a task on the part |
 | Guides | the [guides](#guides) for the part, such as its data sheet; they show in the list |
 | Notes | formatted like the task notes |
+
+**Part costs:** a part with a price and an expected life costs each print its share of
+the price by what the print added to the life counter: a 25 € nozzle that lasts 500 h
+costs a 2 h print 0.10 €. Beyond the expected life a part costs nothing more, so its costs
+never add up to more than its price. The list shows how much of the life is used and the
+value left. The maintenance report of a print (see [Development Guide](Development-Guide.md#job-maintenance-report)) lists the cost of each part
+and their sum; PrintJobHistoryExtended keeps the sum as the job's spare parts cost. A part
+that replaces another one from *Done* starts with the old part's vendor, price and expected
+life; change them in the part dialog.
 
 The buttons of a row (their names show on hover):
 

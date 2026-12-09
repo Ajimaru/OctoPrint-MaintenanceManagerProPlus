@@ -1374,6 +1374,8 @@
                     placeText: placeLabel(place, labels, options.tools),
                     sinceText: since && options.dateText ? options.dateText(since) : "",
                     historyCount: (part.periods || []).length,
+                    purchaseText: purchaseText(part, options),
+                    wearText: wearText(part, totals, options),
                     metrics: (part.metrics || []).map(function (metric) {
                         return {
                             metric: metric,
@@ -1384,6 +1386,34 @@
                     part: part
                 };
             });
+    }
+
+    /** "Vendor · 12.03.2026 · 24.90 €": what is known of a part's purchase. */
+    function purchaseText(part, options) {
+        var items = [];
+        if (part.vendor) {
+            items.push(String(part.vendor));
+        }
+        if (isNumber(part.purchasedAt) && options.dateText) {
+            items.push(options.dateText(part.purchasedAt));
+        }
+        if (isNumber(part.price)) {
+            items.push(moneyText(part.price, options.currency, options.locale));
+        }
+        return items.join(" · ");
+    }
+
+    /** "35 % used · 16.18 € left" for a part with a price and an expected life. */
+    function wearText(part, totals, options) {
+        var wear = partWear(part, totals);
+        if (!wear) {
+            return "";
+        }
+        var texts = (options.labels && options.labels.cost) || {};
+        return fill(texts.wear || "%(used)s used · %(left)s left", {
+            used: reportPercent(wear.share, options.locale),
+            left: moneyText(wear.left, options.currency, options.locale)
+        });
     }
 
     var DAY_SECONDS = 86400;
@@ -1945,16 +1975,118 @@
                     );
                 });
                 var place = placeLabel(part.place, options.labels, tools);
+                var cost = isNumber(part.cost)
+                    ? " · " + moneyText(part.cost, report.currency, options.locale)
+                    : "";
                 lines.push(
                     "  " +
                         partTitle(part) +
                         (place ? " (" + place + ")" : "") +
                         ": " +
-                        metrics.join(", ")
+                        metrics.join(", ") +
+                        cost
                 );
             });
+            // Only parts with a price and an expected life have costs.
+            if (isNumber(report.partsCost) && texts.partsCost) {
+                lines.push(
+                    "  " +
+                        texts.partsCost +
+                        ": " +
+                        moneyText(report.partsCost, report.currency, options.locale)
+                );
+            }
         }
         return lines.join("\n");
+    }
+
+    // ~~ prices and costs
+
+    /** A sum with two decimals and the currency symbol after it: "24.90 €". */
+    function moneyText(value, currency, locale) {
+        if (!isNumber(value)) {
+            return "-";
+        }
+        var symbol = String(currency || "").trim();
+        var number = numberFormat(locale, 2).format(value);
+        return symbol ? number + " " + symbol : number;
+    }
+
+    /** A price as typed (comma allowed); empty gives null, anything else NaN. */
+    function parseMoney(text) {
+        var value = String(text === null || text === undefined ? "" : text).trim();
+        if (!value) {
+            return null;
+        }
+        return Number(value.replace(",", "."));
+    }
+
+    /** Unix timestamp of the local start of an <input type="date"> day, else null. */
+    function dayInputToTimestamp(value) {
+        var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").trim());
+        if (!match) {
+            return null;
+        }
+        return (
+            new Date(
+                parseInt(match[1], 10),
+                parseInt(match[2], 10) - 1,
+                parseInt(match[3], 10)
+            ).getTime() / 1000
+        );
+    }
+
+    /** The expected life of a part in the dialog's unit (as for task intervals). */
+    function lifetimeToDialog(metric, value, units) {
+        if (!isNumber(value)) {
+            return null;
+        }
+        return value / measureUnit(metricMeasure(metric), units).factor;
+    }
+
+    /** An expected life as typed back to seconds, millimetres or the count. */
+    function lifetimeFromDialog(metric, value, units) {
+        var number =
+            typeof value === "string" ? parseFloat(value.replace(",", ".")) : value;
+        if (!isNumber(number)) {
+            return null;
+        }
+        return number * measureUnit(metricMeasure(metric), units).factor;
+    }
+
+    /** The unit the expected life is entered in for a metric. */
+    function lifetimeUnit(metric, units) {
+        return measureUnit(metricMeasure(metric), units).unit;
+    }
+
+    /** The metric that wears a part most among the ones it counted (utils/parts.py). */
+    function partPrimaryMetric(metrics) {
+        var list = metrics || [];
+        var order = ["extrusion", "travel", "fanTime", "filamentChanges", "heaterTime"];
+        for (var i = 0; i < order.length; i++) {
+            if (list.indexOf(order[i]) !== -1) {
+                return order[i];
+            }
+        }
+        return "printTime";
+    }
+
+    /**
+     * How far a part is used up by its expected life: {share 0..1, left}, else null.
+     */
+    function partWear(part, totals) {
+        if (
+            !part ||
+            !isNumber(part.price) ||
+            !isNumber(part.lifetime) ||
+            part.lifetime <= 0 ||
+            PART_METRICS.indexOf(part.lifetimeMetric) === -1
+        ) {
+            return null;
+        }
+        var used = (totals || {})[part.lifetimeMetric];
+        var share = Math.min(Math.max((isNumber(used) ? used : 0) / part.lifetime, 0), 1);
+        return {share: share, left: part.price * (1 - share)};
     }
 
     var api = {
@@ -1996,6 +2128,7 @@
         partsText: partsText,
         cleanParts: cleanParts,
         partNames: partNames,
+        partSuggestions: partSuggestions,
         partRefs: partRefs,
         refForName: refForName,
         parsePartKey: parsePartKey,
@@ -2007,6 +2140,15 @@
         placeLabel: placeLabel,
         placeToolCount: placeToolCount,
         partRows: partRows,
+        PART_METRICS: PART_METRICS,
+        moneyText: moneyText,
+        parseMoney: parseMoney,
+        dayInputToTimestamp: dayInputToTimestamp,
+        lifetimeToDialog: lifetimeToDialog,
+        lifetimeFromDialog: lifetimeFromDialog,
+        lifetimeUnit: lifetimeUnit,
+        partPrimaryMetric: partPrimaryMetric,
+        partWear: partWear,
         partHistory: partHistory,
         partSwapText: partSwapText,
         historyKey: historyKey,

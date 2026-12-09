@@ -2135,3 +2135,61 @@ test("the job report lists what the print added to the parts", () => {
         text
     );
 });
+
+test("the job report names the cost of each part and their sum", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({}, REPORT_OPTIONS.labels, PART_LABELS),
+        texts: Object.assign({}, REPORT_OPTIONS.texts, {
+            parts: "Tracked parts",
+            partsCost: "Spare parts cost"
+        })
+    });
+    const text = format.jobReportText(
+        {
+            job: {},
+            counters: {printTime: 0},
+            tasks: [],
+            parts: [
+                {
+                    id: 3,
+                    name: "Nozzle",
+                    place: "tool0",
+                    metrics: {printTime: 600},
+                    cost: 0.1
+                },
+                {id: 4, name: "Belt", place: "axisX", metrics: {printTime: 600}}
+            ],
+            partsCost: 0.1,
+            currency: "€"
+        },
+        options
+    );
+    assert.ok(text.includes("#3 Nozzle (Tool head): Print time 10m 00s · 0.10 €"), text);
+    assert.ok(text.endsWith("  Spare parts cost: 0.10 €"), text);
+});
+
+test("money is shown with two decimals and the symbol", () => {
+    assert.equal(format.moneyText(24.9, "€", "de"), "24,90 €");
+    assert.equal(format.moneyText(3, "", "en"), "3.00");
+    assert.equal(format.moneyText(null, "€", "en"), "-");
+    assert.equal(format.parseMoney("19,5"), 19.5);
+    assert.equal(format.parseMoney(" "), null);
+    assert.ok(isNaN(format.parseMoney("cheap")));
+});
+
+test("the expected life is entered in the units of its counter", () => {
+    assert.equal(format.lifetimeToDialog("printTime", 7200, {}), 2);
+    assert.equal(format.lifetimeFromDialog("extrusion", "1,5", {}), 1500);
+    assert.equal(format.lifetimeUnit("travel", {distance: "km"}), "km");
+    assert.equal(format.lifetimeUnit("prints", {}), "×");
+    assert.equal(format.partPrimaryMetric(["printTime", "extrusion"]), "extrusion");
+    assert.equal(format.partPrimaryMetric([]), "printTime");
+    assert.deepEqual(
+        format.partWear(
+            {price: 10, lifetime: 100, lifetimeMetric: "printTime"},
+            {printTime: 150}
+        ),
+        {share: 1, left: 0}
+    );
+    assert.equal(format.partWear({price: 10}, {}), null);
+});

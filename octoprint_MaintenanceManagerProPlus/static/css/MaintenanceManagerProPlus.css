@@ -812,7 +812,8 @@
 
 /* One line; the full part number or link and the plate types show on hover. */
 .mmpp-part-table .mmpp-part-plate,
-.mmpp-part-table .mmpp-part-ref {
+.mmpp-part-table .mmpp-part-ref,
+.mmpp-part-table .mmpp-part-purchase {
     display: block;
     max-width: 260px;
     overflow: hidden;
@@ -822,6 +823,11 @@
 }
 
 .mmpp-part-table .mmpp-part-where {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-wear {
     display: block;
     font-size: 90%;
 }

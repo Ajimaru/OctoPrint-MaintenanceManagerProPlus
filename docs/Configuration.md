@@ -151,6 +151,7 @@ says so.
 | Extrusion | Automatic | the same for the extruders |
 | Times | Automatic (`1d 04h 05m 09s`) | print time, heaters, fans and air filters: automatic as `1d 04h 05m 09s` or `28:05:09`, or always `min`, `h` or `d` |
 | Week starts on | By language | first day of the week in the schedule: by OctoPrint's UI language, Monday or Sunday |
+| Currency symbol | `€` | shown with part prices and costs; the maintenance report sends it along with the costs of a print |
 
 The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance
 tasks; the task dialog and the air filter editor take intervals in them too. With

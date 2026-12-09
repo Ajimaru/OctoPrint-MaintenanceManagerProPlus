@@ -1,6 +1,10 @@
 """Maintenance report of one print: what it wore and which tasks it moved."""
 
-from octoprint_MaintenanceManagerProPlus.utils.parts import jobParts, withPartMetrics
+from octoprint_MaintenanceManagerProPlus.utils.parts import (
+    jobParts,
+    jobPartsCost,
+    withPartMetrics,
+)
 from octoprint_MaintenanceManagerProPlus.utils.tasks import taskState
 from octoprint_MaintenanceManagerProPlus.utils.trips import difference
 
@@ -54,13 +58,21 @@ def taskChanges(tasks, baseline, final, startedAt, endedAt):
 
 
 def jobReport(
-    job, tasks, path=None, origin=None, status=None, parts=None, buildPlate=None
+    job,
+    tasks,
+    path=None,
+    origin=None,
+    status=None,
+    parts=None,
+    buildPlate=None,
+    currency=None,
 ):
     """The report of an ended job (startedAt, endedAt, baseline, final), else None.
 
     parts are the tracked parts (PartService.records); the report lists what the
-    print added to each part installed at its end. buildPlate is the plate the
-    print file asked for (BuildPlateService.reportFor), None when unknown.
+    print added to each part installed at its end and, for parts with a price and an
+    expected life, what that cost (partsCost sums it, in currency). buildPlate is the
+    plate the print file asked for (BuildPlateService.reportFor), None when unknown.
     """
     if job is None or job.get("final") is None:
         return None
@@ -72,13 +84,19 @@ def jobReport(
         # Tasks on part counters move with the parts.
         baseline = withPartMetrics(baseline, parts)
         final = withPartMetrics(final, parts)
-    return {
+    jobPartEntries = jobParts(parts, job["baseline"], job["final"])
+    report = {
         "apiVersion": API_VERSION,
         "job": {"path": path, "origin": origin, "status": status},
         "startedAt": startedAt,
         "endedAt": endedAt,
         "counters": difference(job["final"], job["baseline"]),
         "tasks": taskChanges(tasks, baseline, final, startedAt or 0, endedAt or 0),
-        "parts": jobParts(parts, job["baseline"], job["final"]),
+        "parts": jobPartEntries,
         "buildPlate": buildPlate,
     }
+    partsCost = jobPartsCost(jobPartEntries)
+    if partsCost is not None:
+        report["partsCost"] = partsCost
+        report["currency"] = currency or ""
+    return report

@@ -332,3 +332,80 @@ def test_install_remove_and_swap_requests_are_checked():
         "The part swap needs the replaced part",
         "The new part must be a part id",
     ]
+
+
+PRICED = {"price": 20.0, "lifetime": 100.0, "lifetimeMetric": "printTime"}
+
+
+def test_the_wear_cost_spreads_the_price_over_the_life():
+    assert parts.wearCost(PRICED, 0.0, 25.0) == 5.0
+    assert parts.wearCost(PRICED, 90.0, 120.0) == 2.0
+    assert parts.wearCost(PRICED, 120.0, 150.0) == 0.0
+    assert parts.wearCost({"price": 20.0}, 0.0, 10.0) is None
+    assert parts.wearCost({**PRICED, "lifetimeMetric": "colour"}, 0.0, 10.0) is None
+
+
+def test_written_off_shows_the_share_used_and_the_value_left():
+    assert parts.writtenOff(PRICED, {"printTime": 25.0}) == {"share": 0.25, "left": 15.0}
+    assert parts.writtenOff(PRICED, {"printTime": 500.0}) == {"share": 1.0, "left": 0.0}
+    assert parts.writtenOff(PRICED, {}) == {"share": 0.0, "left": 20.0}
+    assert parts.writtenOff({"name": "x"}, {}) is None
+
+
+def test_job_parts_cost_sums_the_parts_with_a_cost():
+    assert parts.jobPartsCost([{"cost": 1.25}, {}, {"cost": 0.5}]) == 1.75
+    assert parts.jobPartsCost([{}]) is None
+    assert parts.jobPartsCost([]) is None
+
+
+def test_purchase_data_is_checked():
+    fields = parts.validatePart(
+        {
+            "name": "Nozzle",
+            "vendor": " Shop ",
+            "purchasedAt": 100,
+            "price": "",
+            "lifetime": 3600,
+            "lifetimeMetric": "printTime",
+        },
+        now=200.0,
+    )
+    assert fields["vendor"] == "Shop"
+    assert fields["purchasedAt"] == 100.0
+    assert fields["price"] is None
+    assert (fields["lifetime"], fields["lifetimeMetric"]) == (3600.0, "printTime")
+
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart(
+            {
+                "name": "x",
+                "vendor": 3,
+                "purchasedAt": 5000,
+                "price": -1,
+                "lifetime": 10,
+                "lifetimeMetric": "colour",
+            },
+            now=200.0,
+        )
+    assert error.value.messages == [
+        "The vendor must be text",
+        "The purchase date lies in the future",
+        "The price must be a number from 0 to 1000000",
+        "The expected life needs a counter",
+    ]
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart({"name": "x", "price": "cheap", "lifetime": 0})
+    assert error.value.messages == [
+        "The price must be a number from 0 to 1000000",
+        "The expected life must be a number above 0",
+    ]
+
+
+def test_an_edit_keeps_purchase_data_it_does_not_send():
+    fields = parts.validatePart({"name": "Belt"})
+    for name in ("vendor", "purchasedAt", "price", "lifetime", "lifetimeMetric"):
+        assert name not in fields
+    cleared = parts.validatePart({"name": "Belt", "lifetime": None})
+    assert (cleared["lifetime"], cleared["lifetimeMetric"]) == (None, None)
+    new = parts.validatePart({"name": "Belt"}, isNew=True)
+    assert (new["vendor"], new["price"], new["lifetime"]) == ("", None, None)

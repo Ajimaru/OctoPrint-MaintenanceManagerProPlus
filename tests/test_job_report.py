@@ -170,3 +170,29 @@ def test_part_tasks_move_with_the_print():
 
     assert report["tasks"][0]["before"]["counterProgress"] == 1.0
     assert report["tasks"][0]["after"]["counterProgress"] == 1.3
+
+
+def test_parts_with_a_price_and_a_life_report_their_cost():
+    priced = nozzle(price=10.0, lifetime=36000.0, lifetimeMetric="printTime")
+    unpriced = nozzle(id=5)
+
+    report = jobReport(JOB, [], parts=[priced, unpriced], currency="€")
+
+    assert report["parts"][0]["cost"] == 1.0
+    assert "cost" not in report["parts"][1]
+    assert report["partsCost"] == 1.0
+    assert report["currency"] == "€"
+
+
+def test_a_part_costs_nothing_beyond_its_expected_life():
+    # Its life ends half way through the print: only that half costs.
+    worn = nozzle(price=10.0, lifetime=5400.0, lifetimeMetric="printTime")
+
+    assert jobReport(JOB, [], parts=[worn])["parts"][0]["cost"] == 3.3333
+
+
+def test_a_report_without_part_costs_has_no_cost_fields():
+    report = jobReport(JOB, [], parts=[nozzle()], currency="€")
+
+    assert "partsCost" not in report
+    assert "currency" not in report

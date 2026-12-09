@@ -1355,6 +1355,11 @@ PART = {
     ],
     "bedTypes": [],
     "guides": [],
+    "vendor": "Shop",
+    "purchasedAt": 1700000000.0,
+    "price": 24.9,
+    "lifetime": 1800000.0,
+    "lifetimeMetric": "printTime",
 }
 
 
@@ -1629,7 +1634,7 @@ def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
     manager.createTask({key: value for key, value in TASK.items() if key != "guides"})
     manager.createPart(
         {
-            **{key: value for key, value in PART.items() if key != "guides"},
+            **{key: value for key, value in PART.items() if key not in PURCHASE_ALL},
             "status": "stock",
             "place": None,
             "periods": [],
@@ -1649,8 +1654,52 @@ def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 17" in caplog.text
+    assert "Upgraded the counter database to scheme version 18" in caplog.text
     assert "guides" in task_columns(tmp_path)
     assert manager.loadTasks()[0]["guides"] == []
     assert manager.loadParts()[0]["guides"] == []
     assert manager.createGuide(GUIDE)["id"] == 1
+
+
+PURCHASE_COLUMNS = ("vendor", "purchasedAt", "price", "lifetime", "lifetimeMetric")
+PURCHASE_ALL = ("guides",) + PURCHASE_COLUMNS
+
+
+def part_columns(tmp_path):
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    try:
+        return {row[1] for row in connection.execute("PRAGMA table_info(mmpp_partmodel)")}
+    finally:
+        connection.close()
+
+
+def test_a_scheme_17_database_gets_the_purchase_columns(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.createPart(
+        {
+            **{key: value for key, value in PART.items() if key not in PURCHASE_COLUMNS},
+            "status": "stock",
+            "place": None,
+            "periods": [],
+        }
+    )
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        for column in PURCHASE_COLUMNS:
+            connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN " + column)
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='17' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 18" in caplog.text
+    assert set(PURCHASE_COLUMNS) <= part_columns(tmp_path)
+    part = manager.loadParts()[0]
+    assert part["vendor"] == ""
+    assert part["price"] is None and part["lifetime"] is None
+    assert part["purchasedAt"] is None and part["lifetimeMetric"] is None
+    manager.close()

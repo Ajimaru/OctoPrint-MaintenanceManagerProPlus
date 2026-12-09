@@ -247,7 +247,9 @@ test("properties offer auto with what was detected", () => {
     assert.equal(rows[0].source, "Klipper (Moonraker)");
     assert.equal(rows[2].choices[0].text, "Auto (detected: Panda Breath (panda_breath))");
     assert.equal(rows[2].source, "Klipper (Moonraker) + OctoPrint-PandaBreath");
-    assert.equal(rows[3].title, "Chamber heater");
+    assert.equal(rows[3].title, "Counted chamber heater");
+    assert.equal(rows[3].hint, "Same device as the external chamber heater");
+    assert.equal(rows[2].hint, "");
     assert.deepEqual(
         rows[3].choices.map((choice) => [choice.value, choice.text]),
         [
@@ -1005,7 +1007,7 @@ test("every property row has every field the template binds", () => {
     const rows = setup.propertyRows(U1, {t: t});
     assert.ok(rows.some((row) => row.key === "chamberHeater"));
     rows.forEach((row) =>
-        ["key", "title", "choices", "source"].forEach((field) =>
+        ["key", "title", "choices", "source", "hint"].forEach((field) =>
             assert.ok(field in row, row.key + " lacks " + field)
         )
     );
@@ -1038,6 +1040,7 @@ test("a chamber heater picked for another printer stays listed and counts nothin
     const row = setup
         .propertyRows(data, {t: t})
         .find((entry) => entry.key === "chamberHeater");
+    assert.equal(row.hint, "");
     assert.deepEqual(row.choices[row.choices.length - 1], {
         value: "klipper:dragonbreath",
         text: "Klipper heater dragonbreath (not on this printer)"
@@ -1114,6 +1117,10 @@ test("an external heater that is not the chamber heater says so", () => {
         .partRows(data, {overrides: {}}, options)
         .find((entry) => entry.key === "externalChamberHeater");
     assert.equal(external.note, "Not counted as the chamber heater");
+    const counted = setup
+        .propertyRows(data, {t: t})
+        .find((entry) => entry.key === "chamberHeater");
+    assert.equal(counted.hint, "");
     assert.equal(
         setup.chamberChoiceText(
             "klipper:dragonbreath",

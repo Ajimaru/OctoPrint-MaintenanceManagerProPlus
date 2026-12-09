@@ -126,6 +126,10 @@ $(function () {
                 toRetired: gettext("→ retired"),
                 moved: gettext("→ moved"),
                 forPart: gettext("for %(part)s")
+            },
+            // Price and expected life of a part.
+            cost: {
+                wear: gettext("%(used)s used · %(left)s left")
             }
         };
 
@@ -416,6 +420,9 @@ $(function () {
         self.partRefs = ko.pureComputed(function () {
             return format.partRefs(self.tasks(), self.history(), self.parts.parts());
         });
+        self.partVendors = ko.pureComputed(function () {
+            return format.partSuggestions("vendor", [], [], self.parts.parts());
+        });
         self._refForName = function (name) {
             return format.refForName(
                 name,
@@ -509,6 +516,26 @@ $(function () {
             },
             units: self.units,
             locale: self._locale,
+            currency: function () {
+                return self._setting("currencySymbol", "");
+            },
+            // The interval of a task counting on the part, to suggest its expected life.
+            taskLife: function (partId) {
+                var found = null;
+                self.tasks().forEach(function (task) {
+                    var key = format.parsePartKey(task.counter);
+                    if (
+                        !found &&
+                        key &&
+                        key.id === partId &&
+                        typeof task.interval === "number" &&
+                        task.interval > 0
+                    ) {
+                        found = {metric: key.metric, value: task.interval};
+                    }
+                });
+                return found;
+            },
             // The day is enough; the table is narrow.
             dateText: function (timestamp) {
                 return self._dateText(timestamp);
@@ -1146,6 +1173,7 @@ $(function () {
             noTasks: gettext("No task moved by this print"),
             parts: gettext("Tracked parts"),
             buildPlate: gettext("Build plate"),
+            partsCost: gettext("Spare parts cost"),
             statuses: STATUS_TEXT
         };
 

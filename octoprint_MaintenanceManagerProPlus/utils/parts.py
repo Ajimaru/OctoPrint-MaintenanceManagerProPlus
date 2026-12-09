@@ -70,6 +70,8 @@ REF_MAX_LENGTH = 300
 # Slicer plate types a build plate stands for (utils/buildplate.py).
 BED_TYPES_MAX = 10
 BED_TYPE_MAX_LENGTH = 60
+VENDOR_MAX_LENGTH = 100
+PRICE_MAX = 1000000.0
 
 
 class PartValidationError(ValueError):
@@ -370,23 +372,82 @@ def jobParts(parts, baseline, final):
             if value > 0:
                 added[metric] = value
         if added:
-            result.append(
-                {
-                    "id": part["id"],
-                    "name": part["name"],
-                    "ref": part.get("ref") or "",
-                    "place": part.get("place"),
-                    "metrics": added,
-                }
-            )
+            entry = {
+                "id": part["id"],
+                "name": part["name"],
+                "ref": part.get("ref") or "",
+                "place": part.get("place"),
+                "metrics": added,
+            }
+            cost = jobCost(part, partValues(part, final), added)
+            if cost is not None:
+                entry["cost"] = round(cost, 4)
+            result.append(entry)
     return result
+
+
+def jobPartsCost(entries):
+    """The summed cost of the parts of a job report, None when none has a cost."""
+    costs = [entry["cost"] for entry in entries or [] if "cost" in entry]
+    return round(sum(costs), 4) if costs else None
+
+
+# ~~ costs
+
+
+def hasCost(part):
+    """Whether a part has a price and an expected life to spread it over."""
+    return (
+        _isNumber(part.get("price"))
+        and _isNumber(part.get("lifetime"))
+        and part["lifetime"] > 0
+        and part.get("lifetimeMetric") in METRICS
+    )
+
+
+def wearCost(part, before, after):
+    """The share of a part's price used between two values of its life metric.
+
+    The price is spread evenly over the expected life; use beyond it costs nothing,
+    so the costs of a part never add up to more than its price. None without a
+    price or an expected life.
+    """
+    if not hasCost(part):
+        return None
+    life = part["lifetime"]
+    before = min(max(before or 0.0, 0.0), life)
+    after = min(max(after or 0.0, 0.0), life)
+    return part["price"] * max(after - before, 0.0) / life
+
+
+def jobCost(part, totals, added):
+    """The cost of one print for a part: its life metric's use during the print.
+
+    totals are the part's totals at the print's end, added what the print counted.
+    """
+    if not hasCost(part):
+        return None
+    metric = part["lifetimeMetric"]
+    after = (totals or {}).get(metric) or 0.0
+    during = (added or {}).get(metric) or 0.0
+    return wearCost(part, after - during, after)
+
+
+def writtenOff(part, totals):
+    """How far a part is used up: {share 0..1, value left}, None without costs."""
+    if not hasCost(part):
+        return None
+    used = (totals or {}).get(part["lifetimeMetric"]) or 0.0
+    share = min(max(used / part["lifetime"], 0.0), 1.0)
+    return {"share": share, "left": part["price"] * (1.0 - share)}
 
 
 # ~~ input checks
 
 
 def validatePart(data, places=None, now=None, isNew=False, guides=None):
-    """Checks a submitted part; returns name, ref, the note fields, bedTypes, guides.
+    """Checks a submitted part; returns name, ref, the note fields, bedTypes, guides
+    and the purchase fields (validatePurchase).
 
     A new part also takes where it goes: place (None keeps it in stock) and
     installedAt, the Unix time it was installed (defaults to now, never later).
@@ -427,6 +488,7 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
         fields["bedTypes"] = validateBedTypes(data.get("bedTypes"), errors)
     if isNew or "guides" in data:
         fields["guides"] = validateGuideIds(data.get("guides"), errors, guides)
+    fields.update(validatePurchase(data, isNew, now, errors))
     if isNew:
         place = data.get("place") or None
         if place is not None and (
@@ -449,6 +511,67 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
     if errors:
         raise PartValidationError(errors)
     return fields
+
+
+def validatePurchase(data, isNew, now, errors):
+    """The purchase fields of a part that data sends (all for a new part).
+
+    vendor is text, purchasedAt a Unix time not in the future, price a sum of at
+    least zero; lifetime (above zero) and lifetimeMetric come as a pair. Empty values
+    clear a field.
+    """
+    fields = {}
+    if isNew or "vendor" in data:
+        vendor = data.get("vendor")
+        if vendor is None:
+            vendor = ""
+        if not isinstance(vendor, str):
+            errors.append("The vendor must be text")
+            vendor = ""
+        vendor = vendor.strip()
+        if len(vendor) > VENDOR_MAX_LENGTH:
+            errors.append(
+                "The vendor is longer than {} characters".format(VENDOR_MAX_LENGTH)
+            )
+        fields["vendor"] = vendor
+    if isNew or "purchasedAt" in data:
+        purchasedAt = _optionalNumber(data.get("purchasedAt"))
+        if purchasedAt is False or (purchasedAt is not None and purchasedAt <= 0):
+            errors.append("The purchase date must be a Unix timestamp")
+            purchasedAt = None
+        elif purchasedAt is not None and now is not None and purchasedAt > now + 60:
+            errors.append("The purchase date lies in the future")
+            purchasedAt = None
+        fields["purchasedAt"] = purchasedAt
+    if isNew or "price" in data:
+        price = _optionalNumber(data.get("price"))
+        if price is False or (price is not None and not 0 <= price <= PRICE_MAX):
+            errors.append("The price must be a number from 0 to {:.0f}".format(PRICE_MAX))
+            price = None
+        fields["price"] = price
+    if isNew or "lifetime" in data or "lifetimeMetric" in data:
+        lifetime = _optionalNumber(data.get("lifetime"))
+        metric = data.get("lifetimeMetric") or None
+        if lifetime is False or (lifetime is not None and lifetime <= 0):
+            errors.append("The expected life must be a number above 0")
+            lifetime = None
+        if lifetime is None:
+            metric = None
+        elif metric not in METRICS:
+            errors.append("The expected life needs a counter")
+            metric = None
+        fields["lifetime"] = lifetime
+        fields["lifetimeMetric"] = metric
+    return fields
+
+
+def _optionalNumber(value):
+    """A number as float, None for no value, False for anything else."""
+    if value is None or value == "":
+        return None
+    if not _isNumber(value):
+        return False
+    return float(value)
 
 
 def validateBedTypes(value, errors):

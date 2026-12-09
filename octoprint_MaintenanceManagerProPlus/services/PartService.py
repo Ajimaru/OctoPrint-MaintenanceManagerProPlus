@@ -30,6 +30,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     validatePart,
     validateRemove,
     validateSwap,
+    writtenOff,
 )
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     availableCounters,
@@ -155,6 +156,12 @@ class PartService:
                     "place": part["place"],
                     "bedTypes": list(part.get("bedTypes") or []),
                     "guides": list(part.get("guides") or []),
+                    "vendor": part.get("vendor") or "",
+                    "purchasedAt": part.get("purchasedAt"),
+                    "price": part.get("price"),
+                    "lifetime": part.get("lifetime"),
+                    "lifetimeMetric": part.get("lifetimeMetric"),
+                    "writtenOff": writtenOff(part, totals),
                     "lastPlace": lastPlace(part),
                     "installedAt": current["from"] if current else None,
                     "added": part["created"].timestamp() if part.get("created") else None,
@@ -252,9 +259,9 @@ class PartService:
         return part
 
     def update(self, partId, data):
-        """Changes a part's name, part number and notes."""
+        """Changes a part's name, part number, notes and purchase data."""
         self._requireWritable()
-        fields = validatePart(data, guides=self._guideIds())
+        fields = validatePart(data, now=self._clock(), guides=self._guideIds())
         with self._writeLock:
             self._require(partId)
             part = self._database.updatePart(partId, fields)
@@ -442,9 +449,14 @@ class PartService:
         plan = {"update": [(out["id"], self._leave(out, fields["outTo"], counters, now))]}
         if fields["in"] == "new":
             inPart = None
+            # The same part again: it starts with the old one's purchase data.
             plan["create"] = {
                 "name": out["name"],
                 "ref": out["ref"],
+                "vendor": out.get("vendor") or "",
+                "price": out.get("price"),
+                "lifetime": out.get("lifetime"),
+                "lifetimeMetric": out.get("lifetimeMetric"),
                 "status": INSTALLED,
                 "place": place,
                 "periods": [

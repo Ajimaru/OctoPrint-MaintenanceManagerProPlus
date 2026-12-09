@@ -718,6 +718,7 @@ class MaintenanceManagerProPlusPlugin(
                 buildPlate=self.buildPlateService.reportFor(job)
                 if self.buildPlateService
                 else None,
+                currency=self._settings.get(["currencySymbol"]),
             )
         except Exception:
             self._logger.exception("Could not build the maintenance report of the print")
@@ -824,6 +825,8 @@ class MaintenanceManagerProPlusPlugin(
             # First day of the week in the schedule: "locale" follows OctoPrint's
             # language, else "monday" or "sunday".
             weekStart="locale",
+            # Shown with part prices and costs; the job report sends it along.
+            currencySymbol="€",
             # Browser notice and MQTT message when a task becomes due soon or due.
             alerts=False,
             # Asks before a print starts while tasks are due.

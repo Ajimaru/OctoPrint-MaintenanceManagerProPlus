@@ -136,6 +136,11 @@ flowchart LR
   (`deleted` set), so its number is never given again. A swap writes both parts, moves the
   tasks on the old part (`reference` 0) and, from *Done*, the task and its history entry
   (`partSwap` column of `mmpp_maintenancelogmodel`) in one transaction.
+- **Part prices** (database scheme 18): `vendor`, `purchasedAt` (Unix time), `price`,
+  `lifetime` and `lifetimeMetric` in `mmpp_partmodel`. The expected life is stored in the
+  metric's raw unit (seconds, millimetres, count). `utils/parts.wearCost` spreads the
+  price evenly over it; use beyond the life costs nothing, so a part's costs never add up
+  to more than its price. A part made by a *Done* swap takes over vendor, price and life.
 - **Prints and build plates** (database scheme 16): `prints` in `mmpp_countersmodel`
   counts the prints started; `TrackingService.startTracking` adds one after the job's
   baseline is taken, so the job, the trips and the parts count it (metric `prints`). A part's
@@ -197,7 +202,8 @@ PrintJobHistoryExtended to keep with the job:
 | `startedAt`, `endedAt` | Unix timestamps of the job |
 | `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres) |
 | `tasks` | open tasks the print moved: `id`, `name`, `counter`, `before` and `after` with `progress`, `status` and `counterProgress` |
-| `parts` | tracked parts installed at the end of the print with what it added: `id`, `name`, `ref`, `place`, `metrics` (only values above zero); reports from before scheme 15 have none |
+| `parts` | tracked parts installed at the end of the print with what it added: `id`, `name`, `ref`, `place`, `metrics` (only values above zero), and `cost` for a part with a price and an expected life: its share of the price by what the print added to its life metric; reports from before scheme 15 have none |
+| `partsCost`, `currency` | only when a part has a `cost`: their sum and the currency symbol of the settings |
 | `buildPlate` | the plate the print file asked for, `null` when unknown or not read yet: `bedType`, `plateRef`, `refSource` (`gcode`, `notes`), `slicer`, `status` (`match`, `mismatch`, `ambiguous`, `unknown`, `none`) and `partId` |
 
 In the browser, `window.MaintenanceManagerProPlusReport.text(report)` turns a report into
@@ -380,10 +386,13 @@ the `metrics` it counts) and `canManage`. Each part has `id`, `name`, `ref`, the
 fields, `status`, `place`, `lastPlace`, `installedAt` (open period), `added`, `periods`
 (`place`, `from`, `to`, `metrics`, and for a closed period `out`: `stock`, `retired`,
 `moved` or `null` when unknown, and `replacedBy`: the id of the part installed at that
-place at that moment, else `null`), `totals` by metric and `metrics`, the ones shown. With
+place at that moment, else `null`), `totals` by metric and `metrics`, the ones shown,
+`vendor`, `purchasedAt`, `price`, `lifetime`, `lifetimeMetric` and `writtenOff`
+(`share` of the life used, value `left`; `null` without price and life). With
 *Manage maintenance*: `POST /parts` adds one (`name`, `ref`, notes; optional `place` to
 install it and `installedAt` as a Unix timestamp; the answer adds `id`), `PUT /parts/<id>`
-changes name, `ref` and notes, `DELETE /parts/<id>` deletes one, `POST
+changes name, `ref`, notes and the purchase fields (a `PUT` without one keeps it),
+`DELETE /parts/<id>` deletes one, `POST
 /parts/<id>/install` installs or moves one (`place`, optional `replaces` with
 `replacedTo` `retired` or `stock` and `moveTasks`; a part from stock takes `installedAt` as
 a Unix timestamp, read like a new part's; the replaced part leaves at that moment; the
@@ -391,7 +400,7 @@ part's own periods from then on, and one at the same place running at that momen
 dropped) and `POST /parts/<id>/remove` with
 `{"to": "stock"}` or `"retired"` takes one out. `POST /tasks/<id>/done` takes an optional
 `swap`: `out` (an installed part), `in` (a part in stock, or `"new"` for a new part with
-the old one's name and `ref`) and `outTo`; the history entry keeps it as `partSwap`
+the old one's name, `ref`, vendor, price and expected life) and `outTo`; the history entry keeps it as `partSwap`
 (`place`, `outTo`, `out` and `in` with `id` and `name`). Each part change answers with
 the parts as `GET /parts`; invalid input or a state that does not allow it gives `400`, an
 unknown part `404`, unreadable stored counters `409`. Parts carry `bedTypes`, the slicer

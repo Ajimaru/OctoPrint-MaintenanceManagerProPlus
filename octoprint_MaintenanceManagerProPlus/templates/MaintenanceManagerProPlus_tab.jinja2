@@ -300,6 +300,10 @@
                                     {{ _("since") }} <span data-bind="text: sinceText"></span>
                                 </span>
                             </span>
+                            <span class="mmpp-part-purchase muted"
+                                  data-bind="visible: purchaseText, text: purchaseText, attr: {title: purchaseText}"></span>
+                            <span class="mmpp-part-wear muted"
+                                  data-bind="visible: wearText, text: wearText"></span>
                             <button type="button"
                                     class="btn btn-link mmpp-part-history-toggle"
                                     data-bind="visible: historyCount > 0, click: $parent.toggleHistory, attr: {'aria-expanded': $parent.isExpanded($data) ? 'true' : 'false'}">
@@ -1000,6 +1004,9 @@
     <datalist id="mmpp_part_refs" data-bind="foreach: partRefs">
         <option data-bind="value: $data"></option>
     </datalist>
+    <datalist id="mmpp_part_vendors" data-bind="foreach: partVendors">
+        <option data-bind="value: $data"></option>
+    </datalist>
 
     <div id="mmpp_part_dialog"
          class="modal hide fade"
@@ -1115,6 +1122,62 @@
                     </div>
                 </div>
                 <!-- /ko -->
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_vendor">{{ _("Vendor") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               id="mmpp_part_vendor"
+                               class="input-xlarge"
+                               list="mmpp_part_vendors"
+                               maxlength="100"
+                               data-bind="textInput: vendor">
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_purchased_on">{{ _("Purchased on") }}</label>
+                    <div class="controls">
+                        <input type="date"
+                               id="mmpp_part_purchased_on"
+                               class="input-medium"
+                               data-bind="value: purchasedOn, attr: {max: today}">
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_price">{{ _("Price") }}</label>
+                    <div class="controls">
+                        <div class="input-append">
+                            <input type="text"
+                                   id="mmpp_part_price"
+                                   class="input-small"
+                                   inputmode="decimal"
+                                   data-bind="value: price">
+                            <span class="add-on"
+                                  data-bind="text: $root.parts.currency() || '¤'"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_lifetime">{{ _("Expected life") }}</label>
+                    <div class="controls">
+                        <div class="input-append">
+                            <input type="text"
+                                   id="mmpp_part_lifetime"
+                                   class="input-small"
+                                   inputmode="decimal"
+                                   data-bind="value: lifetime">
+                            <span class="add-on" data-bind="text: lifetimeUnit"></span>
+                        </div>
+                        <select class="input-medium"
+                                aria-label="{{ _('Counter of the expected life') }}"
+                                data-bind="options: lifetimeOptions, optionsText: 'text', optionsValue: 'value', value: lifetimeMetric">
+                        </select>
+                        <span class="help-block">{{ _("With a price, each print costs its share of the price by what it counted; beyond the expected life a part costs nothing more. The maintenance report sends the costs to other plugins.") }}</span>
+                    </div>
+                </div>
                 <div class="control-group">
                     <label class="control-label">{{ _("Guides") }}</label>
                     <div class="controls"

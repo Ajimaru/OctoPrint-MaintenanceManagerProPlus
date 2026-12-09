@@ -42,7 +42,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, trigger
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 17
+CURRENT_DATABASE_SCHEME_VERSION = 18
 
 MODELS = [
     PluginMetaDataModel,
@@ -97,6 +97,8 @@ SCHEME_16_PART_COLUMNS = ("bedTypes",)
 # The guides of tasks and parts, added by scheme 17 with the guide table.
 SCHEME_17_TASK_COLUMNS = ("guides",)
 SCHEME_17_PART_COLUMNS = ("guides",)
+# The purchase data and expected life of a part, added by scheme 18.
+SCHEME_18_PART_COLUMNS = ("vendor", "purchasedAt", "price", "lifetime", "lifetimeMetric")
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -113,6 +115,11 @@ PART_FIELDS = (
     "periods",
     "bedTypes",
     "guides",
+    "vendor",
+    "purchasedAt",
+    "price",
+    "lifetime",
+    "lifetimeMetric",
 )
 # Guide fields a caller may set.
 GUIDE_FIELDS = ("title", "url", "kind", "notes", "notesDelta", "notesHtml")
@@ -1058,6 +1065,7 @@ class DatabaseManager:
             14: self._upgradeFrom14To15,
             15: self._upgradeFrom15To16,
             16: self._upgradeFrom16To17,
+            17: self._upgradeFrom17To18,
         }
         version = fromVersion
         try:
@@ -1183,6 +1191,10 @@ class DatabaseManager:
         # The guide table is new (create_tables has made it); tasks and parts link to it.
         self._addMissingColumns(MaintenanceTaskModel, SCHEME_17_TASK_COLUMNS)
         self._addMissingColumns(PartModel, SCHEME_17_PART_COLUMNS)
+
+    def _upgradeFrom17To18(self):
+        # The purchase data and expected life of a part.
+        self._addMissingColumns(PartModel, SCHEME_18_PART_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

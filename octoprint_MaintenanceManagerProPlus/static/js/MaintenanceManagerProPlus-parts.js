@@ -216,6 +216,12 @@
             return options.labels();
         }
 
+        function currency() {
+            return options.currency ? options.currency() : "";
+        }
+
+        self.currency = ko.pureComputed(currency);
+
         self.placeText = function (place) {
             return format.placeLabel(place, labels(), self.tools());
         };
@@ -235,7 +241,8 @@
                     locale: options.locale(),
                     units: options.units(),
                     tools: self.tools(),
-                    dateText: options.dateText
+                    dateText: options.dateText,
+                    currency: currency()
                 },
                 self.filter()
             );
@@ -367,6 +374,12 @@
             otherBedTypes: ko.observable(""),
             // Ids of the guides for this part.
             guides: ko.observableArray([]),
+            // Purchase data and expected life; the life is typed in the dialog unit.
+            vendor: ko.observable(""),
+            purchasedOn: ko.observable(""),
+            price: ko.observable(""),
+            lifetime: ko.observable(""),
+            lifetimeMetric: ko.observable("printTime"),
             installed: ko.observable(false),
             place: ko.observable(""),
             installedOn: ko.observable(""),
@@ -390,6 +403,21 @@
             }
         });
 
+        // The life as loaded, kept when saved unchanged, so converting units does not
+        // drift it.
+        var loadedLife = null;
+
+        self.editor.lifetimeOptions = ko.pureComputed(function () {
+            var metrics = (labels() || {}).metrics || {};
+            return format.PART_METRICS.map(function (metric) {
+                return {value: metric, text: metrics[metric] || metric};
+            });
+        });
+
+        self.editor.lifetimeUnit = ko.pureComputed(function () {
+            return format.lifetimeUnit(self.editor.lifetimeMetric(), options.units());
+        });
+
         // The mark that names this plate in a print file.
         self.editor.plateMark = ko.pureComputed(function () {
             var id = self.editor.partId();
@@ -411,6 +439,16 @@
             editor.bedTypes(plateTypes.known);
             editor.otherBedTypes(plateTypes.other.join(", "));
             editor.guides(((part && part.guides) || []).slice());
+            editor.vendor(part ? part.vendor || "" : "");
+            editor.purchasedOn(
+                part && typeof part.purchasedAt === "number"
+                    ? options.dateInput(new Date(part.purchasedAt * 1000))
+                    : ""
+            );
+            editor.price(
+                part && typeof part.price === "number" ? String(part.price) : ""
+            );
+            showLife(part);
             editor.installed(false);
             var places = self.placeOptions();
             editor.place(places.length ? places[0].value : "");
@@ -423,6 +461,46 @@
             }
             options.modal(self.EDITOR, "show");
         };
+
+        // The part's expected life, else the interval of a task on it as a suggestion,
+        // else empty on the metric that wears the part most.
+        function showLife(part) {
+            var editor = self.editor;
+            var life = null;
+            if (part && typeof part.lifetime === "number" && part.lifetimeMetric) {
+                life = {metric: part.lifetimeMetric, value: part.lifetime, saved: true};
+            } else if (part && options.taskLife) {
+                life = options.taskLife(part.id);
+            }
+            var metric = life
+                ? life.metric
+                : format.partPrimaryMetric(part ? part.metrics : []);
+            var value = life
+                ? format.lifetimeToDialog(metric, life.value, options.units())
+                : null;
+            var text = value === null ? "" : String(Math.round(value * 1000) / 1000);
+            editor.lifetimeMetric(metric);
+            editor.lifetime(text);
+            loadedLife =
+                life && life.saved
+                    ? {metric: metric, text: text, value: life.value}
+                    : null;
+        }
+
+        function lifeRequest() {
+            var editor = self.editor;
+            var metric = editor.lifetimeMetric();
+            var text = String(editor.lifetime() || "").trim();
+            if (!text) {
+                return {lifetime: null, lifetimeMetric: null};
+            }
+            if (loadedLife && loadedLife.metric === metric && loadedLife.text === text) {
+                return {lifetime: loadedLife.value, lifetimeMetric: metric};
+            }
+            var value = format.lifetimeFromDialog(metric, text, options.units());
+            // Not a number: sent as typed, the server names the error.
+            return {lifetime: value === null ? text : value, lifetimeMetric: metric};
+        }
 
         /** Typing a known name fills in its part number, if none is given yet. */
         self.suggestRef = function () {
@@ -445,8 +523,12 @@
                 bedTypes: editor.plate()
                     ? joinBedTypes(editor.bedTypes(), editor.otherBedTypes())
                     : [],
-                guides: editor.guides().map(Number)
+                guides: editor.guides().map(Number),
+                vendor: editor.vendor(),
+                purchasedAt: format.dayInputToTimestamp(editor.purchasedOn()),
+                price: moneyRequest(editor.price())
             };
+            Object.assign(data, lifeRequest());
             if (editor.isNew() && editor.installed()) {
                 data.place = editor.place();
                 data.installedAt = options.dateToTimestamp(
@@ -456,6 +538,12 @@
             }
             return data;
         };
+
+        // A price as a number; text that is none goes as typed, the server names it.
+        function moneyRequest(text) {
+            var value = format.parseMoney(text);
+            return typeof value === "number" && isNaN(value) ? String(text) : value;
+        }
 
         self.saveEditor = function () {
             var data = self.editorRequest();

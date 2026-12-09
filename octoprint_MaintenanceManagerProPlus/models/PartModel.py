@@ -1,6 +1,6 @@
 import datetime
 
-from peewee import CharField, DateTimeField, TextField
+from peewee import CharField, DateTimeField, FloatField, TextField
 
 from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 
@@ -30,5 +30,13 @@ class PartModel(BaseModel):
     bedTypes = TextField(default="[]")
     # Guides (GuideModel ids) for the part, as a JSON list.
     guides = TextField(default="[]")
+    # Purchase data: shop, purchase day (Unix time), price in the set currency.
+    vendor = CharField(default="")
+    purchasedAt = FloatField(null=True)
+    price = FloatField(null=True)
+    # Expected life in the unit of lifetimeMetric (utils/parts.py METRICS); spreads the
+    # price over the use.
+    lifetime = FloatField(null=True)
+    lifetimeMetric = CharField(null=True)
     deleted = DateTimeField(null=True)
     updated = DateTimeField(default=datetime.datetime.now)

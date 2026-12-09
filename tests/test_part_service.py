@@ -550,3 +550,48 @@ def test_places_come_from_the_printer_setup(make, plugin):
     plugin.activeCounters.return_value = ["printTime"]
     # An installed part keeps its place even when its counters are switched off.
     assert parts.places() == ["printer", "bed", "tool0"]
+
+
+PURCHASE = {
+    "vendor": "Shop",
+    "purchasedAt": NOW - DAY,
+    "price": 20.0,
+    "lifetime": 7200.0,
+    "lifetimeMetric": "printTime",
+}
+
+
+def test_purchase_data_is_stored_changed_and_written_off(make, tracking, clock):
+    parts, _ = make()
+    parts.create({"name": "Nozzle 0.4", "place": "tool0", **PURCHASE})
+    tracking.add(printTime=5400)
+
+    info = parts.info()[0]
+    assert {name: info[name] for name in PURCHASE} == PURCHASE
+    # 1800 s of 7200 s printed since it was installed.
+    assert info["writtenOff"] == {"share": 0.25, "left": 15.0}
+
+    parts.update(1, {"name": "Nozzle 0.4", "price": 40.0, "vendor": ""})
+    info = parts.info()[0]
+    assert (info["price"], info["vendor"], info["lifetime"]) == (40.0, "", 7200.0)
+    assert info["writtenOff"] == {"share": 0.25, "left": 30.0}
+
+    with pytest.raises(PartValidationError):
+        parts.update(1, {"name": "Nozzle 0.4", "purchasedAt": clock() + DAY})
+
+
+def test_a_new_part_from_a_done_swap_takes_the_purchase_data(make):
+    parts, tasks = make()
+    parts.create({"name": "Nozzle 0.4", "ref": "E3D", "place": "tool0", **PURCHASE})
+    task = tasks.create({"name": "Swap", "counter": "part:1:printTime", "interval": 60})
+
+    with parts.writing():
+        _, result = tasks.markDoneWithSwap(
+            task["id"], {}, payload, parts, {"out": 1, "in": "new"}
+        )
+        parts.applyResult(result)
+
+    new = parts.get(2)
+    assert (new["vendor"], new["price"]) == ("Shop", 20.0)
+    assert (new["lifetime"], new["lifetimeMetric"]) == (7200.0, "printTime")
+    assert new["purchasedAt"] is None

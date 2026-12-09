@@ -369,6 +369,16 @@
                     <span class="help-block">{{ _("In the schedule. By language follows the language OctoPrint is shown in.") }}</span>
                 </div>
             </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Currency symbol") }}</label>
+                <div class="controls">
+                    <input type="text"
+                           class="input-mini"
+                           maxlength="5"
+                           data-bind="value: settings.plugins.MaintenanceManagerProPlus.currencySymbol">
+                    <span class="help-block">{{ _("Shown with part prices and part costs. The maintenance report sends it along with the costs of a print.") }}</span>
+                </div>
+            </div>
         </form>
     </div>
 

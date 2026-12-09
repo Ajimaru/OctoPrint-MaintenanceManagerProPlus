@@ -173,7 +173,12 @@ test("a new part goes to stock or is installed since a date", async () => {
         notesDelta: "d",
         notesHtml: "h",
         bedTypes: [],
-        guides: []
+        guides: [],
+        vendor: "",
+        purchasedAt: null,
+        price: null,
+        lifetime: null,
+        lifetimeMetric: null
     });
     parts.editor.installed(true);
     parts.editor.place("tool0");
@@ -419,4 +424,75 @@ test("the delete confirmation escapes the part name", () => {
 
     assert.ok(dialogs[0].message.includes("&#60;img src=x onerror=alert(1)&#62;"));
     assert.ok(!dialogs[0].message.includes("<img"));
+});
+
+test("purchase data and the expected life go out in raw units", () => {
+    const {parts} = make({currency: () => "€"});
+    parts.showEditor({
+        id: 1,
+        name: "Nozzle 0.4",
+        ref: "",
+        metrics: ["printTime", "extrusion"],
+        vendor: "Shop",
+        purchasedAt: null,
+        price: 24.9,
+        lifetime: 1800000,
+        lifetimeMetric: "printTime"
+    });
+    assert.equal(parts.editor.vendor(), "Shop");
+    assert.equal(parts.editor.price(), "24.9");
+    // Times default to hours in the dialog.
+    assert.equal(parts.editor.lifetime(), "500");
+    assert.equal(parts.editor.lifetimeUnit(), "h");
+    let request = parts.editorRequest();
+    assert.equal(request.lifetime, 1800000);
+    assert.equal(request.lifetimeMetric, "printTime");
+    assert.equal(request.price, 24.9);
+
+    parts.editor.price("19,5");
+    parts.editor.lifetime("2");
+    parts.editor.lifetimeMetric("extrusion");
+    parts.editor.purchasedOn("2026-12-01");
+    request = parts.editorRequest();
+    assert.equal(request.price, 19.5);
+    assert.equal(request.lifetime, 2000);
+    assert.equal(request.lifetimeMetric, "extrusion");
+    assert.equal(request.purchasedAt, new Date(2026, 11, 1).getTime() / 1000);
+
+    parts.editor.price("cheap");
+    parts.editor.lifetime("");
+    request = parts.editorRequest();
+    assert.equal(request.price, "cheap");
+    assert.equal(request.lifetime, null);
+    assert.equal(request.lifetimeMetric, null);
+});
+
+test("a part without a life suggests a task's interval on it", () => {
+    const {parts} = make({
+        taskLife: (id) => (id === 1 ? {metric: "extrusion", value: 500000} : null)
+    });
+    parts.showEditor(PARTS[0]);
+    assert.equal(parts.editor.lifetimeMetric(), "extrusion");
+    assert.equal(parts.editor.lifetime(), "500");
+    parts.showEditor(PARTS[2]);
+    assert.equal(parts.editor.lifetimeMetric(), "printTime");
+    assert.equal(parts.editor.lifetime(), "");
+});
+
+test("rows show the purchase and how far a part is used up", () => {
+    const {parts} = make({currency: () => "€"});
+    parts.apply({
+        parts: [
+            Object.assign({}, PARTS[0], {
+                vendor: "Shop",
+                purchasedAt: 100,
+                price: 20,
+                lifetime: 240,
+                lifetimeMetric: "printTime"
+            })
+        ]
+    });
+    const row = parts.rows()[0];
+    assert.equal(row.purchaseText, "Shop · T100 · 20.00 €");
+    assert.equal(row.wearText, "25 % used · 15.00 € left");
 });

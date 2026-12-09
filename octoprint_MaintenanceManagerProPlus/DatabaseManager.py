@@ -22,6 +22,7 @@ from octoprint_MaintenanceManagerProPlus.models.MaintenanceTaskModel import (
     MaintenanceTaskModel,
 )
 from octoprint_MaintenanceManagerProPlus.models.MotorTravelModel import MotorTravelModel
+from octoprint_MaintenanceManagerProPlus.models.PartModel import PartModel
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
     PluginMetaDataModel,
 )
@@ -33,12 +34,13 @@ from octoprint_MaintenanceManagerProPlus.models.ToolCountersModel import (
 )
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
-from octoprint_MaintenanceManagerProPlus.utils.tasks import triggerValues
+from octoprint_MaintenanceManagerProPlus.utils.parts import retargetKey
+from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, triggerValues
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 14
+CURRENT_DATABASE_SCHEME_VERSION = 15
 
 MODELS = [
     PluginMetaDataModel,
@@ -54,6 +56,7 @@ MODELS = [
     MotorTravelModel,
     AirFilterModel,
     MaintenanceModeModel,
+    PartModel,
 ]
 # Task fields a caller may set; the rest is managed here.
 TASK_FIELDS = (
@@ -82,10 +85,23 @@ SCHEME_13_LOG_COLUMNS = ("noteDelta", "noteHtml")
 # Part list columns added by scheme 14.
 SCHEME_14_TASK_COLUMNS = ("parts",)
 SCHEME_14_LOG_COLUMNS = ("parts",)
+# The part swap of a done task, added by scheme 15 with the part table.
+SCHEME_15_LOG_COLUMNS = ("partSwap",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
 FILTER_FIELDS = ("name", "place", "source", "ref", "manualOn")
+# Tracked part fields a caller may set; periods is a list, stored as JSON.
+PART_FIELDS = (
+    "name",
+    "ref",
+    "notes",
+    "notesDelta",
+    "notesHtml",
+    "status",
+    "place",
+    "periods",
+)
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = (
     "doneAt",
@@ -96,9 +112,14 @@ LOG_FIELDS = (
     "counter",
     "counterUsed",
     "secondsUsed",
+    "partSwap",
 )
 # Journal files belong to their database and move with it.
 SIDE_FILE_SUFFIXES = ("-journal", "-wal", "-shm")
+
+
+class _NoSuchTask(Exception):
+    """Rolls a done task with a part swap back when the task is gone."""
 
 
 class DatabaseManager:
@@ -364,6 +385,23 @@ class DatabaseManager:
                 return None
             return {"updated": row.updated, "counters": json.loads(row.counters or "{}")}
 
+    def loadUsageBefore(self, moment):
+        """The stored counters of the newest day row saved before moment (a datetime).
+
+        None when there is none: nothing was counted before it.
+        """
+        own = UsageDayModel.instanceName == self.instanceName
+        with self._database.connection_context():
+            row = (
+                UsageDayModel.select()
+                .where(own & (UsageDayModel.updated <= moment))
+                .order_by(UsageDayModel.updated.desc())
+                .first()
+            )
+            if row is None:
+                return None
+            return json.loads(row.counters or "{}")
+
     # ~~ job and trip counters
 
     def loadTrips(self):
@@ -523,6 +561,135 @@ class DatabaseManager:
         airFilter["seconds"] = row.seconds
         return airFilter
 
+    # ~~ tracked parts
+
+    def loadParts(self):
+        """The tracked parts of this instance, oldest first."""
+        with self._database.connection_context():
+            rows = (
+                PartModel.select()
+                .where(
+                    (PartModel.instanceName == self.instanceName)
+                    & PartModel.deleted.is_null()
+                )
+                .order_by(PartModel.databaseId)
+            )
+            return [self._partDict(row) for row in rows]
+
+    def createPart(self, fields):
+        """Stores a new part and returns it with its id."""
+        with self._database.connection_context():
+            return self._createPart(fields)
+
+    def updatePart(self, partId, fields):
+        """Changes a part; returns it, or None if this instance has no such part."""
+        with self._database.connection_context():
+            with self._database.atomic():
+                return self._updatePart(partId, fields)
+
+    def deletePart(self, partId, fields=None):
+        """Deletes a part, after writing fields (its closed period); False if none."""
+        now = datetime.now()
+        values = {"deleted": now, "updated": now, **self._partFields(fields or {})}
+        with self._database.connection_context():
+            return PartModel.update(**values).where(self._ownPart(partId)).execute() > 0
+
+    def changeParts(self, plan):
+        """Writes the parts of an install or swap in one transaction (_applyPartPlan)."""
+        with self._database.connection_context():
+            with self._database.atomic():
+                return self._applyPartPlan(plan)
+
+    def _applyPartPlan(self, plan):
+        """plan: update [(id, fields)], create (fields or None), retarget (out id, in id
+        or None for the created part). Tasks on the out part's counters move to the in
+        part and count again from zero. Returns the changed parts and tasks."""
+        result = {"parts": [], "tasks": [], "createdId": None}
+        for partId, fields in plan.get("update") or []:
+            part = self._updatePart(partId, fields)
+            if part is None:
+                raise KeyError(partId)
+            result["parts"].append(part)
+        if plan.get("create") is not None:
+            part = self._createPart(plan["create"])
+            result["createdId"] = part["id"]
+            result["parts"].append(part)
+        retarget = plan.get("retarget")
+        if retarget is not None:
+            outId, inId = retarget
+            if inId is None:
+                inId = result["createdId"]
+            prefix = "%s%d:" % (PART_PREFIX, int(outId))
+            rows = MaintenanceTaskModel.select().where(
+                (MaintenanceTaskModel.instanceName == self.instanceName)
+                & MaintenanceTaskModel.counter.startswith(prefix)
+            )
+            for row in rows:
+                row.counter = retargetKey(row.counter, outId, inId)
+                row.reference = 0.0
+                row.alertedStatus = "ok"
+                row.updated = datetime.now()
+                row.save()
+                result["tasks"].append(self._taskDict(row))
+        return result
+
+    def _createPart(self, fields):
+        row = PartModel.create(
+            instanceName=self.instanceName,
+            updated=datetime.now(),
+            **self._partFields(fields),
+        )
+        return self._partDict(row)
+
+    def _updatePart(self, partId, fields):
+        changed = (
+            PartModel.update(updated=datetime.now(), **self._partFields(fields))
+            .where(self._ownPart(partId))
+            .execute()
+        )
+        if changed == 0:
+            return None
+        return self._partDict(PartModel.get(self._ownPart(partId)))
+
+    def _ownPart(self, partId):
+        try:
+            databaseId = int(partId)
+        except (TypeError, ValueError):
+            databaseId = -1
+        return (
+            (PartModel.databaseId == databaseId)
+            & (PartModel.instanceName == self.instanceName)
+            & PartModel.deleted.is_null()
+        )
+
+    @staticmethod
+    def _partFields(fields):
+        unknown = set(fields) - set(PART_FIELDS)
+        if unknown:
+            raise ValueError("Unknown part fields: {}".format(sorted(unknown)))
+        fields = dict(fields)
+        if "periods" in fields:
+            fields["periods"] = json.dumps(
+                list(fields["periods"] or []), separators=(",", ":"), sort_keys=True
+            )
+        return fields
+
+    @staticmethod
+    def _partDict(row):
+        part = {name: getattr(row, name) for name in PART_FIELDS}
+        try:
+            periods = json.loads(part["periods"] or "[]")
+        except ValueError:
+            periods = []
+        part["periods"] = (
+            [period for period in periods if isinstance(period, dict)]
+            if isinstance(periods, list)
+            else []
+        )
+        part["id"] = row.databaseId
+        part["created"] = row.created
+        return part
+
     # ~~ maintenance tasks
 
     def loadTasks(self):
@@ -573,27 +740,52 @@ class DatabaseManager:
         entry holds the LOG_FIELDS; counters are all counters at that moment.
         Returns the changed task, or None if this instance has no such task.
         """
+        with self._database.connection_context():
+            with self._database.atomic():
+                return self._markTaskDone(taskId, fields, entry, counters)
+
+    def markTaskDoneWithParts(self, taskId, fields, entry, counters, plan):
+        """markTaskDone and a part swap (_applyPartPlan) in one transaction.
+
+        A part created by the swap fills in the id of the entry's partSwap "in".
+        Returns (task, part result), or (None, None) and writes nothing if this
+        instance has no such task.
+        """
+        with self._database.connection_context():
+            try:
+                with self._database.atomic():
+                    result = self._applyPartPlan(plan)
+                    swap = entry.get("partSwap")
+                    if swap and result["createdId"] is not None:
+                        swap = {**swap, "in": {**swap["in"], "id": result["createdId"]}}
+                        entry = {**entry, "partSwap": swap}
+                    task = self._markTaskDone(taskId, fields, entry, counters)
+                    if task is None:
+                        raise _NoSuchTask()
+                    return task, result
+            except _NoSuchTask:
+                return None, None
+
+    def _markTaskDone(self, taskId, fields, entry, counters):
         unknown = set(entry) - set(LOG_FIELDS)
         if unknown:
             raise ValueError("Unknown log fields: {}".format(sorted(unknown)))
-        with self._database.connection_context():
-            with self._database.atomic():
-                row = MaintenanceTaskModel.get_or_none(self._ownTask(taskId))
-                if row is None:
-                    return None
-                for name, value in self._taskFields(fields).items():
-                    setattr(row, name, value)
-                row.updated = datetime.now()
-                row.save()
-                MaintenanceLogModel.create(
-                    instanceName=self.instanceName,
-                    taskId=row.databaseId,
-                    taskName=row.name,
-                    recurring=row.recurring,
-                    counters=json.dumps(counters, sort_keys=True),
-                    **self._logFields(entry),
-                )
-                return self._taskDict(row)
+        row = MaintenanceTaskModel.get_or_none(self._ownTask(taskId))
+        if row is None:
+            return None
+        for name, value in self._taskFields(fields).items():
+            setattr(row, name, value)
+        row.updated = datetime.now()
+        row.save()
+        MaintenanceLogModel.create(
+            instanceName=self.instanceName,
+            taskId=row.databaseId,
+            taskName=row.name,
+            recurring=row.recurring,
+            counters=json.dumps(counters, sort_keys=True),
+            **self._logFields(entry),
+        )
+        return self._taskDict(row)
 
     def loadLog(self, limit=100, start=None, end=None):
         """The latest log entries of this instance, newest first.
@@ -630,6 +822,7 @@ class DatabaseManager:
                     "secondsUsed": row.secondsUsed,
                     "recurring": row.recurring,
                     "counters": json.loads(row.counters or "{}"),
+                    "partSwap": self._loadSwap(row.partSwap),
                 }
                 for row in rows
             ]
@@ -654,7 +847,22 @@ class DatabaseManager:
         entry = dict(entry)
         if "parts" in entry:
             entry["parts"] = DatabaseManager._dumpParts(entry["parts"])
+        if entry.get("partSwap") is not None:
+            entry["partSwap"] = json.dumps(
+                entry["partSwap"], separators=(",", ":"), sort_keys=True
+            )
         return entry
+
+    @staticmethod
+    def _loadSwap(text):
+        # A damaged entry reads as no swap.
+        if not text:
+            return None
+        try:
+            swap = json.loads(text)
+        except ValueError:
+            return None
+        return swap if isinstance(swap, dict) else None
 
     @staticmethod
     def _dumpParts(parts):
@@ -716,6 +924,7 @@ class DatabaseManager:
             11: self._upgradeFrom11To12,
             12: self._upgradeFrom12To13,
             13: self._upgradeFrom13To14,
+            14: self._upgradeFrom14To15,
         }
         version = fromVersion
         try:
@@ -827,6 +1036,10 @@ class DatabaseManager:
         # Parts a task uses and the parts used when it was done.
         self._addMissingColumns(MaintenanceTaskModel, SCHEME_14_TASK_COLUMNS)
         self._addMissingColumns(MaintenanceLogModel, SCHEME_14_LOG_COLUMNS)
+
+    def _upgradeFrom14To15(self):
+        # The part table is new (create_tables has made it); the log keeps part swaps.
+        self._addMissingColumns(MaintenanceLogModel, SCHEME_15_LOG_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

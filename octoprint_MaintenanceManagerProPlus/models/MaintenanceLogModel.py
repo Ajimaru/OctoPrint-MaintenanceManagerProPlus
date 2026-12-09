@@ -33,3 +33,5 @@ class MaintenanceLogModel(BaseModel):
     recurring = BooleanField(default=True)
     # All counters at that moment, as JSON.
     counters = TextField(default="{}")
+    # The tracked part swapped that time (out, in, outTo, place), as JSON.
+    partSwap = TextField(null=True)

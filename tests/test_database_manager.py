@@ -412,6 +412,7 @@ def test_done_sets_the_reference_and_logs_in_one_go(tmp_path):
             "secondsUsed": 7200.0,
             "recurring": True,
             "counters": {"heaterTime": {"tool0": 5000}},
+            "partSwap": None,
         }
     ]
 
@@ -1289,7 +1290,11 @@ def test_a_scheme_13_database_gets_the_part_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 14" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert "parts" in task_columns(tmp_path)
     assert "parts" in log_columns(tmp_path)
     # Older tasks and log entries have no parts.
@@ -1330,3 +1335,184 @@ def test_a_damaged_part_list_reads_as_no_parts(tmp_path):
     manager = open_manager(tmp_path)
     assert manager.loadTasks()[0]["parts"] == []
     assert manager.loadLog()[0]["parts"] == []
+
+
+# ~~ tracked parts
+
+PART = {
+    "name": "Nozzle 0.4",
+    "ref": "E3D-V6-04",
+    "notes": "",
+    "notesDelta": "",
+    "notesHtml": "",
+    "status": "installed",
+    "place": "tool0",
+    "periods": [
+        {"place": "tool0", "from": 1.0, "to": None, "baseline": {"printTime": 5}}
+    ],
+}
+
+
+def stored(part):
+    return {key: value for key, value in part.items() if key not in ("id", "created")}
+
+
+def test_parts_round_trip_and_stay_per_instance(tmp_path):
+    manager = open_manager(tmp_path)
+    part = manager.createPart(PART)
+    manager.close()
+
+    assert part["id"] == 1
+    assert stored(open_manager(tmp_path).loadParts()[0]) == PART
+    assert open_manager(tmp_path, "U1").loadParts() == []
+
+
+def test_a_deleted_part_keeps_its_number(tmp_path):
+    manager = open_manager(tmp_path)
+    first = manager.createPart(PART)["id"]
+    closed = [{**PART["periods"][0], "to": 2.0, "metrics": {"printTime": 3.0}}]
+
+    assert manager.deletePart(
+        first, {"status": "stock", "place": None, "periods": closed}
+    )
+    assert not manager.deletePart(first)
+    assert manager.loadParts() == []
+    assert manager.createPart(PART)["id"] == first + 1
+    assert query(tmp_path, "SELECT status FROM mmpp_partmodel WHERE databaseId=1") == [
+        ("stock",)
+    ]
+
+
+def test_unknown_part_fields_are_refused(tmp_path):
+    manager = open_manager(tmp_path)
+    with pytest.raises(ValueError):
+        manager.createPart({**PART, "colour": "red"})
+
+
+def test_a_damaged_period_list_reads_as_none(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.createPart(PART)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("UPDATE mmpp_partmodel SET periods='{broken'")
+    connection.close()
+
+    assert open_manager(tmp_path).loadParts()[0]["periods"] == []
+
+
+def test_change_parts_moves_the_tasks_of_the_replaced_part(tmp_path):
+    manager = open_manager(tmp_path)
+    old = manager.createPart(PART)["id"]
+    spare = manager.createPart({**PART, "status": "stock", "place": None, "periods": []})
+    onOld = manager.createTask(
+        {**TASK, "counter": "part:%d:extrusion" % old, "alertedStatus": "due"}
+    )
+    other = manager.createTask({**TASK, "counter": "part:%d1:extrusion" % old})
+
+    result = manager.changeParts(
+        {
+            "update": [
+                (old, {"status": "retired", "place": None}),
+                (spare["id"], {"status": "installed", "place": "tool0"}),
+            ],
+            "retarget": (old, spare["id"]),
+        }
+    )
+
+    assert [part["status"] for part in result["parts"]] == ["retired", "installed"]
+    assert [task["id"] for task in result["tasks"]] == [onOld["id"]]
+    moved = result["tasks"][0]
+    assert moved["counter"] == "part:%d:extrusion" % spare["id"]
+    assert (moved["reference"], moved["alertedStatus"]) == (0.0, "ok")
+    assert manager.loadTasks()[1]["counter"] == other["counter"]
+
+
+def test_a_failed_part_change_writes_nothing(tmp_path):
+    manager = open_manager(tmp_path)
+    old = manager.createPart(PART)["id"]
+
+    with pytest.raises(KeyError):
+        manager.changeParts(
+            {"update": [(old, {"status": "retired"}), (99, {"status": "installed"})]}
+        )
+
+    assert manager.loadParts()[0]["status"] == "installed"
+
+
+def test_done_with_a_part_swap_logs_the_new_part(tmp_path):
+    manager = open_manager(tmp_path)
+    old = manager.createPart(PART)["id"]
+    taskId = manager.createTask({**TASK, "counter": "part:%d:extrusion" % old})["id"]
+    swap = {
+        "place": "tool0",
+        "outTo": "retired",
+        "out": {"id": old, "name": "Nozzle 0.4"},
+        "in": {"id": None, "name": "Nozzle 0.4"},
+    }
+    plan = {
+        "update": [(old, {"status": "retired", "place": None})],
+        "create": {**PART, "periods": []},
+        "retarget": (old, None),
+    }
+
+    task, result = manager.markTaskDoneWithParts(
+        taskId,
+        {"since": datetime(2026, 12, 1)},
+        entry("new nozzle", partSwap=swap),
+        {},
+        plan,
+    )
+
+    newId = result["createdId"]
+    assert newId == old + 1
+    assert task["counter"] == "part:%d:extrusion" % newId
+    assert task["reference"] == 0.0
+    logged = manager.loadLog()[0]["partSwap"]
+    assert logged["in"] == {"id": newId, "name": "Nozzle 0.4"}
+    assert logged["out"] == {"id": old, "name": "Nozzle 0.4"}
+
+
+def test_done_with_a_part_swap_of_a_missing_task_writes_nothing(tmp_path):
+    manager = open_manager(tmp_path)
+    old = manager.createPart(PART)["id"]
+    plan = {"update": [(old, {"status": "retired", "place": None})]}
+
+    assert manager.markTaskDoneWithParts(99, {}, entry(), {}, plan) == (None, None)
+    assert manager.loadParts()[0]["status"] == "installed"
+    assert manager.loadLog() == []
+
+
+def test_a_scheme_14_database_gets_the_part_table(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("swapped"), {})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("DROP TABLE mmpp_partmodel")
+        connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN partSwap")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='14' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 15" in caplog.text
+    assert "partSwap" in log_columns(tmp_path)
+    assert manager.loadLog()[0]["partSwap"] is None
+    assert manager.createPart(PART)["id"] == 1
+
+
+def test_usage_before_a_moment(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    assert manager.loadUsageBefore(datetime(2026, 12, 1)) is None
+    save_at(manager, monkeypatch, datetime(2026, 11, 29, 20), printTime=100)
+    save_at(manager, monkeypatch, datetime(2026, 12, 2, 20), printTime=300)
+
+    # Unlike the baseline of the forecast, nothing before means nothing counted.
+    assert manager.loadUsageBefore(datetime(2026, 11, 29)) is None
+    assert manager.loadUsageBefore(datetime(2026, 12, 1))["printTime"] == 100
+    assert manager.loadUsageBefore(datetime(2026, 12, 3))["printTime"] == 300

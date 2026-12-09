@@ -50,6 +50,16 @@ id, dates in ISO 8601 with the local offset:
   "maintenance_mode": "OFF",
   "extrusion": {"tool1": 20.5},
   "tool_changes": {"tool0": 3, "tool1": 4},
+  "parts": {
+    "3": {
+      "name": "Nozzle 0.4",
+      "place": "tool0",
+      "print_time": 72000,
+      "heater_time": 81000,
+      "extrusion": 1250400.0,
+      "tool_changes": 12
+    }
+  },
   "job": {
     "started": "2026-11-29T14:02:00+01:00",
     "ended": "2026-11-29T14:12:00+01:00",
@@ -73,6 +83,13 @@ is counted, also in the job and the trips; `filter_switch` (top level only) hold
 switch of every counted air filter run by hand, `maintenance_mode` (top level only) is
 `ON` while print starts are blocked. Counters that are switched off are left out. The
 values stay in seconds and millimetres whatever units the UI shows.
+
+`parts` (top level only) holds every installed part by its number: its name, its place
+(`tool<n>`, `bed`, `chamber`, `axisX`, `motor:<id>`, `fan:<id>`, `filamentChanger`,
+`printer`) and what it counted at its place over every time it was installed:
+`print_time`, `heater_time`, `fan_time` (seconds), `extrusion`, `travel` (millimetres),
+`tool_changes`, `filament_changes`. A task on a part shows its counter as
+`part:<number>:<metric>`, such as `part:3:extrusion`.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
 job, with `since` for the last reset. A reset is published at once.
@@ -136,6 +153,10 @@ Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
   filter (seconds and millimetres; Home Assistant can show them in hours or metres), the
   tool changes per head and the filament changes, and the tracking start
 - a switch for every counted air filter run by hand, named like the filter
+- one sensor per installed part, named `#<number> <name>`: the extrusion of a part at a
+  tool head, the travel at an axis or motor, the run time at a fan, the filament changes at
+  a filament changer, else the heater time or the print time; the other values as
+  attributes. A part that is removed or retired loses its sensor
 - the switch *Maintenance mode*, which blocks print starts while it is on
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes

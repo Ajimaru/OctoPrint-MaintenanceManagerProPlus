@@ -3,6 +3,8 @@
 import json
 import re
 
+from octoprint_MaintenanceManagerProPlus.utils.mqttpayloads import PART_METRIC_FIELDS
+from octoprint_MaintenanceManagerProPlus.utils.parts import primaryMetric
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
@@ -107,11 +109,44 @@ def objectIdPart(value):
     return re.sub(r"[^a-z0-9_]", "_", str(value).lower())
 
 
-def entities(heaters, tasks, alerts, active=None, fans=None, filters=None):
+# Device class, unit and icon of a part sensor, by the metric it shows.
+PART_SENSORS = {
+    "printTime": ("duration", "s"),
+    "heaterTime": ("duration", "s"),
+    "fanTime": ("duration", "s"),
+    "extrusion": ("distance", "mm"),
+    "travel": ("distance", "mm"),
+    "toolChanges": (None, None),
+    "filamentChanges": (None, None),
+}
+
+
+def partEntity(partId, name, place):
+    """The sensor of an installed part: the metric that wears it most, the others as
+    attributes."""
+    key = str(int(partId))
+    metric = primaryMetric(place)
+    deviceClass, unit = PART_SENSORS[metric]
+    config = _counter(
+        "#%s %s" % (key, name),
+        "{{ value_json.get('parts', {}).get('%s', {}).get('%s') }}"
+        % (key, PART_METRIC_FIELDS[metric]),
+        deviceClass,
+        unit,
+        "mdi:puzzle",
+    )
+    config["json_attributes_template"] = (
+        "{{ value_json.get('parts', {}).get('%s', {}) | tojson }}" % key
+    )
+    return ("sensor", "part_" + key, "state", config)
+
+
+def entities(heaters, tasks, alerts, active=None, fans=None, filters=None, parts=None):
     """(component, objectId, topic kind, config) of every entity.
 
     heaters are OctoPrint heater names, fans (id, name) pairs, filters (id, name,
-    manual) of the counted air filters and tasks (id, name) pairs; the alert event
+    manual) of the counted air filters, parts (id, name, place) of the installed
+    parts and tasks (id, name) pairs; the alert event
     exists only while alerts are on. active holds the counted keys of the
     printer setup; None has every counter. Topic kind state, tasks or alert
     names the topic the entity reads.
@@ -308,6 +343,8 @@ def entities(heaters, tasks, alerts, active=None, fans=None, filters=None):
                     },
                 )
             )
+    for partId, name, place in parts or []:
+        result.append(partEntity(partId, name, place))
     result.append(
         (
             "switch",
@@ -395,7 +432,15 @@ def entities(heaters, tasks, alerts, active=None, fans=None, filters=None):
 
 
 def buildConfigs(
-    identity, heaters, tasks, alerts, version, active=None, fans=None, filters=None
+    identity,
+    heaters,
+    tasks,
+    alerts,
+    version,
+    active=None,
+    fans=None,
+    filters=None,
+    parts=None,
 ):
     """Config topic to JSON payload for every entity; empty while discovery is off."""
     if not identity.discovery:
@@ -409,7 +454,7 @@ def buildConfigs(
     origin = {"name": MODEL, "sw_version": version, "support_url": SUPPORT_URL}
     configs = {}
     for component, objectId, kind, fields in entities(
-        heaters, tasks, alerts, active, fans, filters
+        heaters, tasks, alerts, active, fans, filters, parts
     ):
         fields = dict(fields)
         commandFilter = fields.pop(COMMAND_FILTER, None)

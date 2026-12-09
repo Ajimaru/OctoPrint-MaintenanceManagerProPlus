@@ -21,8 +21,10 @@ $(function () {
         var SCHEDULE_TAB = "#mmpp_tab_schedule";
         var TASKS_TAB = "#mmpp_tab_tasks";
         var HISTORY_TAB = "#mmpp_tab_history";
+        var PARTS_TAB = "#mmpp_tab_parts";
         var format = MaintenanceManagerProPlusFormat;
         var notes = MaintenanceManagerProPlusNotes;
+        var partsModule = MaintenanceManagerProPlusParts;
         var self = this;
 
         self.settingsViewModel = parameters[0];
@@ -91,14 +93,37 @@ $(function () {
             noCounter: gettext("None (days only)"),
             rateRecent: gettext("Ø %(amount)s per day, last %(days)s days"),
             rateLifetime: gettext("Ø %(amount)s per day since tracking started"),
-            left: gettext("%(amount)s left")
+            left: gettext("%(amount)s left"),
+            removedPart: gettext("Deleted part"),
+            metrics: {
+                printTime: gettext("Print time"),
+                heaterTime: gettext("Heater time"),
+                extrusion: gettext("Extrusion"),
+                travel: gettext("Travel"),
+                fanTime: gettext("Fan time"),
+                toolChanges: gettext("Tool changes"),
+                filamentChanges: gettext("Filament changes")
+            },
+            places: {
+                printer: gettext("Whole printer"),
+                toolHead: gettext("Tool head"),
+                bed: gettext("Heated bed"),
+                chamber: gettext("Heated chamber"),
+                filamentChanger: gettext("Filament changer")
+            },
+            statuses: {
+                installed: gettext("Installed"),
+                stock: gettext("In stock"),
+                retired: gettext("Retired")
+            }
         };
 
-        // The labels with the fans and air filters, which name their counters.
+        // The labels with the fans, air filters and tracked parts, which name their counters.
         self.formatLabels = ko.pureComputed(function () {
             return _.extend({}, self.labels, {
                 fans: self.fans(),
-                filters: self.filters()
+                filters: self.filters(),
+                parts: self.parts ? self.parts.names() : []
             });
         });
 
@@ -372,10 +397,22 @@ $(function () {
                 format.historyFilterOptions(self.history())
             );
         });
-        // Part names of the tasks and the history, offered while typing a part.
+        // Part names and numbers of the tasks, the history and the tracked parts,
+        // offered while typing a part.
         self.partNames = ko.pureComputed(function () {
-            return format.partNames(self.tasks(), self.history());
+            return format.partNames(self.tasks(), self.history(), self.parts.parts());
         });
+        self.partRefs = ko.pureComputed(function () {
+            return format.partRefs(self.tasks(), self.history(), self.parts.parts());
+        });
+        self._refForName = function (name) {
+            return format.refForName(
+                name,
+                self.tasks(),
+                self.history(),
+                self.parts.parts()
+            );
+        };
         self.historyRows = ko.pureComputed(function () {
             var options = {
                 labels: self.formatLabels(),
@@ -444,6 +481,79 @@ $(function () {
             }
             return [gettext("The request failed, please try again.")];
         };
+
+        // ~~ tracked parts (sub-tab Parts)
+
+        var PART_DIALOGS = {
+            editor: "#mmpp_part_dialog",
+            install: "#mmpp_install_dialog",
+            remove: "#mmpp_remove_dialog"
+        };
+
+        self.parts = partsModule.createParts(ko, {
+            format: format,
+            gettext: gettext,
+            labels: function () {
+                return self.formatLabels();
+            },
+            units: self.units,
+            locale: self._locale,
+            // The day is enough; the table is narrow.
+            dateText: function (timestamp) {
+                return self._dateText(timestamp);
+            },
+            dateInput: format.dateInputValue,
+            dateToTimestamp: format.dateInputToTimestamp,
+            refForName: function (name) {
+                return self._refForName(name);
+            },
+            errorMessages: function (jqXHR) {
+                return self._errorMessages(jqXHR);
+            },
+            notifyError: function (jqXHR) {
+                self._notifyError(jqXHR, gettext("Tracked parts"));
+            },
+            confirm: showConfirmationDialog,
+            modal: function (name, action) {
+                $(PART_DIALOGS[name]).modal(action);
+            },
+            notes: {
+                load: function (text, delta) {
+                    if (self._partNotes) {
+                        notes.load(self._partNotes, text || "", delta || "");
+                    }
+                },
+                read: function () {
+                    return self._partNotes
+                        ? notes.read(self._partNotes)
+                        : {text: "", delta: "", html: ""};
+                }
+            },
+            changed: function () {
+                // Part counters come and go with the parts.
+                self.loadTasks();
+            },
+            api: {
+                list: function () {
+                    return self.apiClient.callParts();
+                },
+                create: function (data) {
+                    return self.apiClient.createPart(data);
+                },
+                update: function (partId, data) {
+                    return self.apiClient.updatePart(partId, data);
+                },
+                remove: function (partId) {
+                    return self.apiClient.deletePart(partId);
+                },
+                install: function (partId, data) {
+                    return self.apiClient.installPart(partId, data);
+                },
+                take: function (partId, data) {
+                    return self.apiClient.removePart(partId, data);
+                }
+            }
+        });
 
         // ~~ part lists of the task and done dialogs
 
@@ -728,9 +838,46 @@ $(function () {
             parts: ko.observableArray([]),
             date: ko.observable(""),
             today: ko.observable(""),
+            task: null,
+            // The tracked part swapped: the one taken out ("" for none), what goes in
+            // (a part id or "new") and where the old one goes.
+            swapOut: ko.observable(""),
+            swapIn: ko.observable(partsModule.NEW_PART),
+            swapOutTo: ko.observable("retired"),
             errors: ko.observableArray([]),
             saving: ko.observable(false)
         };
+        self.done.swapOutOptions = ko.pureComputed(function () {
+            return [{value: "", text: gettext("No part")}].concat(
+                partsModule.swapOutOptions(
+                    self.parts.parts(),
+                    self.done.task,
+                    format,
+                    self.formatLabels(),
+                    self.parts.tools()
+                )
+            );
+        });
+        self.done.canSwap = ko.pureComputed(function () {
+            return self.done.swapOutOptions().length > 1;
+        });
+        self.done.swapInOptions = ko.pureComputed(function () {
+            return partsModule.swapInOptions(
+                self.parts.parts(),
+                self.parts.find(self.done.swapOut()),
+                format,
+                gettext
+            );
+        });
+        self.done.swapOutToOptions = [
+            {value: "retired", text: gettext("Retire it")},
+            {value: "stock", text: gettext("Back to stock")}
+        ];
+        self.done.swapOut.subscribe(function (value) {
+            self.done.swapIn(
+                partsModule.defaultSwapIn(self.parts.parts(), self.parts.find(value))
+            );
+        });
 
         /**
          * Opens the done dialog with today's date.
@@ -745,6 +892,12 @@ $(function () {
             self.done.recurring(row.recurring !== false);
             // The task's parts, ticked; untick what was not used, add what else was.
             self.done.parts((task.parts || []).map(self.partRow));
+            // A task on a part counter offers to swap that part.
+            self.done.task = task;
+            var own = partsModule.taskPartId(task, format);
+            var installed = own !== null ? self.parts.find(own) : null;
+            self.done.swapOut(installed && installed.status === "installed" ? own : "");
+            self.done.swapOutTo("retired");
             if (self._doneNotes) {
                 notes.load(self._doneNotes, "", "");
             }
@@ -775,19 +928,33 @@ $(function () {
             var note = self._doneNotes
                 ? notes.read(self._doneNotes)
                 : {text: "", delta: "", html: ""};
+            var data = {
+                note: note.text,
+                noteDelta: note.delta,
+                noteHtml: note.html,
+                parts: format.cleanParts(self.partValues(done.parts())),
+                doneAt: format.dateInputToTimestamp(done.date(), new Date())
+            };
+            var swap = partsModule.swapRequest(
+                done.swapOut(),
+                done.swapIn(),
+                done.swapOutTo()
+            );
+            if (swap) {
+                data.swap = swap;
+            }
             done.saving(true);
             done.errors([]);
             self.apiClient
-                .markTaskDone(done.taskId(), {
-                    note: note.text,
-                    noteDelta: note.delta,
-                    noteHtml: note.html,
-                    parts: format.cleanParts(self.partValues(done.parts())),
-                    doneAt: format.dateInputToTimestamp(done.date(), new Date())
-                })
+                .markTaskDone(done.taskId(), data)
                 .done(function (response) {
                     self._applyTasks(response);
                     self.loadHistory();
+                    if (swap) {
+                        // The tasks offer the counters of the new part now.
+                        self.parts.load();
+                        self.loadTasks();
+                    }
                     $(self.DONE_DIALOG).modal("hide");
                 })
                 .fail(function (jqXHR) {
@@ -886,6 +1053,7 @@ $(function () {
             noWear: gettext("Nothing counted"),
             tasks: gettext("Maintenance tasks"),
             noTasks: gettext("No task moved by this print"),
+            parts: gettext("Tracked parts"),
             statuses: STATUS_TEXT
         };
 
@@ -1150,6 +1318,7 @@ $(function () {
                     self.activeCounters(data.active || null);
                     self.fans(data.fans || []);
                     self.filters(data.filters || []);
+                    self.parts.applyLive(data.partMetrics);
                 }
                 self._applyMaintenanceMode(data && data.maintenanceMode);
             });
@@ -1591,6 +1760,7 @@ $(function () {
             };
             self._taskNotes = create("mmpp_task_notes");
             self._doneNotes = create("mmpp_done_note");
+            self._partNotes = create("mmpp_part_notes");
         };
 
         /**
@@ -1601,7 +1771,15 @@ $(function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
             $(self.SCHEDULE_DIALOG).appendTo("body");
+            _.values(PART_DIALOGS).forEach(function (dialog) {
+                $(dialog).appendTo("body");
+            });
             self._createNoteEditors();
+            $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').on("shown", function () {
+                if (self.loginState.loggedIn()) {
+                    self.parts.load();
+                }
+            });
             $('#mmpp_tabs a[href="' + SCHEDULE_TAB + '"]').on("shown", function () {
                 self.loadSchedule();
             });
@@ -1617,6 +1795,7 @@ $(function () {
             self.loadCounters();
             self.loadTasks();
             self.loadHistory();
+            self.parts.load();
         };
 
         /** Loads counters, tasks and history once the UI is up. */
@@ -1641,6 +1820,7 @@ $(function () {
             self.counters(null);
             self.tasks([]);
             self.history([]);
+            self.parts.clear();
             self.schedule.data(null);
             self.canManage(false);
             self.hidePopup();
@@ -1706,9 +1886,17 @@ $(function () {
                 if (data.filters !== undefined) {
                     self.filters(data.filters || []);
                 }
+                if (data.partMetrics !== undefined) {
+                    self.parts.applyLive(data.partMetrics);
+                }
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);
+            }
+            if (data.parts && self.loginState.loggedIn()) {
+                self.parts.apply({parts: data.parts});
+                // A part change offers other counters to the tasks.
+                self.loadTasks();
             }
             if (data.alerts) {
                 self._showAlerts(data.alerts);

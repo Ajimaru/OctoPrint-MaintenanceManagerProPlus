@@ -1733,3 +1733,229 @@ test("task and history rows carry their parts", () => {
     assert.deepEqual(history[0].partItems, [{text: "1× Nozzle", ref: "", link: null}]);
     assert.deepEqual(history[1].partItems, []);
 });
+
+// ~~ tracked parts
+
+const PART_LABELS = Object.assign({}, LABELS, {
+    motor: "Motor",
+    removedPart: "Deleted part",
+    metrics: {
+        printTime: "Print time",
+        heaterTime: "Heater time",
+        extrusion: "Extrusion",
+        travel: "Travel",
+        fanTime: "Fan time",
+        toolChanges: "Tool changes",
+        filamentChanges: "Filament changes"
+    },
+    places: {
+        printer: "Whole printer",
+        toolHead: "Tool head",
+        bed: "Heated bed",
+        chamber: "Heated chamber",
+        filamentChanger: "Filament changer"
+    },
+    statuses: {installed: "Installed", stock: "In stock", retired: "Retired"},
+    parts: [{id: 3, name: "Nozzle 0.4"}]
+});
+
+test("part counters are parsed, labelled and measured by their metric", () => {
+    assert.deepEqual(format.parsePartKey("part:3:extrusion"), {
+        id: 3,
+        metric: "extrusion"
+    });
+    assert.equal(format.parsePartKey("part:03:extrusion"), null);
+    assert.equal(format.parsePartKey("part:3:colour"), null);
+    assert.equal(
+        format.counterLabel("part:3:extrusion", PART_LABELS, 1),
+        "#3 Nozzle 0.4: Extrusion"
+    );
+    assert.equal(
+        format.counterLabel("part:9:printTime", PART_LABELS, 1),
+        "#9 Deleted part: Print time"
+    );
+    assert.equal(format.counterKind("part:3:extrusion"), "distance");
+    assert.equal(format.counterMeasure("part:3:extrusion"), "extrusion");
+    assert.equal(format.counterKind("part:3:heaterTime"), "time");
+    assert.equal(format.counterKind("part:3:toolChanges"), "count");
+    assert.equal(format.dialogUnit("part:3:travel", {}), "m");
+});
+
+test("places are named like the counters", () => {
+    assert.equal(format.placeLabel("tool0", PART_LABELS, 1), "Tool head");
+    assert.equal(format.placeLabel("tool1", PART_LABELS, 2), "Tool head 2");
+    assert.equal(format.placeLabel("bed", PART_LABELS, 1), "Heated bed");
+    assert.equal(format.placeLabel("axisY", PART_LABELS, 1), "Y axis");
+    assert.equal(format.placeLabel("motor:a", PART_LABELS, 1), "Motor A");
+    assert.equal(format.placeLabel(null, PART_LABELS, 1), "");
+    assert.equal(format.placeToolCount([{key: "tool0"}, {key: "bed"}, "tool1"]), 2);
+});
+
+const PARTS = [
+    {
+        id: 2,
+        name: "Spare",
+        ref: "",
+        status: "stock",
+        place: null,
+        lastPlace: null,
+        metrics: [],
+        totals: {}
+    },
+    {
+        id: 3,
+        name: "Nozzle 0.4",
+        ref: "https://example.com/n",
+        notes: "hardened",
+        status: "installed",
+        place: "tool0",
+        installedAt: 1000,
+        metrics: ["printTime", "extrusion"],
+        totals: {printTime: 3600, extrusion: 1500}
+    },
+    {
+        id: 1,
+        name: "Old belt",
+        ref: "GT2",
+        status: "retired",
+        place: null,
+        lastPlace: "axisX",
+        metrics: ["travel"],
+        totals: {travel: 12000000}
+    }
+];
+
+function partRows(filter, live) {
+    return format.partRows(
+        PARTS,
+        live || {},
+        {
+            labels: PART_LABELS,
+            locale: "en",
+            units: {},
+            tools: 1,
+            dateText: (timestamp) => "T" + timestamp
+        },
+        filter
+    );
+}
+
+test("the parts table lists installed parts, then spares; retired ones on request", () => {
+    const rows = partRows("active");
+    assert.deepEqual(
+        rows.map((row) => row.number),
+        ["#3", "#2"]
+    );
+    const nozzle = rows[0];
+    assert.equal(nozzle.statusText, "Installed");
+    assert.equal(nozzle.placeText, "Tool head");
+    assert.equal(nozzle.sinceText, "T1000");
+    assert.equal(nozzle.link, "https://example.com/n");
+    assert.deepEqual(nozzle.metrics, [
+        {metric: "printTime", label: "Print time", text: "1h 00m 00s"},
+        {metric: "extrusion", label: "Extrusion", text: "1.500 m"}
+    ]);
+    const retired = partRows("retired");
+    assert.deepEqual(
+        retired.map((row) => [row.number, row.placeText, row.sinceText]),
+        [["#1", "X axis", ""]]
+    );
+    assert.equal(partRows("all").length, 3);
+});
+
+test("pushed totals replace the loaded ones", () => {
+    const rows = partRows("active", {3: {printTime: 7200, extrusion: 2000}});
+    assert.equal(rows[0].metrics[1].text, "2.000 m");
+});
+
+test("every part row has every field the template binds", () => {
+    const fields = [
+        "number",
+        "name",
+        "notes",
+        "ref",
+        "link",
+        "status",
+        "statusText",
+        "installed",
+        "stocked",
+        "retired",
+        "placeText",
+        "sinceText",
+        "metrics"
+    ];
+    partRows("all").forEach((row) => {
+        fields.forEach((field) => {
+            assert.ok(field in row, field);
+        });
+    });
+});
+
+test("names and part numbers are suggested from tasks, history and parts", () => {
+    const tasks = [{parts: [{name: "PTFE tube", ref: "CAP-1"}]}];
+    const entries = [{parts: [{name: "nozzle 0.4", ref: ""}]}];
+    assert.deepEqual(format.partNames(tasks, entries, PARTS), [
+        "nozzle 0.4",
+        "Old belt",
+        "PTFE tube",
+        "Spare"
+    ]);
+    assert.deepEqual(format.partRefs(tasks, entries, PARTS), [
+        "CAP-1",
+        "GT2",
+        "https://example.com/n"
+    ]);
+    assert.equal(format.refForName("Old Belt", tasks, entries, PARTS), "GT2");
+    assert.equal(format.refForName("ptfe tube", tasks, entries, PARTS), "CAP-1");
+    assert.equal(format.refForName("", tasks, entries, PARTS), "");
+});
+
+test("the history shows a part swap", () => {
+    const rows = format.historyRows(
+        [
+            {
+                taskId: 1,
+                taskName: "Swap nozzle",
+                doneAt: 100,
+                parts: [],
+                partSwap: {
+                    out: {id: 3, name: "Nozzle 0.4"},
+                    in: {id: 4, name: "Nozzle 0.4"}
+                }
+            },
+            {taskId: 2, taskName: "Clean", doneAt: 50, parts: []}
+        ],
+        {labels: TASK_LABELS, locale: "en", units: {}, counters: [], tasks: []}
+    );
+    assert.equal(rows[0].swapText, "#3 Nozzle 0.4 → #4 Nozzle 0.4");
+    assert.equal(rows[1].swapText, "");
+});
+
+test("the job report lists what the print added to the parts", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({}, REPORT_OPTIONS.labels, PART_LABELS),
+        texts: Object.assign({}, REPORT_OPTIONS.texts, {parts: "Tracked parts"})
+    });
+    const text = format.jobReportText(
+        {
+            job: {},
+            counters: {printTime: 0, extrusion: [0]},
+            tasks: [],
+            parts: [
+                {
+                    id: 3,
+                    name: "Nozzle 0.4",
+                    place: "tool0",
+                    metrics: {printTime: 600, extrusion: 250}
+                }
+            ]
+        },
+        options
+    );
+    assert.ok(
+        text.endsWith(
+            "Tracked parts\n  #3 Nozzle 0.4 (Tool head): Print time 10m 00s, Extrusion 250 mm"
+        ),
+        text
+    );
+});

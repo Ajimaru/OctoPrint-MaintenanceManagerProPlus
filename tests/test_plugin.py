@@ -434,6 +434,7 @@ def test_push_sends_the_payload_as_plugin_message():
             "active": None,
             "fans": [],
             "filters": [],
+            "partMetrics": {},
             "maintenanceMode": {"active": False, "since": None, "user": None},
         },
     )
@@ -453,6 +454,7 @@ def test_counters_api_returns_the_raw_payload():
         "active": None,
         "fans": [],
         "filters": [],
+        "partMetrics": {},
         "maintenanceMode": {"active": False, "since": None, "user": None},
     }
 
@@ -469,6 +471,7 @@ def test_counters_api_before_initialisation():
         "active": None,
         "fans": [],
         "filters": [],
+        "partMetrics": {},
         "maintenanceMode": {"active": False, "since": None, "user": None},
     }
 
@@ -678,7 +681,7 @@ def test_template_texts_have_no_bare_percent_sign():
             )
 
 
-def test_the_maintenance_tab_has_four_sub_tabs():
+def test_the_maintenance_tab_has_five_sub_tabs():
     path = os.path.join(
         os.path.dirname(plugin_module.__file__),
         "templates",
@@ -693,6 +696,7 @@ def test_the_maintenance_tab_has_four_sub_tabs():
         "mmpp_tab_counters",
         "mmpp_tab_schedule",
         "mmpp_tab_tasks",
+        "mmpp_tab_parts",
         "mmpp_tab_history",
     ]
     assert panes == links
@@ -920,6 +924,7 @@ def test_the_log_payload_says_what_was_used(tmp_path):
         "counterUsed",
         "secondsUsed",
         "recurring",
+        "partSwap",
     }
     assert entry["counter"] == "heater:tool0"
     assert entry["counterUsed"] == 0.0
@@ -1789,3 +1794,150 @@ def test_the_chamber_heater_service_follows_the_plugins_life():
 
     plugin.on_shutdown()
     plugin.chamberHeaterService.shutdown.assert_called_once_with()
+
+
+# ~~ tracked parts
+
+
+class PartTracking(FakeTracking):
+    readOnly = False
+
+    def requestPush(self):
+        pass
+
+    def republish(self):
+        pass
+
+
+def make_part_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+    from octoprint_MaintenanceManagerProPlus.services.PartService import PartService
+    from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
+
+    plugin = make_plugin()
+    plugin.mqttService = None
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+    plugin._canManage = lambda: canManage
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    plugin.trackingService = PartTracking()
+    plugin.taskService = TaskService(
+        database, plugin.trackingService, parts=lambda: plugin.partService
+    )
+    plugin.taskService.initialize()
+    plugin.partService = PartService(
+        plugin, database, plugin.trackingService, plugin.taskService
+    )
+    plugin.partService.initialize()
+    return plugin
+
+
+def test_parts_are_added_installed_and_listed(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    response = call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == 1
+    assert body["parts"][0]["status"] == "installed"
+    assert {
+        "key": "tool0",
+        "metrics": ["printTime", "heaterTime", "extrusion", "toolChanges"],
+    } in body["places"]
+    assert body["canManage"] is True
+    # Every browser gets the parts and the tasks that count on them.
+    messages = [
+        c.args[1] for c in plugin._plugin_manager.send_plugin_message.call_args_list
+    ]
+    assert any("parts" in message for message in messages)
+    assert any("tasks" in message for message in messages)
+    listed = call(plugin, "getParts").get_json()
+    assert [part["name"] for part in listed["parts"]] == ["Nozzle"]
+
+
+def test_part_changes_need_the_manage_permission(tmp_path):
+    plugin = make_part_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "createPart", "POST", {"name": "Nozzle"}).status_code == 403
+    assert call(plugin, "deletePart", "DELETE", partId=1).status_code == 403
+    assert call(plugin, "getParts").status_code == 200
+
+
+def test_part_errors_answer_with_their_status(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    invalid = call(plugin, "createPart", "POST", {"name": ""})
+    assert (invalid.status_code, invalid.get_json()) == (
+        400,
+        {"errors": ["A name is required"]},
+    )
+    assert call(plugin, "updatePart", "PUT", {"name": "x"}, partId=9).status_code == 404
+    again = call(plugin, "installPart", "POST", {"place": "tool0"}, partId=1)
+    assert again.status_code == 400
+    plugin.trackingService.readOnly = True
+    assert (
+        call(plugin, "removePart", "POST", {"to": "stock"}, partId=1).status_code == 409
+    )
+
+
+def test_install_remove_and_delete_through_the_api(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    call(plugin, "createPart", "POST", {"name": "Spare"})
+
+    installed = call(
+        plugin, "installPart", "POST", {"place": "tool0", "replaces": 1}, partId=2
+    ).get_json()
+    assert [part["status"] for part in installed["parts"]] == ["retired", "installed"]
+    removed = call(plugin, "removePart", "POST", {"to": "stock"}, partId=2).get_json()
+    assert removed["parts"][1]["status"] == "stock"
+    deleted = call(plugin, "deletePart", "DELETE", partId=1).get_json()
+    assert [part["id"] for part in deleted["parts"]] == [2]
+
+
+def test_done_with_a_part_swap_through_the_api(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    call(
+        plugin,
+        "createTask",
+        "POST",
+        {"name": "Swap", "counter": "part:1:extrusion", "interval": 1000},
+    )
+
+    response = call(
+        plugin,
+        "markTaskDone",
+        "POST",
+        {"note": "", "swap": {"out": 1, "in": "new"}},
+        taskId=1,
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["tasks"][0]["counter"] == "part:2:extrusion"
+    entry = call(plugin, "getLog").get_json()["log"][0]
+    assert entry["partSwap"]["in"] == {"id": 2, "name": "Nozzle"}
+    bad = call(
+        plugin, "markTaskDone", "POST", {"swap": {"out": 1, "in": "new"}}, taskId=1
+    )
+    assert (bad.status_code, bad.get_json()) == (
+        400,
+        {"errors": ["The replaced part is not installed"]},
+    )
+
+
+def test_the_counters_carry_the_part_totals(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    plugin.trackingService.values = {
+        **plugin.trackingService.values,
+        "extrusion": [VALUES["extrusion"][0] + 50.0],
+    }
+
+    plugin.push_counters(plugin.trackingService.getCounters(), None)
+
+    message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
+    assert message["partMetrics"]["1"]["extrusion"] == 50.0

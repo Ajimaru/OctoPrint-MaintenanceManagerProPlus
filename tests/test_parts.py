@@ -1,0 +1,249 @@
+"""Tests for utils/parts.py: places, keys, totals over install periods, input checks."""
+
+import pytest
+
+from octoprint_MaintenanceManagerProPlus.utils import parts
+from octoprint_MaintenanceManagerProPlus.utils.parts import PartValidationError
+from octoprint_MaintenanceManagerProPlus.utils.tasks import counterValue
+
+COUNTERS = {
+    "printTime": 7200,
+    "axisX": 1000.0,
+    "axisY": 800.0,
+    "axisZ": 50.0,
+    "extrusion": [3000.0, 1200.0],
+    "toolChanges": [4, 3],
+    "filamentChanges": 0,
+    "heaterTime": {"tool0": 5000, "tool1": 2000, "bed": 6000},
+    "fanTime": {"fan0": 900},
+    "motorTravel": {"a": 2000.0},
+    "filterTime": {},
+}
+
+
+def installed(place, baseline, periods=()):
+    return {
+        "id": 1,
+        "name": "Nozzle 0.4",
+        "status": parts.INSTALLED,
+        "place": place,
+        "periods": list(periods)
+        + [{"place": place, "from": 1.0, "to": None, "baseline": baseline}],
+    }
+
+
+def test_part_keys_round_trip():
+    key = parts.partKey(3, "extrusion")
+    assert key == "part:3:extrusion"
+    assert parts.parsePartKey(key) == (3, "extrusion")
+    for bad in ("part:03:extrusion", "part:3:colour", "part:x:printTime", "fan:3", None):
+        assert parts.parsePartKey(bad) is None
+    assert parts.retargetKey("part:3:travel", 3, 7) == "part:7:travel"
+    assert parts.retargetKey("part:31:travel", 3, 7) == "part:31:travel"
+    assert parts.retargetKey("heater:bed", 3, 7) == "heater:bed"
+
+
+def test_places_follow_the_counted_keys():
+    keys = [
+        "printTime",
+        "axisX",
+        "extrusion",
+        "extrusion:tool1",
+        "heater:tool0",
+        "heater:bed",
+        "fan:fan0",
+        "motor:a",
+        "filamentChanges",
+        "filter:2",
+    ]
+    assert parts.placesFrom(keys) == [
+        "printer",
+        "tool0",
+        "tool1",
+        "bed",
+        "axisX",
+        "motor:a",
+        "fan:fan0",
+        "filamentChanger",
+    ]
+
+
+def test_each_place_counts_its_own_counters():
+    assert parts.placeMetrics("tool1") == [
+        ("printTime", "printTime"),
+        ("heaterTime", "heater:tool1"),
+        ("extrusion", "extrusion:tool1"),
+        ("toolChanges", "toolChanges:tool1"),
+    ]
+    assert parts.placeMetrics("tool0")[2] == ("extrusion", "extrusion")
+    assert parts.placeMetrics("fan:fan0") == [("fanTime", "fan:fan0")]
+    assert parts.placeMetrics("nowhere") == []
+    assert parts.primaryMetric("tool0") == "extrusion"
+    assert parts.primaryMetric("axisY") == "travel"
+    assert parts.primaryMetric("bed") == "heaterTime"
+    assert parts.primaryMetric("printer") == "printTime"
+
+
+def test_tool_changes_count_only_between_several_heads():
+    single = {**COUNTERS, "toolChanges": [4], "extrusion": [3000.0]}
+
+    assert "toolChanges" not in parts.partValues(installed("tool0", {}), single)
+    assert parts.partValues(installed("tool0", {}), COUNTERS)["toolChanges"] == 4.0
+
+
+def test_an_installed_part_counts_from_its_baseline():
+    part = installed("tool1", {"printTime": 7000, "extrusion:tool1": 1000.0})
+
+    assert parts.partValues(part, COUNTERS) == {
+        "printTime": 200.0,
+        # Missing from the baseline: counted from zero.
+        "heaterTime": 2000.0,
+        "extrusion": 200.0,
+        "toolChanges": 3.0,
+    }
+
+
+def test_totals_add_up_periods_at_other_places():
+    closed = {
+        "place": "tool0",
+        "from": 0.0,
+        "to": 1.0,
+        "metrics": {"printTime": 100.0, "extrusion": 500.0},
+    }
+    part = installed(
+        "tool1",
+        {"printTime": 7000, "extrusion:tool1": 1000.0, "heater:tool1": 2000},
+        [closed],
+    )
+
+    totals = parts.partValues(part, COUNTERS)
+
+    assert totals["extrusion"] == 700.0
+    assert totals["printTime"] == 300.0
+    assert parts.shownMetrics(part, totals) == [
+        "printTime",
+        "heaterTime",
+        "extrusion",
+        "toolChanges",
+    ]
+
+
+def test_a_stocked_part_keeps_its_totals():
+    part = {
+        "id": 2,
+        "status": parts.STOCK,
+        "place": None,
+        "periods": [{"place": "bed", "to": 5.0, "metrics": {"heaterTime": 60.0}}],
+    }
+    assert parts.partValues(part, COUNTERS) == {"heaterTime": 60.0}
+    assert parts.shownMetrics(part, {"heaterTime": 60.0}) == ["heaterTime"]
+
+
+def test_tasks_read_part_counters_from_the_part_metrics():
+    part = installed("tool0", {"extrusion": 2000.0})
+    counters = parts.withPartMetrics(COUNTERS, [part])
+
+    assert "partMetrics" not in COUNTERS
+    assert counterValue(counters, "part:1:extrusion") == 1000.0
+    assert counterValue(counters, "part:1:travel") is None
+    assert counterValue(COUNTERS, "part:1:extrusion") is None
+
+
+def test_task_keys_leave_retired_parts_out():
+    stock = {"id": 2, "status": parts.STOCK, "place": None, "periods": []}
+    retired = {**installed("bed", {}), "id": 3, "status": parts.RETIRED}
+
+    keys = parts.taskKeys([installed("bed", {}), stock, retired], COUNTERS)
+
+    # The spare was never installed, so it counts nothing yet.
+    assert keys == ["part:1:printTime", "part:1:heaterTime"]
+    assert parts.rateKeys([installed("bed", {}), stock]) == {
+        "part:1:printTime": "printTime",
+        "part:1:heaterTime": "heater:bed",
+    }
+
+
+def test_job_parts_list_what_the_print_added():
+    baseline = {**COUNTERS, "extrusion": [2900.0, 1200.0], "printTime": 7000}
+    stock = {"id": 2, "name": "Spare", "status": parts.STOCK, "place": None}
+
+    assert parts.jobParts([installed("tool0", {}), stock], baseline, COUNTERS) == [
+        {
+            "id": 1,
+            "name": "Nozzle 0.4",
+            "ref": "",
+            "place": "tool0",
+            "metrics": {"printTime": 200.0, "extrusion": 100.0},
+        }
+    ]
+
+
+def test_a_new_part_is_checked():
+    fields = parts.validatePart(
+        {"name": " Nozzle 0.4 ", "ref": "E3D", "place": "tool0", "installedAt": 100.0},
+        ["printer", "tool0"],
+        now=200.0,
+        isNew=True,
+    )
+    assert fields["name"] == "Nozzle 0.4"
+    assert (fields["place"], fields["installedAt"]) == ("tool0", 100.0)
+
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart(
+            {"name": "", "ref": 5, "place": "tool9", "installedAt": 500.0},
+            ["printer"],
+            now=200.0,
+            isNew=True,
+        )
+    assert error.value.messages == [
+        "A name is required",
+        "The part number or link must be text",
+        "Unknown place: tool9",
+        "Only an installed part takes an installation date",
+    ]
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart(
+            {"name": "x", "place": "tool0", "installedAt": 5000.0},
+            ["tool0"],
+            now=200.0,
+            isNew=True,
+        )
+    assert error.value.messages == ["The installation date lies in the future"]
+
+
+def test_an_edit_takes_no_place():
+    fields = parts.validatePart({"name": "Belt", "place": "axisX"})
+    assert "place" not in fields
+
+
+def test_install_remove_and_swap_requests_are_checked():
+    assert parts.validateInstall({"place": "tool0", "replaces": "4"}, ["tool0"]) == {
+        "place": "tool0",
+        "replaces": 4,
+        "replacedTo": "retired",
+        "moveTasks": True,
+    }
+    assert (
+        parts.validateInstall(
+            {"place": "tool0", "replaces": 4, "replacedTo": "stock"}, ["tool0"]
+        )["moveTasks"]
+        is False
+    )
+    # Nothing replaced, so no tasks to move.
+    assert parts.validateInstall({"place": "tool0"}, ["tool0"])["moveTasks"] is False
+    with pytest.raises(PartValidationError):
+        parts.validateInstall({"place": "bed", "replacedTo": "bin"}, ["tool0"])
+    assert parts.validateRemove(None) == {"to": "stock"}
+    with pytest.raises(PartValidationError):
+        parts.validateRemove({"to": "installed"})
+    assert parts.validateSwap({"out": 1, "in": "new"}) == {
+        "out": 1,
+        "in": "new",
+        "outTo": "retired",
+    }
+    with pytest.raises(PartValidationError) as error:
+        parts.validateSwap({"in": True})
+    assert error.value.messages == [
+        "The part swap needs the replaced part",
+        "The new part must be a part id",
+    ]

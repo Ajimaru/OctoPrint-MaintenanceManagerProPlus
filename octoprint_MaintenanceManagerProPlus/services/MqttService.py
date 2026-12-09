@@ -123,8 +123,19 @@ class MqttService:
                 self._activeCounters(),
                 self._filterInfo(),
                 self._maintenanceMode(),
+                self._partInfo(values),
             ),
         )
+
+    def _partInfo(self, values):
+        partInfo = getattr(self._plugin, "partMqttInfo", None)
+        if partInfo is None:
+            return []
+        try:
+            return partInfo(values)
+        except Exception:
+            self._logger.exception("Could not read the tracked parts")
+            return []
 
     def _maintenanceMode(self):
         active = getattr(self._plugin, "maintenanceModeActive", None)
@@ -258,8 +269,15 @@ class MqttService:
                 active,
                 fans,
                 self._countedFilters(active),
+                [(entry[0], entry[1], entry[2]) for entry in self._partInfo(None)],
             )
-        reliable = states is not None and not tracking.readOnly
+        # A failed part load must not clear the part sensors.
+        partsLoaded = getattr(self._plugin, "partsLoaded", None)
+        reliable = (
+            states is not None
+            and not tracking.readOnly
+            and (partsLoaded is None or bool(partsLoaded()))
+        )
         republish = self.core.tick(desired, reliable)
         # The identity may have moved with this tick.
         self._ensureCommandSubscription()

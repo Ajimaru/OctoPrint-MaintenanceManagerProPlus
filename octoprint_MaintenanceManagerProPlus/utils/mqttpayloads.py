@@ -3,6 +3,7 @@
 import time
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FAN_PREFIX,
     FILAMENT_CHANGES,
@@ -129,9 +130,38 @@ def mqttTrips(trips, active=None):
     return payload
 
 
-def countersMessage(values, trips=None, active=None, filters=None, maintenance=None):
+# MQTT field of each part metric (utils/parts.py METRICS).
+PART_METRIC_FIELDS = {
+    "printTime": "print_time",
+    "heaterTime": "heater_time",
+    "extrusion": "extrusion",
+    "travel": "travel",
+    "fanTime": "fan_time",
+    "toolChanges": "tool_changes",
+    "filamentChanges": "filament_changes",
+}
+
+
+def mqttParts(parts):
+    """The installed parts by id: name, place and what each counted at its place
+    over every time it was installed."""
+    result = {}
+    for partId, name, place, totals in parts or ():
+        entry = {"name": name, "place": place}
+        totals = totals or {}
+        for metric, _ in placeMetrics(place):
+            if metric in totals:
+                entry[PART_METRIC_FIELDS[metric]] = totals[metric]
+        result[str(partId)] = entry
+    return result
+
+
+def countersMessage(
+    values, trips=None, active=None, filters=None, maintenance=None, parts=None
+):
     """The message on the state topic; filters (plugin filterInfo) give the switches,
-    maintenance (True or False) the maintenance mode."""
+    maintenance (True or False) the maintenance mode, parts (id, name, place, totals)
+    the installed parts."""
     message = {
         "tracking_started_datetime": isoDate(values["trackingStarted"]),
         **mqttCounters(values, active),
@@ -142,6 +172,8 @@ def countersMessage(values, trips=None, active=None, filters=None, maintenance=N
         message["filter_switch"] = switches
     if maintenance is not None:
         message["maintenance_mode"] = "ON" if maintenance else "OFF"
+    if parts:
+        message["parts"] = mqttParts(parts)
     message["_timestamp"] = time.time()
     return message
 

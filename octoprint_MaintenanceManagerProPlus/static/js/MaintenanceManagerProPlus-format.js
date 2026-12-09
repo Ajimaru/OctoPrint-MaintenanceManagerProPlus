@@ -148,6 +148,43 @@
     var EXTRUSION_PREFIX = "extrusion:";
     var TOOL_CHANGES_PREFIX = "toolChanges:";
     var FILAMENT_CHANGES = "filamentChanges";
+    var PART_PREFIX = "part:";
+    // What a tracked part counts, in display order (utils/parts.py METRICS).
+    var PART_METRICS = [
+        "printTime",
+        "heaterTime",
+        "extrusion",
+        "travel",
+        "fanTime",
+        "toolChanges",
+        "filamentChanges"
+    ];
+    var PART_STATUS_ORDER = {installed: 0, stock: 1, retired: 2};
+
+    /** Part id and metric of a part counter ("part:3:extrusion"), else null. */
+    function parsePartKey(key) {
+        var match = /^part:([1-9]\d*):(\w+)$/.exec(String(key));
+        if (!match || PART_METRICS.indexOf(match[2]) === -1) {
+            return null;
+        }
+        return {id: parseInt(match[1], 10), metric: match[2]};
+    }
+
+    /** Part metrics are times (seconds), distances (millimetres) or counts. */
+    function metricKind(metric) {
+        if (metric === "toolChanges" || metric === "filamentChanges") {
+            return "count";
+        }
+        if (metric === "extrusion" || metric === "travel") {
+            return "distance";
+        }
+        return "time";
+    }
+
+    /** Which display unit setting a part metric follows: extrusion has its own. */
+    function metricMeasure(metric) {
+        return metric === "extrusion" ? "extrusion" : metricKind(metric);
+    }
 
     // Head number of a per-head key ("extrusion:tool2" -> 2), null for other keys.
     function headIndex(key, prefix) {
@@ -637,6 +674,10 @@
 
     /** Trigger counters are times (seconds), distances (millimetres) or counts. */
     function counterKind(key) {
+        var part = parsePartKey(key);
+        if (part) {
+            return metricKind(part.metric);
+        }
         if (
             key === "printTime" ||
             String(key).indexOf(HEATER_PREFIX) === 0 ||
@@ -653,6 +694,10 @@
 
     /** Which display unit setting a counter follows: extrusion has its own. */
     function counterMeasure(key) {
+        var part = parsePartKey(key);
+        if (part) {
+            return metricMeasure(part.metric);
+        }
         var kind = counterKind(key);
         return kind === "distance" && extrusionIndex(key) !== null ? "extrusion" : kind;
     }
@@ -687,6 +732,19 @@
         };
         if (Object.prototype.hasOwnProperty.call(fixed, key)) {
             return fixed[key];
+        }
+        var part = parsePartKey(key);
+        if (part) {
+            var known = (Array.isArray(labels.parts) ? labels.parts : []).filter(
+                function (entry) {
+                    return entry.id === part.id;
+                }
+            )[0];
+            return (
+                partTitle(known || {id: part.id, name: labels.removedPart || ""}) +
+                ": " +
+                metricLabel(part.metric, labels)
+            );
         }
         var head = extrusionIndex(key);
         if (head !== null) {
@@ -1104,22 +1162,191 @@
         return parts;
     }
 
-    /** Every part name of the tasks and the history, sorted, for name suggestions. */
-    function partNames(tasks, entries) {
+    // Every distinct text a field of the parts holds, sorted, for suggestions.
+    function partSuggestions(field, tasks, entries, tracked) {
         var seen = {};
-        var names = [];
+        var values = [];
+        var add = function (value) {
+            var text = String(value || "").trim();
+            if (text && !seen[text.toLowerCase()]) {
+                seen[text.toLowerCase()] = true;
+                values.push(text);
+            }
+        };
         (tasks || []).concat(entries || []).forEach(function (item) {
             (item.parts || []).forEach(function (part) {
-                var name = String(part.name || "").trim();
-                if (name && !seen[name.toLowerCase()]) {
-                    seen[name.toLowerCase()] = true;
-                    names.push(name);
-                }
+                add(part[field]);
             });
         });
-        return names.sort(function (a, b) {
+        (tracked || []).forEach(function (part) {
+            add(part[field]);
+        });
+        return values.sort(function (a, b) {
             return a.localeCompare(b);
         });
+    }
+
+    /**
+     * Every part name of the tasks, the history and the tracked parts, sorted, for
+     * name suggestions.
+     */
+    function partNames(tasks, entries, tracked) {
+        return partSuggestions("name", tasks, entries, tracked);
+    }
+
+    /** Every part number or link, likewise. */
+    function partRefs(tasks, entries, tracked) {
+        return partSuggestions("ref", tasks, entries, tracked);
+    }
+
+    /** The part number or link that goes with a part name, the latest one first. */
+    function refForName(name, tasks, entries, tracked) {
+        var wanted = String(name || "")
+            .trim()
+            .toLowerCase();
+        if (!wanted) {
+            return "";
+        }
+        var found = "";
+        var look = function (part) {
+            var ref = String(part.ref || "").trim();
+            if (
+                !found &&
+                ref &&
+                String(part.name || "")
+                    .trim()
+                    .toLowerCase() === wanted
+            ) {
+                found = ref;
+            }
+        };
+        (tracked || []).slice().reverse().forEach(look);
+        (tasks || []).concat(entries || []).forEach(function (item) {
+            (item.parts || []).forEach(look);
+        });
+        return found;
+    }
+
+    // ~~ tracked parts
+
+    /** "#3 Nozzle 0.4". */
+    function partTitle(part) {
+        return ("#" + part.id + " " + String(part.name || "")).trim();
+    }
+
+    function metricLabel(metric, labels) {
+        var metrics = (labels && labels.metrics) || {};
+        return metrics[metric] || metric;
+    }
+
+    /** How many tool heads the places hold. */
+    function placeToolCount(places) {
+        return (places || []).filter(function (place) {
+            return toolIndex(typeof place === "string" ? place : place.key) !== null;
+        }).length;
+    }
+
+    /**
+     * Names a place like the counters: "Tool head 2", "Bed", "Y axis", "Motor A" or a
+     * fan; tools is the number of tool heads.
+     */
+    function placeLabel(place, labels, tools) {
+        var places = labels.places || {};
+        if (!place) {
+            return "";
+        }
+        var index = toolIndex(place);
+        if (index !== null) {
+            return numbered(places.toolHead, index, tools);
+        }
+        if (Object.prototype.hasOwnProperty.call(places, place)) {
+            return places[place];
+        }
+        if (place === "axisX" || place === "axisY" || place === "axisZ") {
+            return labels[place];
+        }
+        if (
+            String(place).indexOf(MOTOR_PREFIX) === 0 ||
+            String(place).indexOf(FAN_PREFIX) === 0
+        ) {
+            return counterLabel(place, labels, tools);
+        }
+        return String(place);
+    }
+
+    /** A metric value in the picked units: "12.4 h", "1.250 m", "3". */
+    function metricText(metric, value, options) {
+        if (!isNumber(value)) {
+            return "-";
+        }
+        return specText(
+            {kind: metricKind(metric), measure: metricMeasure(metric)},
+            value,
+            options
+        );
+    }
+
+    /**
+     * The rows of the parts table: installed first, then stocked, then retired.
+     * live holds totals pushed since the parts were loaded, by part id; filter is
+     * "active" (installed and in stock), "retired" or "all". options holds labels,
+     * locale, units, tools and dateText (Unix timestamp -> text).
+     */
+    function partRows(parts, live, options, filter) {
+        var labels = options.labels;
+        var statuses = labels.statuses || {};
+        return (parts || [])
+            .filter(function (part) {
+                if (filter === "retired") {
+                    return part.status === "retired";
+                }
+                return filter === "all" || part.status !== "retired";
+            })
+            .slice()
+            .sort(function (a, b) {
+                return (
+                    (PART_STATUS_ORDER[a.status] || 0) -
+                        (PART_STATUS_ORDER[b.status] || 0) || a.id - b.id
+                );
+            })
+            .map(function (part) {
+                var totals = (live && live[String(part.id)]) || part.totals || {};
+                var installed = part.status === "installed";
+                var place = installed ? part.place : part.lastPlace;
+                var since = installed ? part.installedAt : null;
+                return {
+                    id: part.id,
+                    number: "#" + part.id,
+                    title: partTitle(part),
+                    name: part.name,
+                    ref: String(part.ref || ""),
+                    link: partLink(part.ref),
+                    notes: part.notes || "",
+                    status: part.status,
+                    statusText: statuses[part.status] || part.status,
+                    installed: installed,
+                    stocked: part.status === "stock",
+                    retired: part.status === "retired",
+                    placeText: placeLabel(place, labels, options.tools),
+                    sinceText: since && options.dateText ? options.dateText(since) : "",
+                    metrics: (part.metrics || []).map(function (metric) {
+                        return {
+                            metric: metric,
+                            label: metricLabel(metric, labels),
+                            text: metricText(metric, totals[metric], options)
+                        };
+                    }),
+                    part: part
+                };
+            });
+    }
+
+    /** "#1 Nozzle 0.4 → #2 Nozzle 0.4" for a part swapped when a task was done. */
+    function partSwapText(swap) {
+        if (!swap || !swap.out || !swap["in"]) {
+            return "";
+        }
+        return partTitle(swap.out) + " → " + partTitle(swap["in"]);
     }
 
     /** Key of a task in the history; deleted tasks keep theirs by id. */
@@ -1161,6 +1388,7 @@
                     note: entry.note || "",
                     noteHtml: entry.noteHtml || "",
                     partItems: partItems(entry.parts, options.locale),
+                    swapText: partSwapText(entry.partSwap),
                     recurring: entry.recurring !== false,
                     canRepeat: canRepeat
                 };
@@ -1535,6 +1763,36 @@
                     (status ? ", " + status : "")
             );
         });
+
+        // Reports from before the parts were tracked have none.
+        var parts = report.parts || [];
+        if (parts.length) {
+            var tools = placeToolCount(
+                parts.map(function (part) {
+                    return part.place;
+                })
+            );
+            lines.push("", texts.parts);
+            parts.forEach(function (part) {
+                var metrics = PART_METRICS.filter(function (metric) {
+                    return isNumber((part.metrics || {})[metric]);
+                }).map(function (metric) {
+                    return (
+                        metricLabel(metric, options.labels) +
+                        " " +
+                        metricText(metric, part.metrics[metric], options)
+                    );
+                });
+                var place = placeLabel(part.place, options.labels, tools);
+                lines.push(
+                    "  " +
+                        partTitle(part) +
+                        (place ? " (" + place + ")" : "") +
+                        ": " +
+                        metrics.join(", ")
+                );
+            });
+        }
         return lines.join("\n");
     }
 
@@ -1576,6 +1834,18 @@
         partsText: partsText,
         cleanParts: cleanParts,
         partNames: partNames,
+        partRefs: partRefs,
+        refForName: refForName,
+        parsePartKey: parsePartKey,
+        metricKind: metricKind,
+        metricMeasure: metricMeasure,
+        metricLabel: metricLabel,
+        metricText: metricText,
+        partTitle: partTitle,
+        placeLabel: placeLabel,
+        placeToolCount: placeToolCount,
+        partRows: partRows,
+        partSwapText: partSwapText,
         historyKey: historyKey,
         historyRows: historyRows,
         historyFilterOptions: historyFilterOptions,

@@ -137,8 +137,8 @@ the menu switches it on and off.
 
 ## Maintenance tab
 
-The tab has four sub-tabs: *Counters*, *Schedule*, *Task list* and *Task history*. Values
-update live while printing.
+The tab has five sub-tabs: *Counters*, *Schedule*, *Task list*, *Parts* and *Task
+history*. Values update live while printing.
 
 ### Counters
 
@@ -159,7 +159,8 @@ Switching it needs the permission *Manage maintenance*. A filter on another sour
 small fan while it runs.
 
 The lifetime counters cannot be reset: the tasks and the schedule count with them, so a
-reset would move every task. To track a part, add a task for it or use a trip.
+reset would move every task. To track a part, add it in [Parts](#parts), add a task for it
+or use a trip.
 
 Distances show in millimetres below one metre and as metres or kilometres with three
 decimals above (`54.729 m`, `1.234 km`), with the decimal separator of OctoPrint's UI
@@ -175,8 +176,9 @@ The list shows the maintenance tasks, most urgent first, each with a progress ba
 trigger:
 
 - **Counter**: print time, a heater, a fan, an air filter, an axis, a motor, an extruder,
-  the tool or filament changes, every so many hours, metres or changes (or the units picked
-  in [Display](Configuration.md#display)) since the task was last done.
+  the tool or filament changes, or what a tracked part counted (see [Parts](#parts)), every
+  so many hours, metres or changes (or the units picked in
+  [Display](Configuration.md#display)) since the task was last done.
 - **Days**: every so many days.
 - **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
   hours or every 180 days".
@@ -217,12 +219,75 @@ own list.
   list, and its history entry gets a **Repeat** button that brings it back, counting from
   then.
 
+With tracked parts installed, *Done* can also **replace a part**: pick the installed part
+(the one the task counts on comes first), the part that replaces it (a spare in stock, or a
+new part with the same name and part number) and whether the old one is retired or goes
+back to stock. The new part takes the old one's place, the swap goes to the history, and
+every task counting on the old part follows the new one, counting from zero.
+
+### Parts
+
+![Parts sub-tab: installed parts with what they counted, spares in stock](../assets/img/parts.png)
+
+The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
+part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
+at a place, or retired. While it is installed it counts what its place counts:
+
+| Place | Counts |
+| --- | --- |
+| Tool head | print time, the hotend heater's time, extrusion, tool changes (several heads) |
+| Heated bed, heated chamber | print time (bed), the heater's time |
+| X, Y, Z axis, motor | print time, travel |
+| Fan | the fan's run time |
+| Filament changer | print time, filament changes |
+| Whole printer | print time |
+
+The places come from the counters of the [printer setup](Configuration.md#printer-setup).
+A part's totals add up over every time it was installed, wherever that was: a nozzle moved
+from the first to the second tool head keeps its extrusion. A part in stock or retired
+keeps what it counted.
+
+**Add part** opens the part dialog:
+
+![Part dialog: name, part number, installed at a tool head since a date](../assets/img/part-dialog.png)
+
+| Field | Meaning |
+| --- | --- |
+| Name | such as `Nozzle 0.4 hardened`; names of tasks and parts are offered while typing |
+| Part number or link | optional; `http://` and `https://` links open in a new tab |
+| Where | new parts only: in stock as a spare, or installed at a place |
+| Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
+| Notes | formatted like the task notes |
+
+The buttons of a row (their names show on hover):
+
+- *Install it at a place* (a spare) or *Move it to another place* (an installed part) puts
+  it at a place. It can replace a part installed there, which is retired or goes back to
+  stock.
+- *Replace it with a spare part* picks a spare that takes an installed part's place.
+- *Remove it* takes an installed part out, to stock or retired; a spare can be retired, a
+  retired part brought back to stock.
+- *Delete* removes a part with what it counted; its tasks stop.
+
+![Install dialog: a spare replaces the installed nozzle](../assets/img/install-dialog.png)
+
+When a part is replaced here, *Tasks follow the new part* (on when the old part is retired)
+moves the tasks counting on the old part to the new one, counting from zero, without a
+history entry. To log the work, use *Done* on the task with *Replace a part* instead.
+
+Tasks can count on a part: the counter list of the task dialog offers what each part in
+stock or installed counts, such as `#1 Nozzle 0.4: Extrusion`. Such a task counts from
+the part's installation, so "replace the nozzle after 2 km of filament" also counts what
+the nozzle extruded before the task was added. The schedule projects it from the use of
+the part's place. A task on a retired or deleted part stops counting.
+
 ### Task history
 
 ![Task history sub-tab](../assets/img/task-history.png)
 
 Every *Done* goes to the history with what the task used since it was last done (or
-added), such as `312 h Hotend heater · 41 d`, and the parts used, if any. The history can be
+added), such as `312 h Hotend heater · 41 d`, the parts used, if any, and a part swap
+(`#1 Nozzle 0.4 → #2 Nozzle 0.4`). The history can be
 narrowed to one task and keeps its entries when the task is deleted.
 
 ### Schedule

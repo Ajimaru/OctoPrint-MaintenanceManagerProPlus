@@ -840,6 +840,109 @@ test("the switches write the plugin settings", async () => {
     assert.equal(tab.overrides().filamentChanger, "auto");
 });
 
+test("the heated bed row comes from the profile, the printer may confirm it", () => {
+    assert.equal(setup.heatedBedRow(null, t), null);
+    const serial = setup.heatedBedRow({profile: {heatedBed: true}}, t);
+    assert.deepEqual(serial, {
+        title: "Heated bed",
+        text: "Present",
+        source: "Printer profile",
+        conflict: false
+    });
+    const klipper = setup.heatedBedRow(
+        {
+            connectorName: "Klipper (Moonraker)",
+            profile: {heatedBed: true},
+            heatedBedDetected: true
+        },
+        t
+    );
+    assert.equal(klipper.source, "Klipper (Moonraker), Printer profile");
+    const wrong = setup.heatedBedRow(
+        {profile: {heatedBed: false}, heatedBedDetected: true},
+        t
+    );
+    assert.equal(wrong.text, "Not present");
+    assert.equal(wrong.source, "Printer profile (the printer reports: Present)");
+    assert.equal(wrong.conflict, true);
+});
+
+test("the tool heads row counts the profile's heads, the printer may confirm it", () => {
+    assert.deepEqual(setup.toolHeadsRow({profile: {tools: 1, extruders: 1}}, t), {
+        title: "Tool heads",
+        text: "1",
+        source: "Printer profile",
+        conflict: false
+    });
+    const u1 = setup.toolHeadsRow(
+        {connectorName: "Klipper (Moonraker)", profile: {tools: 4}, toolsDetected: 4},
+        t
+    );
+    assert.equal(u1.source, "Klipper (Moonraker), Printer profile");
+    const shared = setup.toolHeadsRow(
+        {profile: {tools: 1, extruders: 4, sharedNozzle: true}, toolsDetected: 2},
+        t
+    );
+    assert.equal(shared.text, "1 (shared nozzle, 4 extruders)");
+    assert.equal(shared.source, "Printer profile (the printer reports: 2)");
+    assert.equal(shared.conflict, true);
+    assert.deepEqual(
+        setup
+            .profileRows({profile: {tools: 2, heatedBed: false}}, t)
+            .map((row) => row.title),
+        ["Tool heads", "Heated bed"]
+    );
+});
+
+test("the build plate check writes its settings", () => {
+    const mode = ko.observable("nonsense");
+    const slicerType = ko.observable(true);
+    const tab = setup.createSettings(ko, {
+        settings: () => ({buildPlateMode: mode, buildPlateSlicerType: slicerType}),
+        fetch: () => Promise.resolve(U1),
+        gettext: t
+    });
+
+    // An unknown mode reads as the default.
+    assert.equal(tab.buildPlateMode(), "warn");
+    tab.buildPlateMode("swap");
+    assert.equal(mode(), "swap");
+    tab.buildPlateSlicerType(false);
+    assert.equal(slicerType(), false);
+    assert.equal(tab.buildPlateSlicerType(), false);
+    assert.deepEqual(
+        tab.buildPlateModes.map((option) => option.value),
+        ["off", "warn", "swap"]
+    );
+});
+
+test("the build plate line names the plates and the last print file", () => {
+    assert.deepEqual(setup.buildPlateView(null, t), {
+        installed: "No build plate installed",
+        last: ""
+    });
+    const view = setup.buildPlateView(
+        {
+            buildPlate: {
+                installed: [{id: 1, name: "Smooth PEI"}],
+                lastDetected: {
+                    path: "rocket.gcode",
+                    bedType: "Textured PEI Plate",
+                    plateRef: "#2",
+                    status: "mismatch",
+                    partId: 2
+                }
+            }
+        },
+        t
+    );
+    assert.equal(view.installed, "#1 Smooth PEI");
+    assert.equal(
+        view.last,
+        "rocket.gcode: plate type Textured PEI Plate, mark #2, asks for plate #2"
+    );
+});
+
 test("a failed load shows an error", async () => {
     const tab = setup.createSettings(ko, {
         settings: () => null,

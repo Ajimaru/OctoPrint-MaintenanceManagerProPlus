@@ -41,6 +41,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/PartService.py`, `utils/parts.py` | Tracked parts: stock, installs, removals, their places and what each counted. |
+| `services/BuildPlateService.py`, `utils/buildplate.py`, `utils/slicerplate.py` | Build plate check: which plate a print file asks for (slicer plate type, `mmpp_plate` mark), compared with the installed plates; warning or swap (`<data>/buildplate.json`). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
 | `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests start a print. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
@@ -127,13 +128,27 @@ flowchart LR
   usage days); a closed one keeps the full difference (`delta`) and what its place counted
   (`metrics`). A part's totals add the closed periods' metrics to the open period, by
   place-independent metric (`printTime`, `heaterTime`, `extrusion`, `travel`, `fanTime`,
-  `toolChanges`, `filamentChanges`; see `utils/parts.placeMetrics`). Tasks count on them as
+  `toolChanges`, `filamentChanges`, `prints`; see `utils/parts.placeMetrics`). Tasks count on them as
   `part:<id>:<metric>`: `TaskService` adds the totals to the counters as `partMetrics`, a
   part task counts from the installation (reference 0), stops with a retired or deleted
   part and is projected from the rate of the part's place. A deleted part keeps its row
   (`deleted` set), so its number is never given again. A swap writes both parts, moves the
   tasks on the old part (`reference` 0) and, from *Done*, the task and its history entry
   (`partSwap` column of `mmpp_maintenancelogmodel`) in one transaction.
+- **Prints and build plates** (database scheme 16): `prints` in `mmpp_countersmodel`
+  counts the prints started; `TrackingService.startTracking` adds one after the job's
+  baseline is taken, so the job, the trips and the parts count it (metric `prints`). A part's
+  `bedTypes` (JSON list) makes it a build plate. The bed place is always offered, heated or
+  not; a plate counts wherever it is installed. At print start `BuildPlateService` reads
+  the plate from the file the plugin has anyway: OctoPrint's own file on a serial printer
+  (its own thread), the upload of an SD print (`SdUploadService` keeps it with the
+  analysis) and the file `JobTravelService` fetches on Bambu and Moonraker.
+  `utils/slicerplate.py` reads 512 KB at both ends of the G-code: `curr_bed_type` (ignored
+  with `support_multi_bed_types = 0`), the mark line `; mmpp_plate = …` and the mark in the
+  notes. `utils/buildplate.match` lets the slicer's type win and the mark pick among the
+  plates of that type. A swap (`PartService.swapPlate`, at the old plate's place, else the bed) closes and opens the periods with
+  the job's baseline and start time. The last detection and an open warning live in
+  `<data>/buildplate.json`, so the warning survives a restart.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
   refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
@@ -182,6 +197,7 @@ PrintJobHistoryExtended to keep with the job:
 | `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres) |
 | `tasks` | open tasks the print moved: `id`, `name`, `counter`, `before` and `after` with `progress`, `status` and `counterProgress` |
 | `parts` | tracked parts installed at the end of the print with what it added: `id`, `name`, `ref`, `place`, `metrics` (only values above zero); reports from before scheme 15 have none |
+| `buildPlate` | the plate the print file asked for, `null` when unknown or not read yet: `bedType`, `plateRef`, `refSource` (`gcode`, `notes`), `slicer`, `status` (`match`, `mismatch`, `ambiguous`, `unknown`, `none`) and `partId` |
 
 In the browser, `window.MaintenanceManagerProPlusReport.text(report)` turns a report into
 translated plain text with the user's display units. Travel that a Bambu or Moonraker
@@ -206,6 +222,7 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "extrusion": [152.3],
     "toolChanges": [0],
     "filamentChanges": 0,
+    "prints": 42,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan0": 3000, "hotend0": 4100},
     "filterTime": {"1": 7200}
@@ -361,13 +378,26 @@ fields, `status`, `place`, `lastPlace`, `installedAt` (open period), `added`, `p
 install it and `installedAt` as a Unix timestamp; the answer adds `id`), `PUT /parts/<id>`
 changes name, `ref` and notes, `DELETE /parts/<id>` deletes one, `POST
 /parts/<id>/install` installs or moves one (`place`, optional `replaces` with
-`replacedTo` `retired` or `stock` and `moveTasks`) and `POST /parts/<id>/remove` with
+`replacedTo` `retired` or `stock` and `moveTasks`; a part from stock takes `installedAt` as
+a Unix timestamp, read like a new part's; the replaced part leaves at that moment; the
+part's own periods from then on, and one at the same place running at that moment, are
+dropped) and `POST /parts/<id>/remove` with
 `{"to": "stock"}` or `"retired"` takes one out. `POST /tasks/<id>/done` takes an optional
 `swap`: `out` (an installed part), `in` (a part in stock, or `"new"` for a new part with
 the old one's name and `ref`) and `outTo`; the history entry keeps it as `partSwap`
 (`place`, `outTo`, `out` and `in` with `id` and `name`). Each part change answers with
 the parts as `GET /parts`; invalid input or a state that does not allow it gives `400`, an
-unknown part `404`, unreadable stored counters `409`.
+unknown part `404`, unreadable stored counters `409`. Parts carry `bedTypes`, the slicer
+plate types of a build plate; `POST` and `PUT /parts` take them (a `PUT` without them keeps
+them), and `GET /parts` adds `knownBedTypes`, the plate types of OrcaSlicer and Bambu Studio.
+
+Build plates: `GET /buildplate` (logged-in users) answers `buildPlate`: `mode`
+(`off`, `warn`, `swap`), `slicerType`, `installed` (the installed plates: `id`, `name`,
+`bedTypes`), `lastDetected` (as the report's `buildPlate`, with `startedAt`, `path`,
+`installedIds` and `conflict`), `mismatch` (the open warning: `lastDetected` plus
+`expected` and `installed` with `id` and `name`, else `null`) and `knownBedTypes`.
+`POST /buildplate/dismiss` (*Manage maintenance*) closes the warning for everyone. `GET
+/printersetup` carries the same `buildPlate`.
 
 Maintenance mode: `GET /maintenancemode` (logged-in users) answers `maintenanceMode`
 (`active`, `since` as a Unix timestamp of the last switch, `user`) and `canManage`; the
@@ -390,6 +420,8 @@ The server pushes to the browsers with `send_plugin_message`:
 | `maintenanceMode` | the maintenance mode was switched (also sent with the counters) | as in `GET /maintenancemode` |
 | `printStartBlocked` | the maintenance mode blocked a print start from the API or a plugin | `user` (or `null`) |
 | `maintenancePrintStarted` | a print started on the printer itself in maintenance mode | `true` |
+| `buildPlate` | a print file was checked, or a build plate warning was solved or dismissed | as in `GET /buildplate` |
+| `buildPlateSwapped` | the plate a print asked for was installed for it | `in` (`id`, `name`), `out` (the plates taken to stock) |
 
 ## Translations
 

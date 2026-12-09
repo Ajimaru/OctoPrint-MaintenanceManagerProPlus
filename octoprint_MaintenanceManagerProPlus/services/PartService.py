@@ -7,11 +7,16 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from octoprint_MaintenanceManagerProPlus.utils import parts as partutils
+from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
+    installedPlates,
+    platePlace,
+)
 from octoprint_MaintenanceManagerProPlus.utils.parts import (
     INSTALLED,
     RETIRED,
     STOCK,
     PartValidationError,
+    flatPeriodMetrics,
     lastPlace,
     openPeriod,
     partValues,
@@ -143,6 +148,7 @@ class PartService:
                     "notesHtml": part["notesHtml"],
                     "status": part["status"],
                     "place": part["place"],
+                    "bedTypes": list(part.get("bedTypes") or []),
                     "lastPlace": lastPlace(part),
                     "installedAt": current["from"] if current else None,
                     "added": part["created"].timestamp() if part.get("created") else None,
@@ -275,7 +281,8 @@ class PartService:
         self._requireWritable()
         counters = self._tracking.getCounters()
         now = self._clock()
-        fields = validateInstall(data, self.places(counters))
+        fields = validateInstall(data, self.places(counters), now=now)
+        installedAt = fields["installedAt"]
         with self._writeLock:
             part = self._require(partId)
             errors = []
@@ -283,6 +290,30 @@ class PartService:
                 errors.append("A retired part goes back to stock before it is installed")
             elif part["status"] == INSTALLED and part["place"] == fields["place"]:
                 errors.append("The part is installed there already")
+            # A past date: both sides of the swap are taken at the counters of that day.
+            past = None
+            dropped = 0
+            if installedAt is not None:
+                past = self._baselineAt(installedAt, counters)
+                # Installs of the part since that date are covered by this one, as
+                # is one at the same place that ran on that date (a date corrected).
+                kept = [
+                    period
+                    for period in part["periods"]
+                    if (period.get("from") or 0) < installedAt
+                    and not (
+                        (period.get("to") or 0) > installedAt
+                        and period.get("place") == fields["place"]
+                    )
+                ]
+                dropped = len(part["periods"]) - len(kept)
+                if part["status"] != STOCK:
+                    errors.append("Only a part from stock takes an installation date")
+                elif kept and (kept[-1].get("to") or 0) > installedAt:
+                    errors.append(
+                        "The part was still installed elsewhere on the installation date"
+                    )
+                part = {**part, "periods": kept}
             plan = {"update": []}
             if fields["replaces"] is not None:
                 replaced = self.get(fields["replaces"])
@@ -295,6 +326,26 @@ class PartService:
                     or replaced["place"] != fields["place"]
                 ):
                     errors.append("The replaced part is not installed there")
+                elif (
+                    past is not None
+                    and (openPeriod(replaced) or {}).get("from", 0) > installedAt
+                ):
+                    errors.append(
+                        "The replaced part was installed after the installation date"
+                    )
+                elif past is not None:
+                    plan["update"].append(
+                        (
+                            replaced["id"],
+                            self._leaveAt(
+                                replaced,
+                                fields["replacedTo"],
+                                past,
+                                installedAt,
+                                counters,
+                            ),
+                        )
+                    )
                 else:
                     plan["update"].append(
                         (
@@ -306,19 +357,31 @@ class PartService:
                         plan["retarget"] = (replaced["id"], part["id"])
             if errors:
                 raise PartStateError(errors)
-            plan["update"].append(
-                (part["id"], self._enter(part, fields["place"], counters, now))
-            )
+            if past is not None:
+                entered = self._enterAt(part, fields["place"], past, installedAt)
+            else:
+                entered = self._enter(part, fields["place"], counters, now)
+            plan["update"].append((part["id"], entered))
             result = self._database.changeParts(plan)
             self._store(result["parts"])
             self._storeTasks(result["tasks"])
         self._logger.info(
-            "Part #%s %r installed at %s%s",
+            "Part #%s %r installed at %s%s%s",
             part["id"],
             part["name"],
             fields["place"],
             " instead of #%s" % fields["replaces"] if fields["replaces"] else "",
+            " since %s" % datetime.fromtimestamp(installedAt).date()
+            if installedAt is not None
+            else "",
         )
+        if dropped:
+            self._logger.info(
+                "Part #%s: %d later install(s) replaced by the one since %s",
+                part["id"],
+                dropped,
+                datetime.fromtimestamp(installedAt).date(),
+            )
         self._changed()
         return result
 
@@ -404,6 +467,43 @@ class PartService:
         }
         return plan, swap
 
+    def swapPlate(self, inId, baseline, at):
+        """Installs the build plate a print asked for in place of the installed
+        plates, which go to stock; both sides of the swap are taken at the print's
+        start (baseline: its counters, at: its Unix time), so the print counts for
+        the new plate. Tasks stay with their plates. Returns the plates taken out.
+        """
+        self._requireWritable()
+        with self._writeLock:
+            inPart = self._require(inId)
+            if inPart["status"] != STOCK:
+                raise PartStateError(["The plate is not in stock"])
+            out = [
+                part
+                for part in installedPlates(self.records())
+                if part["id"] != inPart["id"]
+            ]
+            place = platePlace(out, self.places())
+            plan = {
+                "update": [
+                    (part["id"], self._leave(part, STOCK, baseline, at)) for part in out
+                ]
+            }
+            plan["update"].append(
+                (inPart["id"], self._enter(inPart, place, baseline, at))
+            )
+            result = self._database.changeParts(plan)
+            self._store(result["parts"])
+        self._logger.info(
+            "Build plate #%s %r installed at %s for the print%s",
+            inPart["id"],
+            inPart["name"],
+            place,
+            "".join(" instead of #%s" % part["id"] for part in out),
+        )
+        self._changed()
+        return out
+
     def applyResult(self, result):
         """Takes the parts a done task with a part swap wrote."""
         if not result:
@@ -422,6 +522,36 @@ class PartService:
             {"place": place, "from": now, "to": None, "baseline": triggerValues(counters)}
         )
         return {"status": INSTALLED, "place": place, "periods": periods}
+
+    @staticmethod
+    def _enterAt(part, place, values, at):
+        """_enter for a stocked part installed at a past moment (values: the flat
+        counters of then)."""
+        periods = list(part["periods"])
+        periods.append({"place": place, "from": at, "to": None, "baseline": dict(values)})
+        return {"status": INSTALLED, "place": place, "periods": periods}
+
+    @staticmethod
+    def _leaveAt(part, status, values, at, counters):
+        """_leave at a past moment: the open period ends with the flat counters of then."""
+        periods = list(part["periods"])
+        period = openPeriod(part)
+        if period is not None:
+            baseline = period.get("baseline") or {}
+            heads = len((counters or {}).get("toolChanges") or [])
+            periods[-1] = {
+                "place": period.get("place"),
+                "from": period.get("from"),
+                "to": at,
+                "delta": {
+                    key: max(value - (baseline.get(key) or 0.0), 0.0)
+                    for key, value in values.items()
+                },
+                "metrics": flatPeriodMetrics(
+                    period.get("place"), values, baseline, heads
+                ),
+            }
+        return {"status": status, "place": None, "periods": periods}
 
     def _leave(self, part, status, counters, now):
         periods = list(part["periods"])

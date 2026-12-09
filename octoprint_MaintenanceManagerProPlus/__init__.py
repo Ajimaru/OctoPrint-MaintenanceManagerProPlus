@@ -17,6 +17,9 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     AirFilterService,
 )
+from octoprint_MaintenanceManagerProPlus.services.BuildPlateService import (
+    BuildPlateService,
+)
 from octoprint_MaintenanceManagerProPlus.services.ChamberHeaterService import (
     ChamberHeaterService,
 )
@@ -45,6 +48,9 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 from octoprint_MaintenanceManagerProPlus.utils import printstart
+from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
+    DEFAULT_MODE as DEFAULT_PLATE_MODE,
+)
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
     STATUS_CANCELED,
@@ -87,6 +93,7 @@ class MaintenanceManagerProPlusPlugin(
     def __init__(self):
         self.mqttService = None
         self.partService = None
+        self.buildPlateService = None
         self.setupService = None
         self.airFilterService = None
         self.chamberHeaterService = None
@@ -129,6 +136,14 @@ class MaintenanceManagerProPlusPlugin(
             self._logger,
         )
         self.partService.initialize()
+        self.buildPlateService = BuildPlateService(
+            self,
+            self.partService,
+            self.trackingService,
+            self.get_plugin_data_folder(),
+            self._logger,
+        )
+        self.buildPlateService.initialize()
         # Before the printer setup, whose first apply counts the filters already.
         self.airFilterService = AirFilterService(
             self, self.databaseManager, self.trackingService, self._logger
@@ -163,6 +178,7 @@ class MaintenanceManagerProPlusPlugin(
             os.path.join(self.get_plugin_data_folder(), "jobtravel"),
             self._logger,
             sdUploads=self.sdUploadService,
+            buildPlates=self.buildPlateService,
         )
         self.temperatureListener = TemperatureListener(
             self.trackingService,
@@ -239,6 +255,16 @@ class MaintenanceManagerProPlusPlugin(
         self._plugin_manager.send_plugin_message(
             self._identifier, {"parts": self.partInfo()}
         )
+        buildPlateService = getattr(self, "buildPlateService", None)
+        if buildPlateService is not None:
+            buildPlateService.partsChanged()
+
+    def buildPlateInfo(self):
+        """The build plate check for the UI, None before the plugin is set up."""
+        buildPlateService = getattr(self, "buildPlateService", None)
+        if buildPlateService is None:
+            return None
+        return buildPlateService.payload()
 
     def filter_tick(self):
         """Runs on the counter timer: works out which air filters run and hands the
@@ -623,6 +649,11 @@ class MaintenanceManagerProPlusPlugin(
             return
         if event == Events.PRINT_STARTED:
             self.trackingService.startTracking()
+            # Before the travel, which hands the print file on to the build plate check.
+            if self.buildPlateService is not None:
+                self.buildPlateService.jobStarted(
+                    getattr(self._printer, "current_connection", None)
+                )
             if self.jobTravelService is not None:
                 self.jobTravelService.jobStarted()
             self.warn_at_print_start()
@@ -660,6 +691,9 @@ class MaintenanceManagerProPlusPlugin(
                 origin=payload.get("origin"),
                 status=JOB_END_STATUS.get(event),
                 parts=self.partService.records() if self.partService else None,
+                buildPlate=self.buildPlateService.reportFor(job)
+                if self.buildPlateService
+                else None,
             )
         except Exception:
             self._logger.exception("Could not build the maintenance report of the print")
@@ -776,6 +810,11 @@ class MaintenanceManagerProPlusPlugin(
             enabledCounters=[],
             # Printer setup: "auto" takes what was detected, else the value set here.
             setupOverrides=dict(DEFAULT_OVERRIDES),
+            # Build plate check at print start: "off", "warn" or "swap" (installs the
+            # plate the print file asks for).
+            buildPlateMode=DEFAULT_PLATE_MODE,
+            # Takes the slicer's plate type; off, only the user's mmpp_plate mark counts.
+            buildPlateSlicerType=True,
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
         )

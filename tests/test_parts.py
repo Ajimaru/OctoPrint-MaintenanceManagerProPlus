@@ -68,14 +68,24 @@ def test_places_follow_the_counted_keys():
     ]
 
 
+def test_the_bed_is_a_place_without_a_heated_bed_too():
+    places = parts.placesFrom(["printTime", "extrusion", "heater:tool0"])
+
+    assert places == ["printer", "tool0", "bed"]
+    # Without a bed heater it counts the prints and the print time only.
+    counters = {"printTime": 100, "prints": 3, "heaterTime": {"tool0": 50}}
+    assert parts.periodMetrics("bed", counters, {}) == {"printTime": 100.0, "prints": 3.0}
+
+
 def test_each_place_counts_its_own_counters():
     assert parts.placeMetrics("tool1") == [
         ("printTime", "printTime"),
+        ("prints", "prints"),
         ("heaterTime", "heater:tool1"),
         ("extrusion", "extrusion:tool1"),
         ("toolChanges", "toolChanges:tool1"),
     ]
-    assert parts.placeMetrics("tool0")[2] == ("extrusion", "extrusion")
+    assert parts.placeMetrics("tool0")[3] == ("extrusion", "extrusion")
     assert parts.placeMetrics("fan:fan0") == [("fanTime", "fan:fan0")]
     assert parts.placeMetrics("nowhere") == []
     assert parts.primaryMetric("tool0") == "extrusion"
@@ -159,6 +169,7 @@ def test_task_keys_leave_retired_parts_out():
     assert keys == ["part:1:printTime", "part:1:heaterTime"]
     assert parts.rateKeys([installed("bed", {}), stock]) == {
         "part:1:printTime": "printTime",
+        "part:1:prints": "prints",
         "part:1:heaterTime": "heater:bed",
     }
 
@@ -222,6 +233,7 @@ def test_install_remove_and_swap_requests_are_checked():
         "replaces": 4,
         "replacedTo": "retired",
         "moveTasks": True,
+        "installedAt": None,
     }
     assert (
         parts.validateInstall(
@@ -233,6 +245,16 @@ def test_install_remove_and_swap_requests_are_checked():
     assert parts.validateInstall({"place": "tool0"}, ["tool0"])["moveTasks"] is False
     with pytest.raises(PartValidationError):
         parts.validateInstall({"place": "bed", "replacedTo": "bin"}, ["tool0"])
+    # A past installation date; none in the future or of another kind.
+    since = parts.validateInstall(
+        {"place": "tool0", "installedAt": 1000}, ["tool0"], 5000
+    )
+    assert since["installedAt"] == 1000.0
+    for value in (9000, "yesterday", -1, True):
+        with pytest.raises(PartValidationError):
+            parts.validateInstall(
+                {"place": "tool0", "installedAt": value}, ["tool0"], 5000
+            )
     assert parts.validateRemove(None) == {"to": "stock"}
     with pytest.raises(PartValidationError):
         parts.validateRemove({"to": "installed"})

@@ -40,7 +40,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, trigger
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 15
+CURRENT_DATABASE_SCHEME_VERSION = 16
 
 MODELS = [
     PluginMetaDataModel,
@@ -87,11 +87,14 @@ SCHEME_14_TASK_COLUMNS = ("parts",)
 SCHEME_14_LOG_COLUMNS = ("parts",)
 # The part swap of a done task, added by scheme 15 with the part table.
 SCHEME_15_LOG_COLUMNS = ("partSwap",)
+# The print counter and the slicer plate types of a part, added by scheme 16.
+SCHEME_16_COUNTER_COLUMNS = ("prints",)
+SCHEME_16_PART_COLUMNS = ("bedTypes",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
 FILTER_FIELDS = ("name", "place", "source", "ref", "manualOn")
-# Tracked part fields a caller may set; periods is a list, stored as JSON.
+# Tracked part fields a caller may set; periods and bedTypes are lists, stored as JSON.
 PART_FIELDS = (
     "name",
     "ref",
@@ -101,6 +104,7 @@ PART_FIELDS = (
     "status",
     "place",
     "periods",
+    "bedTypes",
 )
 # Log fields a caller passes to markTaskDone.
 LOG_FIELDS = (
@@ -204,6 +208,7 @@ class DatabaseManager:
                 for index in range(count)
             ],
             "filamentChanges": row.filamentChanges,
+            "prints": row.prints,
             "heaterTime": heaterTime,
             "fanTime": fanTime,
             "motorTravel": motorTravel,
@@ -220,6 +225,7 @@ class DatabaseManager:
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
             "filamentChanges": values.get("filamentChanges") or 0,
+            "prints": values.get("prints") or 0,
             "updated": datetime.now(),
         }
         extrusion = list(values.get("extrusion") or [])
@@ -672,6 +678,10 @@ class DatabaseManager:
             fields["periods"] = json.dumps(
                 list(fields["periods"] or []), separators=(",", ":"), sort_keys=True
             )
+        if "bedTypes" in fields:
+            fields["bedTypes"] = json.dumps(
+                list(fields["bedTypes"] or []), separators=(",", ":")
+            )
         return fields
 
     @staticmethod
@@ -684,6 +694,15 @@ class DatabaseManager:
         part["periods"] = (
             [period for period in periods if isinstance(period, dict)]
             if isinstance(periods, list)
+            else []
+        )
+        try:
+            bedTypes = json.loads(part["bedTypes"] or "[]")
+        except ValueError:
+            bedTypes = []
+        part["bedTypes"] = (
+            [value for value in bedTypes if isinstance(value, str)]
+            if isinstance(bedTypes, list)
             else []
         )
         part["id"] = row.databaseId
@@ -925,6 +944,7 @@ class DatabaseManager:
             12: self._upgradeFrom12To13,
             13: self._upgradeFrom13To14,
             14: self._upgradeFrom14To15,
+            15: self._upgradeFrom15To16,
         }
         version = fromVersion
         try:
@@ -1040,6 +1060,11 @@ class DatabaseManager:
     def _upgradeFrom14To15(self):
         # The part table is new (create_tables has made it); the log keeps part swaps.
         self._addMissingColumns(MaintenanceLogModel, SCHEME_15_LOG_COLUMNS)
+
+    def _upgradeFrom15To16(self):
+        # The print counter and the slicer plate types a part stands for.
+        self._addMissingColumns(CountersModel, SCHEME_16_COUNTER_COLUMNS)
+        self._addMissingColumns(PartModel, SCHEME_16_PART_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

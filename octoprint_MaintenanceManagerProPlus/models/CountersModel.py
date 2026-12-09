@@ -16,4 +16,6 @@ class CountersModel(BaseModel):
     axisZ = FloatField(default=0.0)
     # Extrusion per tool head is in ToolCountersModel.
     filamentChanges = IntegerField(default=0)
+    # Prints started, whatever their end.
+    prints = IntegerField(default=0)
     updated = DateTimeField(default=datetime.datetime.now)

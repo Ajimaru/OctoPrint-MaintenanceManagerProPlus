@@ -121,6 +121,7 @@ def test_initialize_applies_the_stored_setup():
     assert plugin.changes == [
         [
             "printTime",
+            "prints",
             "axisX",
             "axisY",
             "axisZ",
@@ -164,8 +165,12 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
     assert facts["tools"] == 4
     assert facts["complete"] is True
     assert database.saved[-1][0] == facts
+    # The payload says what the printer reports about its heated bed.
+    assert service.payload()["heatedBedDetected"] is facts.get("heatedBed")
+    assert service.payload()["toolsDetected"] == 4
     assert plugin.changes[-1] == [
         "printTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",
@@ -247,6 +252,7 @@ def test_detect_reads_the_bambu_connector():
     }
     assert plugin.changes[-1] == [
         "printTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",

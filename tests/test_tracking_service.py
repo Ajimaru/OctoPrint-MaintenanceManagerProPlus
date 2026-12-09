@@ -642,6 +642,32 @@ def test_the_next_print_starts_a_new_job(make_service, clock):
     assert job(service)["counters"]["printTime"] == 20
 
 
+def test_every_started_print_counts_once_and_its_job_has_it(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    assert job(service)["counters"]["prints"] == 1
+    service.stopTracking()
+    service.startTracking()  # a cancelled print counts as well
+    service.stopTracking()
+    service.stopTracking()
+
+    assert service.getCounters()["prints"] == 2
+    assert stored(service)["prints"] == 2
+    assert job(service)["counters"]["prints"] == 1
+    # The baseline of the job is taken before the print is counted.
+    assert service.trips["job"]["baseline"]["prints"] == 1
+    assert make_service().getCounters()["prints"] == 2
+
+
+def test_prints_off_in_the_printer_setup_are_not_counted(make_service):
+    service = make_service()
+    service.setActiveCounters(["printTime"])
+    service.startTracking()
+    service.stopTracking()
+
+    assert service.getCounters()["prints"] == 0
+
+
 def test_the_last_job_survives_a_restart(make_service, clock):
     service = make_service()
     service.startTracking()

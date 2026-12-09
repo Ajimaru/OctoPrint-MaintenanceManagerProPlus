@@ -250,6 +250,81 @@
         return rows;
     }
 
+    /**
+     * The heated bed, shown with the properties but not set here: it comes from the
+     * printer profile; a printer that reports its own (Klipper) confirms it.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Function} t - gettext.
+     * @returns {Object|null} title, text, source and whether the printer disagrees.
+     */
+    function heatedBedRow(data, t) {
+        t = t || identity;
+        if (!data || !data.profile) {
+            return null;
+        }
+        var inProfile = Boolean(data.profile.heatedBed);
+        var detected = data.heatedBedDetected;
+        var known = detected === true || detected === false;
+        var source = t("Printer profile");
+        if (known && detected === inProfile) {
+            source = sourceText("printer", data, t) + ", " + source;
+        } else if (known) {
+            source += fill(t(" (the printer reports: %(value)s)"), {
+                value: detected ? t("Present") : t("Not present")
+            });
+        }
+        return {
+            title: t("Heated bed"),
+            text: inProfile ? t("Present") : t("Not present"),
+            source: source,
+            conflict: known && detected !== inProfile
+        };
+    }
+
+    /**
+     * The tool heads, shown with the properties but not set here: their number comes
+     * from the printer profile (one for a shared nozzle); Klipper and Bambu confirm it.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Function} t - gettext.
+     * @returns {Object|null} title, text, source and whether the printer disagrees.
+     */
+    function toolHeadsRow(data, t) {
+        t = t || identity;
+        if (!data || !data.profile) {
+            return null;
+        }
+        var profile = data.profile;
+        var count = Number(profile.tools) || 1;
+        var detected = data.toolsDetected;
+        var known = typeof detected === "number" && detected > 0;
+        var text = String(count);
+        if (profile.sharedNozzle && Number(profile.extruders) > 1) {
+            text = fill(t("%(count)s (shared nozzle, %(extruders)s extruders)"), {
+                count: count,
+                extruders: profile.extruders
+            });
+        }
+        var source = t("Printer profile");
+        if (known && detected === count) {
+            source = sourceText("printer", data, t) + ", " + source;
+        } else if (known) {
+            source += fill(t(" (the printer reports: %(value)s)"), {value: detected});
+        }
+        return {
+            title: t("Tool heads"),
+            text: text,
+            source: source,
+            conflict: known && detected !== count
+        };
+    }
+
+    /** The rows the printer profile decides: tool heads and heated bed. */
+    function profileRows(data, t) {
+        return [toolHeadsRow(data, t), heatedBedRow(data, t)].filter(Boolean);
+    }
+
     // Whether a counter is switched on: one that is on by default unless switched off
     // (disabled), one that is off by default only once switched on (enabled).
     function isSwitchedOn(counter, disabled, enabled) {
@@ -818,6 +893,54 @@
         };
     }
 
+    var BUILD_PLATE_MODES = ["off", "warn", "swap"];
+
+    /** "#3 Satin". */
+    function plateTitle(plate) {
+        return ("#" + plate.id + " " + String(plate.name || "")).trim();
+    }
+
+    /**
+     * The build plate line of the setup: the plates at the bed and what the last
+     * print file asked for.
+     *
+     * @param {Object} data - /printersetup payload.
+     * @param {Function} t - gettext.
+     * @returns {Object} installed and last (texts; last is "" before any print).
+     */
+    function buildPlateView(data, t) {
+        t = t || identity;
+        var plate = (data && data.buildPlate) || {};
+        var installed = (plate.installed || []).map(plateTitle).join(", ");
+        var last = plate.lastDetected;
+        var lastText = "";
+        if (last) {
+            var asked = [];
+            if (last.bedType) {
+                asked.push(fill(t("plate type %(type)s"), {type: last.bedType}));
+            }
+            if (last.plateRef) {
+                asked.push(fill(t("mark %(mark)s"), {mark: last.plateRef}));
+            }
+            var outcome = {
+                match: t("fits the installed plate"),
+                mismatch: fill(t("asks for plate #%(id)s"), {id: last.partId}),
+                ambiguous: t("several plates fit"),
+                unknown: t("no plate has it"),
+                none: t("no build plate to go by")
+            }[last.status];
+            lastText = fill(t("%(file)s: %(asked)s, %(outcome)s"), {
+                file: last.path || t("Last print"),
+                asked: asked.length ? asked.join(", ") : t("nothing"),
+                outcome: outcome || last.status
+            });
+        }
+        return {
+            installed: installed || t("No build plate installed"),
+            last: lastText
+        };
+    }
+
     /**
      * The knockout side of the tab.
      *
@@ -912,6 +1035,47 @@
                 });
                 return row;
             });
+        });
+
+        self.profileRows = ko.pureComputed(function () {
+            return profileRows(self.data(), t);
+        });
+
+        // ~~ build plate check, saved with the settings
+
+        self.buildPlateModes = [
+            {value: "off", text: t("Off, do not read the print file")},
+            {value: "warn", text: t("Warn until the plate is swapped")},
+            {value: "swap", text: t("Swap the plate in the Parts tab automatically")}
+        ];
+
+        self.buildPlateMode = ko.pureComputed({
+            read: function () {
+                var value = unwrap(setting("buildPlateMode"));
+                return BUILD_PLATE_MODES.indexOf(value) === -1 ? "warn" : value;
+            },
+            write: function (value) {
+                var observable = setting("buildPlateMode");
+                if (typeof observable === "function") {
+                    observable(value);
+                }
+            }
+        });
+
+        self.buildPlateSlicerType = ko.pureComputed({
+            read: function () {
+                return unwrap(setting("buildPlateSlicerType")) !== false;
+            },
+            write: function (value) {
+                var observable = setting("buildPlateSlicerType");
+                if (typeof observable === "function") {
+                    observable(Boolean(value));
+                }
+            }
+        });
+
+        self.buildPlate = ko.pureComputed(function () {
+            return buildPlateView(self.data(), t);
         });
 
         self.parts = ko.pureComputed(function () {
@@ -1226,6 +1390,10 @@
         filterRequest: filterRequest,
         warningTexts: warningTexts,
         statusView: statusView,
+        heatedBedRow: heatedBedRow,
+        toolHeadsRow: toolHeadsRow,
+        profileRows: profileRows,
+        buildPlateView: buildPlateView,
         createSettings: createSettings
     };
 

@@ -53,11 +53,14 @@ def taskChanges(tasks, baseline, final, startedAt, endedAt):
     return changes
 
 
-def jobReport(job, tasks, path=None, origin=None, status=None, parts=None):
+def jobReport(
+    job, tasks, path=None, origin=None, status=None, parts=None, buildPlate=None
+):
     """The report of an ended job (startedAt, endedAt, baseline, final), else None.
 
     parts are the tracked parts (PartService.records); the report lists what the
-    print added to each part installed at its end.
+    print added to each part installed at its end. buildPlate is the plate the
+    print file asked for (BuildPlateService.reportFor), None when unknown.
     """
     if job is None or job.get("final") is None:
         return None
@@ -77,4 +80,5 @@ def jobReport(job, tasks, path=None, origin=None, status=None, parts=None):
         "counters": difference(job["final"], job["baseline"]),
         "tasks": taskChanges(tasks, baseline, final, startedAt or 0, endedAt or 0),
         "parts": jobParts(parts, job["baseline"], job["final"]),
+        "buildPlate": buildPlate,
     }

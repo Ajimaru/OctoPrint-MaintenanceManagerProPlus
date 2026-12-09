@@ -10,6 +10,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILTER_PREFIX,
     HEATER_PREFIX,
     MOTOR_PREFIX,
+    PRINTS,
     TOOL_PREFIX,
     availableCounters,
     extrusionKey,
@@ -40,6 +41,8 @@ def mqttCounters(values, active=None):
     payload = {}
     if counted("printTime"):
         payload["total_print_time"] = values["printTime"]
+    if counted(PRINTS):
+        payload["prints"] = values.get(PRINTS) or 0
     axes = {}
     for axis, key in (("x", "axisX"), ("y", "axisY"), ("z", "axisZ")):
         if counted(key):
@@ -139,6 +142,7 @@ PART_METRIC_FIELDS = {
     "fanTime": "fan_time",
     "toolChanges": "tool_changes",
     "filamentChanges": "filament_changes",
+    "prints": "prints",
 }
 
 

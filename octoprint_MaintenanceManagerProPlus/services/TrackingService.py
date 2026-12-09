@@ -21,6 +21,7 @@ from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
+    PRINTS,
     extrusionKey,
     toolChangesKey,
 )
@@ -55,6 +56,7 @@ class TrackingService:
         self.extrusionTraveling = None
         self.toolChanges = None
         self.filamentChanges = 0
+        self.prints = 0
         self.motorTravel = None
         # Tool heads and filament changer, see Odometer.setTools().
         self._tools = (1, False)
@@ -144,7 +146,10 @@ class TrackingService:
             self.startTime = now() if self.counts("printTime") else None
             # A print selects its first tool itself; that is no change.
             self.odometer.forgetTool()
+            # The job's baseline goes without this print, so the job counts it.
             self._startJob()
+            if self.counts(PRINTS):
+                self.prints += 1
         self._logger.info("Tracking started")
 
     def pauseTracking(self):
@@ -434,6 +439,14 @@ class TrackingService:
         with self._lock:
             return self._snapshot()
 
+    def jobStart(self):
+        """(startedAt, baseline counters) of the last print, or None before the first."""
+        with self._lock:
+            job = self.trips.get(JOB)
+            if job is None:
+                return None
+            return job["startedAt"], dict(job["baseline"])
+
     def getTrips(self):
         """The job and the trips: when each started and what it counted since."""
         return self.getCountersAndTrips()[1]
@@ -491,6 +504,7 @@ class TrackingService:
             "extrusion": list(self.getExtrusionTraveling()),
             "toolChanges": list(self.odometer.getToolChanges()),
             "filamentChanges": self.odometer.getFilamentChanges(),
+            "prints": self.prints,
             "motorTravel": dict(self.odometer.getMotorTravel()),
             # Whole seconds, so a push or save follows a visible change only.
             "heaterTime": {
@@ -629,6 +643,7 @@ class TrackingService:
         self.extrusionTraveling = list(values["extrusion"])
         self.toolChanges = list(values.get("toolChanges") or [])
         self.filamentChanges = values.get("filamentChanges") or 0
+        self.prints = values.get("prints") or 0
         self.motorTravel = dict(values.get("motorTravel") or {})
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))

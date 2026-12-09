@@ -76,9 +76,18 @@ class JobTravelService:
     CONNECT_GRACE = 60.0
 
     def __init__(
-        self, plugin, trackingService, folder, logger=None, clock=None, sdUploads=None
+        self,
+        plugin,
+        trackingService,
+        folder,
+        logger=None,
+        clock=None,
+        sdUploads=None,
+        buildPlates=None,
     ):
         self._plugin = plugin
+        # BuildPlateService: reads the plate the print asks for from the same file.
+        self._buildPlates = buildPlates
         self._trackingService = trackingService
         # SdUploadService: the support points of files uploaded to an SD card.
         self._sdUploads = sdUploads
@@ -256,6 +265,8 @@ class JobTravelService:
         except Exception:
             self._logger.exception("Fetching the print file failed")
             path = None
+        if path is not None:
+            self._notePlate(job, lambda plates: plates.noteFile(path))
         with self._lock:
             if self._job is not job:
                 self._remove(path)
@@ -283,6 +294,9 @@ class JobTravelService:
         except Exception:
             self._logger.exception("Reading the analysis of the SD file failed")
             analysis = None
+        plate = (analysis or {}).get("plate")
+        if isinstance(plate, dict):
+            self._notePlate(job, lambda plates: plates.plateInfo(plate))
         with self._lock:
             if self._job is not job:
                 return
@@ -311,6 +325,19 @@ class JobTravelService:
                     len(analysis.get("points") or ()),
                 )
         self.poll()
+
+    def _notePlate(self, job, call):
+        """Hands the print's file on to the build plate check, while it is the job."""
+        plates = self._buildPlates
+        if plates is None:
+            return
+        with self._lock:
+            if self._job is not job:
+                return
+        try:
+            call(plates)
+        except Exception:
+            self._logger.exception("Checking the build plate of the print failed")
 
     def _waitForAnalysis(self, job):
         """The analysis of the job's SD file; waits while its upload is analysed."""

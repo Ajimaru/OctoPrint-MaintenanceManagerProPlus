@@ -154,6 +154,13 @@ def test_a_report_without_parts_lists_none():
     assert jobReport(JOB, [])["parts"] == []
 
 
+def test_the_report_has_the_build_plate_the_print_asked_for():
+    plate = {"bedType": "Satin", "status": "match", "partId": 2}
+
+    assert jobReport(JOB, [], buildPlate=plate)["buildPlate"] == plate
+    assert jobReport(JOB, [])["buildPlate"] is None
+
+
 def test_part_tasks_move_with_the_print():
     report = jobReport(
         JOB,

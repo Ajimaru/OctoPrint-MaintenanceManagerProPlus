@@ -18,11 +18,14 @@ STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 # fans as "fan:<id>", motors that drive several axes as "motor:<id>", air filters as
 # "filter:<id>". "extrusion" is the first tool head, the others follow as
 # "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
+# Tracked parts count as "part:<id>:<metric>" (utils/parts.py); their values come
+# with the counters as "partMetrics" by part id.
 FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
 MOTOR_PREFIX = "motor:"
 FILTER_PREFIX = "filter:"
+PART_PREFIX = "part:"
 EXTRUSION = "extrusion"
 EXTRUSION_PREFIX = "extrusion:"
 TOOL_CHANGES_PREFIX = "toolChanges:"
@@ -111,6 +114,9 @@ def counterValue(counters, key):
         value = (counters.get("motorTravel") or {}).get(key[len(MOTOR_PREFIX) :])
     elif key.startswith(FILTER_PREFIX):
         value = (counters.get("filterTime") or {}).get(key[len(FILTER_PREFIX) :])
+    elif key.startswith(PART_PREFIX):
+        partId, _, metric = key[len(PART_PREFIX) :].partition(":")
+        value = ((counters.get("partMetrics") or {}).get(partId) or {}).get(metric)
     elif key == EXTRUSION or key.startswith(EXTRUSION_PREFIX):
         value = _listValue(counters.get("extrusion"), extrusionIndex(key))
     elif key.startswith(TOOL_CHANGES_PREFIX):

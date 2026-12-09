@@ -1,0 +1,454 @@
+"""Tracked parts: where a part sits, what it counted since it was installed, input checks.
+
+A part (a nozzle, a belt, a build plate) is stocked, installed at a place or retired.
+Each time it is installed it opens a period; the period keeps the counters of that
+moment (flat, as utils/tasks.py triggerValues gives them) and, once closed, what the
+place counted meanwhile. A part's totals add up the periods, wherever they were, by
+metric: print time, heater time, extrusion, travel, fan time and the change counts.
+Tasks count on them as "part:<id>:<metric>".
+"""
+
+import math
+import numbers
+import re
+
+from octoprint_MaintenanceManagerProPlus.utils.notes import validateNote
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    FAN_PREFIX,
+    FILAMENT_CHANGES,
+    HEATER_PREFIX,
+    MOTOR_PREFIX,
+    PART_PREFIX,
+    counterValue,
+    extrusionIndex,
+    extrusionKey,
+    toolChangesKey,
+)
+
+STOCK = "stock"
+INSTALLED = "installed"
+RETIRED = "retired"
+STATUSES = (STOCK, INSTALLED, RETIRED)
+# Where a part goes when it leaves its place.
+OUT_STATES = (STOCK, RETIRED)
+
+PRINT_TIME = "printTime"
+HEATER_TIME = "heaterTime"
+EXTRUSION = "extrusion"
+TRAVEL = "travel"
+FAN_TIME = "fanTime"
+TOOL_CHANGES = "toolChanges"
+FILAMENT_CHANGES_METRIC = "filamentChanges"
+METRICS = (
+    PRINT_TIME,
+    HEATER_TIME,
+    EXTRUSION,
+    TRAVEL,
+    FAN_TIME,
+    TOOL_CHANGES,
+    FILAMENT_CHANGES_METRIC,
+)
+
+PLACE_PRINTER = "printer"
+PLACE_BED = "bed"
+PLACE_CHAMBER = "chamber"
+PLACE_FILAMENT_CHANGER = "filamentChanger"
+AXIS_PLACES = ("axisX", "axisY", "axisZ")
+TOOL_PLACE = re.compile(r"^tool(0|[1-9]\d*)$")
+
+NAME_MAX_LENGTH = 100
+REF_MAX_LENGTH = 300
+
+
+class PartValidationError(ValueError):
+    """The submitted part or action is not valid; messages lists every problem."""
+
+    def __init__(self, messages):
+        super().__init__("; ".join(messages))
+        self.messages = list(messages)
+
+
+# ~~ keys
+
+
+def partKey(partId, metric):
+    """The task counter of one metric of a part."""
+    return "%s%s:%s" % (PART_PREFIX, int(partId), metric)
+
+
+def parsePartKey(key):
+    """(part id, metric) of a part counter, or None."""
+    if not isinstance(key, str) or not key.startswith(PART_PREFIX):
+        return None
+    rest = key[len(PART_PREFIX) :]
+    digits, _, metric = rest.partition(":")
+    if not digits.isdigit() or (len(digits) > 1 and digits[0] == "0"):
+        return None
+    if metric not in METRICS:
+        return None
+    return int(digits), metric
+
+
+def isPartKey(key):
+    return parsePartKey(key) is not None
+
+
+def retargetKey(key, outId, inId):
+    """The counter key moved from part outId to part inId; other keys stay."""
+    parsed = parsePartKey(key)
+    if parsed is None or parsed[0] != int(outId):
+        return key
+    return partKey(inId, parsed[1])
+
+
+# ~~ places
+
+
+def toolPlaceIndex(place):
+    match = TOOL_PLACE.match(str(place or ""))
+    return int(match.group(1)) if match else None
+
+
+def placeMetrics(place):
+    """(metric, counter key) pairs a place counts, in display order."""
+    index = toolPlaceIndex(place)
+    if index is not None:
+        return [
+            (PRINT_TIME, "printTime"),
+            (HEATER_TIME, "%stool%d" % (HEATER_PREFIX, index)),
+            (EXTRUSION, extrusionKey(index)),
+            (TOOL_CHANGES, toolChangesKey(index)),
+        ]
+    if place == PLACE_BED:
+        return [(PRINT_TIME, "printTime"), (HEATER_TIME, HEATER_PREFIX + "bed")]
+    if place == PLACE_CHAMBER:
+        return [(PRINT_TIME, "printTime"), (HEATER_TIME, HEATER_PREFIX + "chamber")]
+    if place in AXIS_PLACES:
+        return [(PRINT_TIME, "printTime"), (TRAVEL, place)]
+    if isinstance(place, str) and place.startswith(MOTOR_PREFIX):
+        return [(PRINT_TIME, "printTime"), (TRAVEL, place)]
+    if isinstance(place, str) and place.startswith(FAN_PREFIX):
+        return [(FAN_TIME, place)]
+    if place == PLACE_FILAMENT_CHANGER:
+        return [(PRINT_TIME, "printTime"), (FILAMENT_CHANGES_METRIC, FILAMENT_CHANGES)]
+    if place == PLACE_PRINTER:
+        return [(PRINT_TIME, "printTime")]
+    return []
+
+
+def placeKeys(place, keys=None):
+    """(metric, counter key) pairs of a place that keys holds; all without keys."""
+    pairs = placeMetrics(place)
+    if keys is None:
+        return pairs
+    keys = set(keys)
+    return [(metric, key) for metric, key in pairs if key in keys]
+
+
+def primaryMetric(place):
+    """The metric that sums a place up best: what wears a part there most."""
+    pairs = [metric for metric, _ in placeMetrics(place)]
+    for metric in (EXTRUSION, TRAVEL, FAN_TIME, FILAMENT_CHANGES_METRIC, HEATER_TIME):
+        if metric in pairs:
+            return metric
+    return PRINT_TIME
+
+
+def placesFrom(keys):
+    """Every place the counted keys (printer setup, or all counters) offer, in order."""
+    keys = list(keys or [])
+    keySet = set(keys)
+    tools = set()
+    for key in keys:
+        index = extrusionIndex(key)
+        if index is not None:
+            tools.add(index)
+        if key.startswith(HEATER_PREFIX):
+            index = toolPlaceIndex(key[len(HEATER_PREFIX) :])
+            if index is not None:
+                tools.add(index)
+    places = [PLACE_PRINTER] + ["tool%d" % index for index in sorted(tools)]
+    if HEATER_PREFIX + "bed" in keySet:
+        places.append(PLACE_BED)
+    if HEATER_PREFIX + "chamber" in keySet:
+        places.append(PLACE_CHAMBER)
+    places += [axis for axis in AXIS_PLACES if axis in keySet]
+    places += sorted(key for key in keys if key.startswith(MOTOR_PREFIX))
+    places += [key for key in keys if key.startswith(FAN_PREFIX)]
+    if FILAMENT_CHANGES in keySet:
+        places.append(PLACE_FILAMENT_CHANGER)
+    return places
+
+
+def isPlace(place):
+    return bool(placeMetrics(place))
+
+
+# ~~ values
+
+
+def periodMetrics(place, current, baseline):
+    """What a place counted between baseline (flat values) and current counters.
+
+    A counter the place lacks right now is left out; one missing from the baseline
+    counts from zero.
+    """
+    baseline = baseline or {}
+    result = {}
+    # Tool changes count only between several heads, as for the tasks.
+    heads = len((current or {}).get("toolChanges") or [])
+    for metric, key in placeMetrics(place):
+        if metric == TOOL_CHANGES and heads < 2:
+            continue
+        value = counterValue(current, key)
+        if value is None:
+            continue
+        base = baseline.get(key)
+        result[metric] = max(value - (base if _isNumber(base) else 0.0), 0.0)
+    return result
+
+
+def addMetrics(total, more):
+    for metric, value in (more or {}).items():
+        if _isNumber(value):
+            total[metric] = total.get(metric, 0.0) + value
+    return total
+
+
+def openPeriod(part):
+    """The period of an installed part, or None."""
+    periods = part.get("periods") or []
+    if part.get("status") == INSTALLED and periods and periods[-1].get("to") is None:
+        return periods[-1]
+    return None
+
+
+def partValues(part, counters):
+    """A part's totals by metric: its closed periods plus the open one up to counters."""
+    totals = {}
+    for period in part.get("periods") or []:
+        if period.get("to") is not None:
+            addMetrics(totals, period.get("metrics"))
+    current = openPeriod(part)
+    if current is not None and counters is not None:
+        addMetrics(
+            totals, periodMetrics(current["place"], counters, current.get("baseline"))
+        )
+    return totals
+
+
+def shownMetrics(part, totals):
+    """The metrics a part counted, at its place now or before, in display order."""
+    return [metric for metric in METRICS if metric in (totals or {})]
+
+
+def lastPlace(part):
+    periods = part.get("periods") or []
+    return periods[-1].get("place") if periods else None
+
+
+def withPartMetrics(counters, parts):
+    """A copy of counters with "partMetrics": the totals of every part by id."""
+    if counters is None:
+        return None
+    result = dict(counters)
+    result["partMetrics"] = {
+        str(part["id"]): partValues(part, counters) for part in parts or []
+    }
+    return result
+
+
+def taskKeys(parts, counters=None):
+    """The part counters a task may use: what stocked and installed parts count.
+
+    A spare never installed counts nothing yet, so it offers none.
+    """
+    keys = []
+    for part in parts or []:
+        if part.get("status") == RETIRED:
+            continue
+        totals = partValues(part, counters)
+        keys += [partKey(part["id"], metric) for metric in METRICS if metric in totals]
+    return keys
+
+
+def rateKeys(parts):
+    """Part counter -> counter key of its place, for every installed part."""
+    result = {}
+    for part in parts or []:
+        if part.get("status") != INSTALLED:
+            continue
+        for metric, key in placeMetrics(part.get("place")):
+            result[partKey(part["id"], metric)] = key
+    return result
+
+
+def jobParts(parts, baseline, final):
+    """What a print added to every part installed at its end, by place metric."""
+    result = []
+    for part in parts or []:
+        if part.get("status") != INSTALLED:
+            continue
+        added = {}
+        for metric, key in placeMetrics(part.get("place")):
+            after = counterValue(final, key)
+            if after is None:
+                continue
+            before = counterValue(baseline, key) or 0.0
+            value = max(after - before, 0.0)
+            if value > 0:
+                added[metric] = value
+        if added:
+            result.append(
+                {
+                    "id": part["id"],
+                    "name": part["name"],
+                    "ref": part.get("ref") or "",
+                    "place": part.get("place"),
+                    "metrics": added,
+                }
+            )
+    return result
+
+
+# ~~ input checks
+
+
+def validatePart(data, places=None, now=None, isNew=False):
+    """Checks a submitted part; returns name, ref and the note fields.
+
+    A new part also takes where it goes: place (None keeps it in stock) and
+    installedAt, the Unix time it was installed (defaults to now, never later).
+    """
+    if not isinstance(data, dict):
+        raise PartValidationError(["The part must be a JSON object"])
+    errors = []
+    name = data.get("name")
+    name = name.strip() if isinstance(name, str) else ""
+    if not name:
+        errors.append("A name is required")
+    elif len(name) > NAME_MAX_LENGTH:
+        errors.append("The name is longer than {} characters".format(NAME_MAX_LENGTH))
+    ref = data.get("ref")
+    if ref is None:
+        ref = ""
+    if not isinstance(ref, str):
+        errors.append("The part number or link must be text")
+        ref = ""
+    ref = ref.strip()
+    if len(ref) > REF_MAX_LENGTH:
+        errors.append(
+            "The part number or link is longer than {} characters".format(REF_MAX_LENGTH)
+        )
+    notes, notesDelta, notesHtml = validateNote(
+        data, "notes", "notesDelta", "notesHtml", "notes", errors
+    )
+    fields = {
+        "name": name,
+        "ref": ref,
+        "notes": notes,
+        "notesDelta": notesDelta,
+        "notesHtml": notesHtml,
+    }
+    if isNew:
+        place = data.get("place") or None
+        if place is not None and (
+            not isinstance(place, str) or place not in (places or [])
+        ):
+            errors.append("Unknown place: {}".format(place))
+            place = None
+        installedAt = data.get("installedAt")
+        if installedAt is not None:
+            if place is None:
+                errors.append("Only an installed part takes an installation date")
+            elif not _isNumber(installedAt) or installedAt <= 0:
+                errors.append("The installation date must be a Unix timestamp")
+                installedAt = None
+            elif now is not None and installedAt > now + 60:
+                errors.append("The installation date lies in the future")
+                installedAt = None
+        fields["place"] = place
+        fields["installedAt"] = float(installedAt) if installedAt is not None else None
+    if errors:
+        raise PartValidationError(errors)
+    return fields
+
+
+def validateInstall(data, places):
+    """Checks an install request: place, the part it replaces and where that goes."""
+    if not isinstance(data, dict):
+        raise PartValidationError(["The request must be a JSON object"])
+    errors = []
+    place = data.get("place")
+    if not isinstance(place, str) or place not in (places or []):
+        errors.append("Unknown place: {}".format(place))
+    replaces = _optionalId(data.get("replaces"), "replaced part", errors)
+    replacedTo = data.get("replacedTo", RETIRED)
+    if replacedTo not in OUT_STATES:
+        errors.append("The replaced part goes to stock or is retired")
+    moveTasks = data.get("moveTasks", replacedTo == RETIRED)
+    if not isinstance(moveTasks, bool):
+        errors.append("moveTasks must be true or false")
+        moveTasks = False
+    if errors:
+        raise PartValidationError(errors)
+    return {
+        "place": place,
+        "replaces": replaces,
+        "replacedTo": replacedTo,
+        "moveTasks": moveTasks and replaces is not None,
+    }
+
+
+def validateRemove(data):
+    """Checks a remove request: the part goes to stock or is retired."""
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise PartValidationError(["The request must be a JSON object"])
+    to = data.get("to", STOCK)
+    if to not in OUT_STATES:
+        raise PartValidationError(["A part goes to stock or is retired"])
+    return {"to": to}
+
+
+def validateSwap(data):
+    """Checks the part swap of a done task: out, in (a part id or "new") and outTo."""
+    if not isinstance(data, dict):
+        raise PartValidationError(["The part swap must be a JSON object"])
+    errors = []
+    out = _optionalId(data.get("out"), "replaced part", errors)
+    if out is None and not errors:
+        errors.append("The part swap needs the replaced part")
+    newPart = data.get("in")
+    if newPart != "new":
+        newPart = _optionalId(newPart, "new part", errors)
+        if newPart is None and len(errors) == 0:
+            errors.append("The part swap needs the new part")
+    outTo = data.get("outTo", RETIRED)
+    if outTo not in OUT_STATES:
+        errors.append("The replaced part goes to stock or is retired")
+    if errors:
+        raise PartValidationError(errors)
+    return {"out": out, "in": newPart, "outTo": outTo}
+
+
+def _optionalId(value, label, errors):
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        errors.append("The {} must be a part id".format(label))
+        return None
+    text = str(value)
+    if not text.isdigit() or int(text) <= 0:
+        errors.append("The {} must be a part id".format(label))
+        return None
+    return int(text)
+
+
+def _isNumber(value):
+    return (
+        isinstance(value, numbers.Real)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )

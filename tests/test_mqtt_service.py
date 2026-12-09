@@ -654,3 +654,71 @@ def test_a_new_topic_is_subscribed_once_and_the_old_one_kept(mqtt, clock):
         BASE + "/filter/+/set",
         "octoprint/plugin/MaintenanceManagerProPlus/u1/filter/+/set",
     ]
+
+
+# ~~ tracked parts
+
+
+def with_parts(plugin, parts):
+    plugin.partMqttInfo = lambda counters: [tuple(entry) for entry in parts]
+
+
+def test_installed_parts_get_a_sensor_named_by_number(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_parts(plugin, [(1, "Nozzle 0.4", "tool0", {}), (4, "Belt", "axisY", {})])
+    settle(service, clock)
+
+    nozzle = json.loads(mqtt.retained["homeassistant/sensor/mmpp_k9/part_1/config"])
+    assert nozzle["name"] == "#1 Nozzle 0.4"
+    assert nozzle["device_class"] == "distance"
+    assert nozzle["value_template"] == (
+        "{{ value_json.get('parts', {}).get('1', {}).get('extrusion') }}"
+    )
+    assert nozzle["json_attributes_topic"] == BASE
+    belt = json.loads(mqtt.retained["homeassistant/sensor/mmpp_k9/part_4/config"])
+    assert "get('travel')" in belt["value_template"]
+
+
+def test_a_removed_part_loses_its_sensor(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_parts(plugin, [(1, "Nozzle 0.4", "tool0", {})])
+    service.noteTasks([])
+    settle(service, clock)
+    assert "homeassistant/sensor/mmpp_k9/part_1/config" in mqtt.retained
+
+    with_parts(plugin, [])
+    service.tick()
+
+    assert "homeassistant/sensor/mmpp_k9/part_1/config" not in mqtt.retained
+
+
+def test_part_sensors_stay_while_the_parts_could_not_be_read(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_parts(plugin, [(1, "Nozzle 0.4", "tool0", {})])
+    service.noteTasks([])
+    settle(service, clock)
+
+    with_parts(plugin, [])
+    plugin.partsLoaded = lambda: False
+    service.tick()
+
+    assert "homeassistant/sensor/mmpp_k9/part_1/config" in mqtt.retained
+
+
+def test_the_counters_message_has_the_installed_parts(mqtt, clock):
+    plugin, service = make(mqtt, clock)
+    with_parts(
+        plugin,
+        [(1, "Bed sheet", "bed", {"printTime": 600.0, "heaterTime": 900.0})],
+    )
+    settle(service, clock)
+
+    assert service.publishCounters(VALUES)
+    assert sentTo(mqtt, BASE)[-1]["parts"] == {
+        "1": {
+            "name": "Bed sheet",
+            "place": "bed",
+            "print_time": 600.0,
+            "heater_time": 900.0,
+        }
+    }

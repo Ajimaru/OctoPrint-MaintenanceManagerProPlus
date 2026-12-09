@@ -120,3 +120,46 @@ def test_the_report_lists_the_moved_tasks():
 
     assert report["job"]["status"] == STATUS_CANCELED
     assert [change["id"] for change in report["tasks"]] == [1]
+
+
+def nozzle(**fields):
+    return {
+        "id": 3,
+        "name": "Nozzle 0.4",
+        "ref": "",
+        "status": "installed",
+        "place": "tool0",
+        "periods": [{"place": "tool0", "from": 1.0, "to": None, "baseline": {}}],
+        **fields,
+    }
+
+
+def test_the_report_lists_what_the_print_added_to_installed_parts():
+    stocked = nozzle(id=4, status="stock", place=None, periods=[])
+
+    report = jobReport(JOB, [], parts=[nozzle(), stocked])
+
+    assert report["parts"] == [
+        {
+            "id": 3,
+            "name": "Nozzle 0.4",
+            "ref": "",
+            "place": "tool0",
+            "metrics": {"printTime": 3600.0, "heaterTime": 3600.0, "extrusion": 30.0},
+        }
+    ]
+
+
+def test_a_report_without_parts_lists_none():
+    assert jobReport(JOB, [])["parts"] == []
+
+
+def test_part_tasks_move_with_the_print():
+    report = jobReport(
+        JOB,
+        [task(1, counter="part:3:extrusion", interval=100.0)],
+        parts=[nozzle()],
+    )
+
+    assert report["tasks"][0]["before"]["counterProgress"] == 1.0
+    assert report["tasks"][0]["after"]["counterProgress"] == 1.3

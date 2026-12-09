@@ -30,6 +30,9 @@
             </a>
         </li>
         <li>
+            <a href="#mmpp_tab_parts" data-toggle="tab">{{ _("Parts") }}</a>
+        </li>
+        <li>
             <a href="#mmpp_tab_history" data-toggle="tab">{{ _("Task history") }}</a>
         </li>
     </ul>
@@ -236,6 +239,119 @@
             </p>
         </div>
 
+        <div class="tab-pane" id="mmpp_tab_parts" data-bind="with: parts">
+            <div class="mmpp-tasks-toolbar mmpp-parts-toolbar">
+                <label for="mmpp_parts_filter">{{ _("Show") }}</label>
+                <select id="mmpp_parts_filter"
+                        class="input-large"
+                        data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
+                </select>
+                <button class="btn btn-small"
+                        data-bind="visible: $root.canManage, click: function () { showEditor(null); }">
+                    <i class="fas fa-plus"></i> {{ _("Add part") }}
+                </button>
+            </div>
+            <table class="table table-condensed mmpp-part-table"
+                   data-bind="visible: rows().length > 0">
+                <thead>
+                    <tr>
+                        <th>{{ _("Part") }}</th>
+                        <th>{{ _("Counted while installed") }}</th>
+                        <th data-bind="visible: $root.canManage"></th>
+                    </tr>
+                </thead>
+                <tbody data-bind="foreach: rows">
+                    <tr data-bind="css: 'mmpp-part-' + status">
+                        <td class="mmpp-part-name">
+                            <span class="mmpp-part-number"
+                                  data-bind="text: number"></span>
+                            <span class="mmpp-part-title" data-bind="text: name"></span>
+                            <i class="fas fa-circle-info muted"
+                               data-bind="visible: notes, attr: {title: notes}"></i>
+                            <span class="mmpp-part-ref muted"
+                                  data-bind="visible: ref, attr: {title: ref}">
+                                <!-- ko if: link -->
+                                <a target="_blank"
+                                   rel="noopener noreferrer"
+                                   data-bind="attr: {href: link}, text: ref"></a>
+                                <!-- /ko -->
+                                <!-- ko ifnot: link -->
+                                <span data-bind="text: ref"></span>
+                                <!-- /ko -->
+                            </span>
+                            <span class="mmpp-part-where">
+                                <span class="label mmpp-part-status"
+                                      data-bind="text: statusText, css: {'label-success': installed, 'label-info': stocked}"></span>
+                                <span data-bind="text: placeText"></span>
+                                <span class="mmpp-part-since muted"
+                                      data-bind="visible: sinceText">
+                                    {{ _("since") }} <span data-bind="text: sinceText"></span>
+                                </span>
+                            </span>
+                        </td>
+                        <td class="mmpp-part-metrics" data-bind="foreach: metrics">
+                            <div>
+                                <span class="muted" data-bind="text: label"></span>
+                                <span class="mmpp-part-value"
+                                      data-bind="text: text"></span>
+                            </div>
+                        </td>
+                        <td class="mmpp-task-actions"
+                            data-bind="visible: $root.canManage">
+                            <button class="btn btn-mini btn-primary"
+                                    data-bind="visible: installed, click: $parent.showReplace"
+                                    title="{{ _('Replace it with a spare part') }}">
+                                <i class="fas fa-right-left"></i>
+                            </button>
+                            <button class="btn btn-mini btn-primary"
+                                    data-bind="visible: stocked, click: $parent.showInstall"
+                                    title="{{ _('Install it at a place') }}">
+                                <i class="fas fa-right-to-bracket"></i>
+                            </button>
+                            <button class="btn btn-mini"
+                                    data-bind="visible: installed, click: $parent.showInstall"
+                                    title="{{ _('Move it to another place') }}">
+                                <i class="fas fa-arrows-up-down-left-right"></i>
+                            </button>
+                            <button class="btn btn-mini"
+                                    data-bind="visible: installed, click: $parent.showRemove"
+                                    title="{{ _('Remove it') }}">
+                                <i class="fas fa-right-from-bracket"></i>
+                            </button>
+                            <button class="btn btn-mini"
+                                    data-bind="visible: stocked, click: $parent.retire"
+                                    title="{{ _('Retire it') }}">
+                                <i class="fas fa-box-archive"></i>
+                            </button>
+                            <button class="btn btn-mini"
+                                    data-bind="visible: retired, click: $parent.restock"
+                                    title="{{ _('Back to stock') }}">
+                                <i class="fas fa-rotate-left"></i>
+                            </button>
+                            <button class="btn btn-mini"
+                                    data-bind="click: $parent.showEditor"
+                                    title="{{ _('Edit') }}">
+                                <i class="fas fa-pencil"></i>
+                            </button>
+                            <button class="btn btn-mini btn-danger"
+                                    data-bind="click: $parent.deletePart"
+                                    title="{{ _('Delete') }}">
+                                <i class="fas fa-trash-can"></i>
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            <p class="muted" data-bind="visible: rows().length === 0">
+                {{ _("No parts here.") }}
+                <span data-bind="visible: $root.canManage">{{ _("Add the parts that wear, such as nozzles, belts or build plates, to see what each counted while installed.") }}</span>
+            </p>
+            <p class="muted">
+                {{ _("A part counts what its place counts while it is installed: a tool head its print time, heater time, extrusion and tool changes; the bed its heater time; an axis or motor its travel; a fan its run time.") }}
+                {{ _("Its totals add up over every time it was installed, wherever that was. Tasks can count on them; done offers to swap the part.") }}
+            </p>
+        </div>
+
         <div class="tab-pane" id="mmpp_tab_history">
             <div class="mmpp-history-toolbar"
                  data-bind="visible: history().length > 0">
@@ -268,6 +384,10 @@
                             <span data-bind="text: used"></span>
                             <span class="mmpp-history-parts muted"
                                   data-bind="visible: partItems.length, template: {name: 'mmpp_part_items_compact', data: partItems}">
+                            </span>
+                            <span class="mmpp-history-swap muted"
+                                  data-bind="visible: swapText">
+                                <i class="fas fa-right-left"></i> <span data-bind="text: swapText"></span>
                             </span>
                         </td>
                         <td class="mmpp-note-html"
@@ -421,6 +541,7 @@
                                    data-bind="value: name">
                             <input type="text"
                                    class="mmpp-part-ref"
+                                   list="mmpp_part_refs"
                                    maxlength="300"
                                    placeholder="{{ _('Part number or link') }}"
                                    aria-label="{{ _('Part number or link') }}"
@@ -629,6 +750,7 @@
                                    data-bind="value: name, enable: used">
                             <input type="text"
                                    class="mmpp-part-ref"
+                                   list="mmpp_part_refs"
                                    maxlength="300"
                                    placeholder="{{ _('Part number or link') }}"
                                    aria-label="{{ _('Part number or link') }}"
@@ -647,6 +769,28 @@
                             <i class="fas fa-plus"></i> {{ _("Add part") }}
                         </button>
                         <span class="help-block">{{ _("Kept in the task history. Untick what was not used; the task keeps its own list.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: canSwap">
+                    <label class="control-label"
+                           for="mmpp_done_swap_out">{{ _("Replace a part") }}</label>
+                    <div class="controls mmpp-swap">
+                        <select id="mmpp_done_swap_out"
+                                class="input-xlarge"
+                                data-bind="options: swapOutOptions, optionsText: 'text', optionsValue: 'value', value: swapOut">
+                        </select>
+                        <div class="mmpp-swap-details" data-bind="visible: swapOut">
+                            <label for="mmpp_done_swap_in">{{ _("by") }}</label>
+                            <select id="mmpp_done_swap_in"
+                                    class="input-xlarge"
+                                    data-bind="options: swapInOptions, optionsText: 'text', optionsValue: 'value', value: swapIn">
+                            </select>
+                            <select class="input-medium"
+                                    aria-label="{{ _('The replaced part') }}"
+                                    data-bind="options: swapOutToOptions, optionsText: 'text', optionsValue: 'value', value: swapOutTo">
+                            </select>
+                        </div>
+                        <span class="help-block" data-bind="visible: swapOut">{{ _("The new part takes its place; tasks counting on the replaced part follow the new one and count from zero.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">
@@ -680,6 +824,251 @@
     <datalist id="mmpp_part_names" data-bind="foreach: partNames">
         <option data-bind="value: $data"></option>
     </datalist>
+    <datalist id="mmpp_part_refs" data-bind="foreach: partRefs">
+        <option data-bind="value: $data"></option>
+    </datalist>
+
+    <div id="mmpp_part_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: parts.editor">
+        <div class="modal-header">
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
+            <h3 data-bind="text: title"></h3>
+        </div>
+        <div class="modal-body">
+            <form class="form-horizontal" data-bind="submit: $root.parts.saveEditor">
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_name">{{ _("Name") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               id="mmpp_part_name"
+                               class="input-xlarge"
+                               list="mmpp_part_names"
+                               maxlength="100"
+                               placeholder="{{ _('e.g. Nozzle 0.4 hardened') }}"
+                               data-bind="textInput: name, event: {change: $root.parts.suggestRef}">
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_part_ref">{{ _("Part number or link") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               id="mmpp_part_ref"
+                               class="input-xlarge"
+                               list="mmpp_part_refs"
+                               maxlength="300"
+                               data-bind="textInput: ref">
+                    </div>
+                </div>
+                <!-- ko if: isNew -->
+                <div class="control-group">
+                    <label class="control-label">{{ _("Where") }}</label>
+                    <div class="controls">
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_part_where"
+                                   data-bind="checkedValue: false, checked: installed">
+                            {{ _("In stock, as a spare") }}
+                        </label>
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_part_where"
+                                   data-bind="checkedValue: true, checked: installed">
+                            {{ _("Installed") }}
+                        </label>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: installed">
+                    <label class="control-label"
+                           for="mmpp_part_place">{{ _("Place") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_part_place"
+                                class="input-xlarge"
+                                data-bind="options: $root.parts.placeOptions, optionsText: 'text', optionsValue: 'value', value: place">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: installed">
+                    <label class="control-label"
+                           for="mmpp_part_installed_on">{{ _("Installed on") }}</label>
+                    <div class="controls">
+                        <input type="date"
+                               id="mmpp_part_installed_on"
+                               class="input-medium"
+                               data-bind="value: installedOn, attr: {max: today}">
+                        <span class="help-block">{{ _("A past date counts from that day's stored counters; a date before the tracking started counts everything since then.") }}</span>
+                    </div>
+                </div>
+                <!-- /ko -->
+                <div class="control-group">
+                    <label class="control-label">{{ _("Notes") }}</label>
+                    <div class="controls">
+                        <div class="mmpp-note-editor">
+                            <div id="mmpp_part_notes"></div>
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="hide"></button>
+            </form>
+            <div class="alert alert-error" data-bind="visible: errors().length > 0">
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.parts.saveEditor, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Save") }}
+            </button>
+        </div>
+    </div>
+
+    <div id="mmpp_install_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: parts.install">
+        <div class="modal-header">
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
+            <h3 data-bind="text: title"></h3>
+        </div>
+        <div class="modal-body">
+            <form class="form-horizontal" data-bind="submit: $root.parts.saveInstall">
+                <div class="control-group" data-bind="visible: pickPart">
+                    <label class="control-label"
+                           for="mmpp_install_part">{{ _("Spare part") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_install_part"
+                                class="input-xlarge"
+                                data-bind="options: spareOptions, optionsText: 'text', optionsValue: 'value', value: partId, visible: spareOptions().length > 0">
+                        </select>
+                        <span class="help-block" data-bind="visible: spareOptions().length === 0">{{ _("No part in stock. Add the new part as a spare first.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: !pickPart()">
+                    <label class="control-label"
+                           for="mmpp_install_place">{{ _("Place") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_install_place"
+                                class="input-xlarge"
+                                data-bind="options: $root.parts.placeOptions, optionsText: 'text', optionsValue: 'value', value: place">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_install_replaces">{{ _("Replaces") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_install_replaces"
+                                class="input-xlarge"
+                                data-bind="options: replaceOptions, optionsText: 'text', optionsValue: 'value', value: replaces, enable: !pickPart()">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group"
+                     data-bind="visible: replaces() !== null && replaces() !== undefined">
+                    <label class="control-label"
+                           for="mmpp_install_replaced_to">{{ _("The replaced part") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_install_replaced_to"
+                                class="input-medium"
+                                data-bind="options: replacedOptions, optionsText: 'text', optionsValue: 'value', value: replacedTo">
+                        </select>
+                        <label class="checkbox">
+                            <input type="checkbox" data-bind="checked: moveTasks">
+                            {{ _("Tasks follow the new part") }}
+                        </label>
+                        <span class="help-block">{{ _("Tasks counting on the replaced part count on the new one then, from zero, without a history entry. To log the work, use Done on the task instead.") }}</span>
+                    </div>
+                </div>
+                <button type="submit" class="hide"></button>
+            </form>
+            <div class="alert alert-error" data-bind="visible: errors().length > 0">
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.parts.saveInstall, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Install") }}
+            </button>
+        </div>
+    </div>
+
+    <div id="mmpp_remove_dialog"
+         class="modal hide fade"
+         tabindex="-1"
+         role="dialog"
+         data-bind="with: parts.removal">
+        <div class="modal-header">
+            <a href="javascript:void(0)"
+               class="close"
+               data-dismiss="modal"
+               aria-hidden="true">×</a>
+            <h3 data-bind="text: title"></h3>
+        </div>
+        <div class="modal-body">
+            <form class="form-horizontal" data-bind="submit: $root.parts.saveRemove">
+                <div class="control-group">
+                    <label class="control-label">{{ _("The part") }}</label>
+                    <div class="controls">
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_remove_to"
+                                   value="stock"
+                                   data-bind="checked: to">
+                            {{ _("goes back to stock, to be installed again") }}
+                        </label>
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_remove_to"
+                                   value="retired"
+                                   data-bind="checked: to">
+                            {{ _("is retired") }}
+                        </label>
+                        <span class="help-block">{{ _("It keeps what it counted. Tasks on its counters stay with it; a retired part stops them.") }}</span>
+                    </div>
+                </div>
+                <button type="submit" class="hide"></button>
+            </form>
+            <div class="alert alert-error" data-bind="visible: errors().length > 0">
+                <ul data-bind="foreach: errors">
+                    <li data-bind="text: $data"></li>
+                </ul>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn"
+                    data-dismiss="modal"
+                    aria-hidden="true">{{ _("Cancel") }}</button>
+            <button class="btn btn-primary"
+                    data-bind="click: $root.parts.saveRemove, enable: !saving()">
+                <i class="fas fa-spinner fa-spin"
+                   data-bind="visible: saving"></i> {{ _("Remove") }}
+            </button>
+        </div>
+    </div>
 
     <script type="text/html" id="mmpp_part_items">
         <ul class="unstyled mmpp-part-items" data-bind="foreach: $data">

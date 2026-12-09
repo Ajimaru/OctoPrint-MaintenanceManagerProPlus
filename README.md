@@ -37,6 +37,7 @@
 
 - ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z travel, CoreXY motor travel, extruder travel and tool changes per tool head, filament changes, on serial, Klipper and Bambu printers
 - 🌬️ **Air filters** – run time per filter from a fan, a heater, the print, a Panda Breath, the printer's own counter or a switch, with a replacement task
+- 🔩 **Parts** – single parts such as `#1 Nozzle 0.4`, in stock, installed or retired, with what each counted while installed; tasks count on them, *Done* swaps them
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first; with the parts they use, kept in the history when done
 - 🛠️ **Maintenance mode** – blocks print starts while the printer is serviced; navbar, tab, API and a Home Assistant switch
 - 📏 **Display units** – automatic, or fixed units for distances, extrusion and times
@@ -86,7 +87,7 @@ OctoPrint's Software Update. Pre-releases and older versions are on the
 Configuration, usage and development notes live in the **[wiki](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki)**:
 
 - [Configuration](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/Configuration) – printer setup, display, alerts and MQTT settings
-- [User Guide](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/User-Guide) – counters, tasks, schedule, alerts and migration
+- [User Guide](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/User-Guide) – counters, tasks, parts, schedule, alerts and migration
 - [MQTT](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/MQTT) – topics, payloads and Home Assistant discovery
 - [Development Guide](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/Development-Guide) – architecture, hooks, REST API and code reference
 

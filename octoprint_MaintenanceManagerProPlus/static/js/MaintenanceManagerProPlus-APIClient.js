@@ -116,7 +116,7 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
      * Marks a task as done.
      *
      * @param {number} taskId - Task id.
-     * @param {Object} data - Optional `note` and `doneAt`.
+     * @param {Object} data - Optional `note`, `doneAt`, `parts` and `swap`.
      * @returns {Promise} Request answering with the task list.
      */
     this.markTaskDone = function (taskId, data) {
@@ -159,5 +159,68 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
      */
     this.callLog = function (limit) {
         return OctoPrint.get(url("log?limit=" + encodeURIComponent(limit)));
+    };
+    // ~~ tracked parts; each change answers with the parts and the places
+
+    /**
+     * Loads the parts with their totals, the places and the manage permission.
+     *
+     * @returns {Promise} Request.
+     */
+    this.callParts = function () {
+        return OctoPrint.get(url("parts"));
+    };
+
+    /**
+     * Adds a part, in stock or installed at a place.
+     *
+     * @param {Object} part - Part fields.
+     * @returns {Promise} Request answering with the parts.
+     */
+    this.createPart = function (part) {
+        return OctoPrint.postJson(url("parts"), part);
+    };
+
+    /**
+     * Changes a part's name, part number and notes.
+     *
+     * @param {number} partId - Part id.
+     * @param {Object} part - Part fields.
+     * @returns {Promise} Request answering with the parts.
+     */
+    this.updatePart = function (partId, part) {
+        return OctoPrint.putJson(url("parts/" + partId), part);
+    };
+
+    /**
+     * Deletes a part.
+     *
+     * @param {number} partId - Part id.
+     * @returns {Promise} Request answering with the parts.
+     */
+    this.deletePart = function (partId) {
+        return OctoPrint.delete(url("parts/" + partId));
+    };
+
+    /**
+     * Installs or moves a part, maybe replacing one.
+     *
+     * @param {number} partId - Part id.
+     * @param {Object} data - `place`, `replaces`, `replacedTo` and `moveTasks`.
+     * @returns {Promise} Request answering with the parts.
+     */
+    this.installPart = function (partId, data) {
+        return OctoPrint.postJson(url("parts/" + partId + "/install"), data);
+    };
+
+    /**
+     * Takes a part to stock or retires it.
+     *
+     * @param {number} partId - Part id.
+     * @param {Object} data - `to`: "stock" or "retired".
+     * @returns {Promise} Request answering with the parts.
+     */
+    this.removePart = function (partId, data) {
+        return OctoPrint.postJson(url("parts/" + partId + "/remove"), data);
     };
 }

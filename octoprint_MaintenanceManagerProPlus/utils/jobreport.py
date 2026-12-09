@@ -1,5 +1,6 @@
 """Maintenance report of one print: what it wore and which tasks it moved."""
 
+from octoprint_MaintenanceManagerProPlus.utils.parts import jobParts, withPartMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import taskState
 from octoprint_MaintenanceManagerProPlus.utils.trips import difference
 
@@ -52,19 +53,28 @@ def taskChanges(tasks, baseline, final, startedAt, endedAt):
     return changes
 
 
-def jobReport(job, tasks, path=None, origin=None, status=None):
-    """The report of an ended job (startedAt, endedAt, baseline, final), else None."""
+def jobReport(job, tasks, path=None, origin=None, status=None, parts=None):
+    """The report of an ended job (startedAt, endedAt, baseline, final), else None.
+
+    parts are the tracked parts (PartService.records); the report lists what the
+    print added to each part installed at its end.
+    """
     if job is None or job.get("final") is None:
         return None
     startedAt = _timestamp(job.get("startedAt"))
     endedAt = _timestamp(job.get("endedAt"))
+    baseline = job["baseline"]
+    final = job["final"]
+    if parts:
+        # Tasks on part counters move with the parts.
+        baseline = withPartMetrics(baseline, parts)
+        final = withPartMetrics(final, parts)
     return {
         "apiVersion": API_VERSION,
         "job": {"path": path, "origin": origin, "status": status},
         "startedAt": startedAt,
         "endedAt": endedAt,
         "counters": difference(job["final"], job["baseline"]),
-        "tasks": taskChanges(
-            tasks, job["baseline"], job["final"], startedAt or 0, endedAt or 0
-        ),
+        "tasks": taskChanges(tasks, baseline, final, startedAt or 0, endedAt or 0),
+        "parts": jobParts(parts, job["baseline"], job["final"]),
     }

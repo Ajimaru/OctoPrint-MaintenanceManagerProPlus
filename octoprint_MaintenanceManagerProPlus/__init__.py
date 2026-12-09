@@ -32,6 +32,7 @@ from octoprint_MaintenanceManagerProPlus.services.MqttService import (
     DEFAULT_TOPIC,
     MqttService,
 )
+from octoprint_MaintenanceManagerProPlus.services.PartService import PartService
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
 )
@@ -85,6 +86,7 @@ class MaintenanceManagerProPlusPlugin(
 
     def __init__(self):
         self.mqttService = None
+        self.partService = None
         self.setupService = None
         self.airFilterService = None
         self.chamberHeaterService = None
@@ -116,8 +118,17 @@ class MaintenanceManagerProPlusPlugin(
             self.trackingService,
             self._logger,
             activeCounters=self.activeCounters,
+            parts=lambda: getattr(self, "partService", None),
         )
         self.taskService.initialize()
+        self.partService = PartService(
+            self,
+            self.databaseManager,
+            self.trackingService,
+            self.taskService,
+            self._logger,
+        )
+        self.partService.initialize()
         # Before the printer setup, whose first apply counts the filters already.
         self.airFilterService = AirFilterService(
             self, self.databaseManager, self.trackingService, self._logger
@@ -197,6 +208,37 @@ class MaintenanceManagerProPlusPlugin(
         if airFilterService is None:
             return []
         return airFilterService.info()
+
+    def partInfo(self, counters=None):
+        """Every tracked part with its totals, for the UI."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return []
+        return partService.info(counters)
+
+    def partMetrics(self, counters):
+        """The totals of every tracked part by id, for the live push."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return {}
+        return partService.metrics(counters)
+
+    def partMqttInfo(self, counters):
+        """(id, name, place, totals) of every installed part, for MQTT."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return []
+        return partService.mqttInfo(counters)
+
+    def partsLoaded(self):
+        partService = getattr(self, "partService", None)
+        return partService is None or partService.loaded
+
+    def push_parts(self):
+        """Sends the tracked parts to the browser clients."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"parts": self.partInfo()}
+        )
 
     def filter_tick(self):
         """Runs on the counter timer: works out which air filters run and hands the
@@ -469,6 +511,7 @@ class MaintenanceManagerProPlusPlugin(
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
                 "filters": self.filterInfo(),
+                "partMetrics": self.partMetrics(values),
                 "maintenanceMode": self.maintenanceModeInfo(),
             },
         )
@@ -616,6 +659,7 @@ class MaintenanceManagerProPlusPlugin(
                 path=payload.get("path"),
                 origin=payload.get("origin"),
                 status=JOB_END_STATUS.get(event),
+                parts=self.partService.records() if self.partService else None,
             )
         except Exception:
             self._logger.exception("Could not build the maintenance report of the print")
@@ -686,8 +730,9 @@ class MaintenanceManagerProPlusPlugin(
                 "name": "Manage maintenance",
                 "description": gettext(
                     "Allows to add, change, delete and complete maintenance tasks, "
-                    "to reset the trip counters, to switch air filters run by hand "
-                    "and to switch the maintenance mode"
+                    "to add, install and remove tracked parts, to reset the trip "
+                    "counters, to switch air filters run by hand and to switch the "
+                    "maintenance mode"
                 ),
                 "default_groups": [ADMIN_GROUP],
                 "roles": ["manage"],
@@ -776,6 +821,7 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-notes.js",
                 "js/MaintenanceManagerProPlus-mqtt.js",
                 "js/MaintenanceManagerProPlus-setup.js",
+                "js/MaintenanceManagerProPlus-parts.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],

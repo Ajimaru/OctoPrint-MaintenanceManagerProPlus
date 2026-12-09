@@ -1,0 +1,300 @@
+// Tests for the Parts sub-tab; run with `node --test tests/js/*.test.js`.
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const js = path.join(__dirname, "../../octoprint_MaintenanceManagerProPlus/static/js/");
+const partsModule = require(js + "MaintenanceManagerProPlus-parts.js");
+const format = require(js + "MaintenanceManagerProPlus-format.js");
+
+const t = (text) => text;
+
+// A minimal Knockout: observables, arrays, computeds and subscriptions.
+const ko = {
+    observable(value) {
+        const subscribers = [];
+        const observable = function (next) {
+            if (arguments.length) {
+                value = next;
+                subscribers.forEach((callback) => callback(next));
+                return undefined;
+            }
+            return value;
+        };
+        observable.subscribe = (callback) => subscribers.push(callback);
+        return observable;
+    },
+    observableArray(value) {
+        return ko.observable(value || []);
+    },
+    pureComputed(spec) {
+        const read = typeof spec === "function" ? spec : spec.read;
+        return function () {
+            return read();
+        };
+    }
+};
+
+const LABELS = {
+    axisX: "X axis",
+    metrics: {printTime: "Print time", extrusion: "Extrusion", travel: "Travel"},
+    places: {printer: "Whole printer", toolHead: "Tool head", bed: "Heated bed"},
+    statuses: {installed: "Installed", stock: "In stock", retired: "Retired"}
+};
+
+const PARTS = [
+    {
+        id: 1,
+        name: "Nozzle 0.4",
+        ref: "E3D",
+        status: "installed",
+        place: "tool0",
+        metrics: ["printTime", "extrusion"],
+        totals: {printTime: 60, extrusion: 10}
+    },
+    {id: 2, name: "nozzle 0.4", ref: "", status: "stock", metrics: [], totals: {}},
+    {id: 3, name: "Belt", ref: "", status: "stock", metrics: [], totals: {}},
+    {id: 4, name: "Sheet", ref: "", status: "installed", place: "bed", metrics: []}
+];
+const PLACES = [
+    {key: "printer", metrics: ["printTime"]},
+    {key: "tool0", metrics: ["printTime", "extrusion"]},
+    {key: "bed", metrics: ["printTime"]}
+];
+
+// A thenable that settles at once, like a jQuery request that already answered.
+function answered(data) {
+    return {then: (done) => Promise.resolve(done(data))};
+}
+
+function failed(error) {
+    return {then: (done, fail) => Promise.resolve(fail(error))};
+}
+
+function make(overrides) {
+    const calls = [];
+    const modals = [];
+    const record =
+        (name, answer) =>
+        (...args) => {
+            calls.push([name, ...args]);
+            return answer ? answer(...args) : answered({parts: PARTS, places: PLACES});
+        };
+    const options = Object.assign(
+        {
+            format: format,
+            gettext: t,
+            labels: () => LABELS,
+            units: () => ({}),
+            locale: () => "en",
+            dateText: (timestamp) => "T" + timestamp,
+            dateInput: () => "2026-12-09",
+            dateToTimestamp: (value) => (value === "2026-12-09" ? null : 1000),
+            refForName: (name) => (name === "Belt" ? "GT2" : ""),
+            errorMessages: (error) => [error],
+            notifyError: (error) => calls.push(["notify", error]),
+            confirm: (dialog) => dialog.onproceed(),
+            modal: (name, action) => modals.push([name, action]),
+            notes: {
+                load: (text, delta) => calls.push(["notes", text, delta]),
+                read: () => ({text: "n", delta: "d", html: "h"})
+            },
+            changed: () => calls.push(["changed"]),
+            api: {
+                list: record("list"),
+                create: record("create"),
+                update: record("update"),
+                remove: record("remove"),
+                install: record("install"),
+                take: record("take")
+            }
+        },
+        overrides || {}
+    );
+    const parts = partsModule.createParts(ko, options);
+    parts.apply({parts: PARTS, places: PLACES});
+    return {parts, calls, modals};
+}
+
+test("loaded parts give rows, places and the names for the counter labels", () => {
+    const {parts} = make();
+
+    assert.deepEqual(
+        parts.rows().map((row) => row.number),
+        ["#1", "#4", "#2", "#3"]
+    );
+    assert.deepEqual(parts.placeOptions(), [
+        {value: "printer", text: "Whole printer"},
+        {value: "tool0", text: "Tool head"},
+        {value: "bed", text: "Heated bed"}
+    ]);
+    assert.deepEqual(parts.names()[0], {id: 1, name: "Nozzle 0.4"});
+    parts.applyLive({1: {printTime: 60, extrusion: 2000}});
+    assert.equal(parts.rows()[0].metrics[1].text, "2.000 m");
+});
+
+test("a new part goes to stock or is installed since a date", async () => {
+    const {parts, calls, modals} = make();
+
+    parts.showEditor(null);
+    assert.deepEqual(modals.pop(), ["editor", "show"]);
+    assert.equal(parts.editor.title(), "Add part");
+    parts.editor.name("Belt");
+    parts.suggestRef();
+    assert.equal(parts.editor.ref(), "GT2");
+    assert.deepEqual(parts.editorRequest(), {
+        name: "Belt",
+        ref: "GT2",
+        notes: "n",
+        notesDelta: "d",
+        notesHtml: "h"
+    });
+    parts.editor.installed(true);
+    parts.editor.place("tool0");
+    parts.editor.installedOn("2026-11-01");
+    await parts.saveEditor();
+
+    const create = calls.filter((call) => call[0] === "create")[0];
+    assert.equal(create[1].place, "tool0");
+    assert.equal(create[1].installedAt, 1000);
+    assert.deepEqual(modals.pop(), ["editor", "hide"]);
+    assert.ok(calls.some((call) => call[0] === "changed"));
+});
+
+test("an edit sends no place and keeps the dialog open on errors", async () => {
+    const {parts, calls, modals} = make({
+        api: {
+            update: () => failed("A name is required"),
+            list: () => answered({})
+        }
+    });
+
+    parts.showEditor(parts.rows()[0]);
+    assert.equal(parts.editor.title(), "Edit part");
+    assert.deepEqual(calls.pop(), ["notes", undefined, undefined]);
+    parts.editor.name("");
+    await parts.saveEditor();
+
+    assert.deepEqual(parts.editor.errors(), ["A name is required"]);
+    assert.equal(parts.editor.saving(), false);
+    assert.deepEqual(modals.pop(), ["editor", "show"]);
+});
+
+test("installing a spare suggests the part of the same name to replace", () => {
+    const {parts} = make();
+
+    parts.showInstall(parts.find(2));
+    // A spare without a last place goes to the first place.
+    assert.equal(parts.install.place(), "printer");
+    parts.install.place("tool0");
+    assert.deepEqual(
+        parts.install.replaceOptions().map((option) => option.value),
+        [null, 1]
+    );
+    assert.equal(partsModule.defaultReplaces(PARTS, "tool0", "NOZZLE 0.4", 2), 1);
+    assert.deepEqual(parts.installRequest(), {place: "tool0", replaces: null});
+});
+
+test("replacing an installed part picks a spare and moves its tasks", async () => {
+    const {parts, calls} = make();
+
+    parts.showReplace(parts.rows()[0]);
+    assert.equal(parts.install.pickPart(), true);
+    assert.equal(parts.install.title(), "Replace part");
+    // The spare named like the old part.
+    assert.equal(parts.install.partId(), 2);
+    assert.deepEqual(parts.installRequest(), {
+        place: "tool0",
+        replaces: 1,
+        replacedTo: "retired",
+        moveTasks: true
+    });
+    parts.install.replacedTo("stock");
+    assert.equal(parts.install.moveTasks(), false);
+    await parts.saveInstall();
+
+    assert.deepEqual(calls.filter((call) => call[0] === "install")[0], [
+        "install",
+        2,
+        {place: "tool0", replaces: 1, replacedTo: "stock", moveTasks: false}
+    ]);
+});
+
+test("without a spare nothing is sent", () => {
+    const {parts, calls} = make();
+    parts.apply({parts: [PARTS[0]]});
+
+    parts.showReplace(parts.rows()[0]);
+
+    assert.equal(parts.saveInstall(), null);
+    assert.deepEqual(parts.install.errors(), ["Add a spare part first."]);
+    assert.ok(!calls.some((call) => call[0] === "install"));
+});
+
+test("remove, retire, restock and delete", async () => {
+    const {parts, calls} = make();
+
+    parts.showRemove(parts.rows()[0]);
+    assert.equal(parts.removal.title(), "Remove #1 Nozzle 0.4");
+    parts.removal.to("retired");
+    await parts.saveRemove();
+    await parts.retire(parts.find(3));
+    await parts.restock(parts.find(3));
+    parts.deletePart(parts.find(3));
+
+    assert.deepEqual(
+        calls.filter((call) => ["take", "remove"].includes(call[0])),
+        [
+            ["take", 1, {to: "retired"}],
+            ["take", 3, {to: "retired"}],
+            ["take", 3, {to: "stock"}],
+            ["remove", 3]
+        ]
+    );
+});
+
+test("an error without a dialog is notified", async () => {
+    const {parts, calls} = make({
+        api: {take: () => failed("busy"), list: () => answered({})}
+    });
+
+    await parts.retire(parts.find(3));
+
+    assert.deepEqual(calls.pop(), ["notify", "busy"]);
+});
+
+test("the done dialog offers the part the task counts on first", () => {
+    const task = {counter: "part:4:printTime"};
+
+    assert.equal(partsModule.taskPartId(task, format), 4);
+    assert.equal(partsModule.taskPartId({counter: "printTime"}, format), null);
+    assert.deepEqual(
+        partsModule
+            .swapOutOptions(PARTS, task, format, LABELS, 1)
+            .map((option) => option.text),
+        ["#4 Sheet (Heated bed)", "#1 Nozzle 0.4 (Tool head)"]
+    );
+    assert.deepEqual(partsModule.swapInOptions(PARTS, PARTS[0], format, t), [
+        {value: 2, text: "#2 nozzle 0.4"},
+        {value: 3, text: "#3 Belt"},
+        {value: "new", text: "New part: Nozzle 0.4"}
+    ]);
+    assert.equal(partsModule.defaultSwapIn(PARTS, PARTS[0]), 2);
+    assert.equal(partsModule.defaultSwapIn(PARTS, PARTS[3]), "new");
+});
+
+test("the swap of a done request", () => {
+    assert.equal(partsModule.swapRequest("", "new", "retired"), null);
+    assert.deepEqual(partsModule.swapRequest("1", "new", "stock"), {
+        out: 1,
+        in: "new",
+        outTo: "stock"
+    });
+    assert.deepEqual(partsModule.swapRequest(1, "2", "bin"), {
+        out: 1,
+        in: 2,
+        outTo: "retired"
+    });
+});

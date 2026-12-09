@@ -195,6 +195,7 @@ def test_done_restarts_both_intervals_and_logs(make_service, tracking, clock):
             "secondsUsed": 10 * DAY,
             "recurring": True,
             "counters": {"printTime": 9000},
+            "partSwap": None,
         }
     ]
 

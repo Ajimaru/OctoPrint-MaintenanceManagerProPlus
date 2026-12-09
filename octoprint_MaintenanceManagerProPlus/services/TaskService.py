@@ -10,6 +10,7 @@ from octoprint_MaintenanceManagerProPlus.utils.forecast import (
     usageRates,
     windowStart,
 )
+from octoprint_MaintenanceManagerProPlus.utils.parts import isPartKey, parsePartKey
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     STATUS_DUE,
     STATUS_OK,
@@ -37,12 +38,20 @@ class TaskCompleted(ValueError):
 
 class TaskService:
     def __init__(
-        self, database, trackingService, logger=None, clock=time.time, activeCounters=None
+        self,
+        database,
+        trackingService,
+        logger=None,
+        clock=time.time,
+        activeCounters=None,
+        parts=None,
     ):
         self.database = database
         self.trackingService = trackingService
         # The counted keys of the printer setup; None offers every counter.
         self._activeCounters = activeCounters or (lambda: None)
+        # The tracked parts (PartService) or None; their counters join the others.
+        self._parts = parts or (lambda: None)
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock
         # Guards the task list and the last pushed states.
@@ -59,10 +68,23 @@ class TaskService:
 
     # ~~ reading
 
+    def _counters(self, counters=None):
+        """The counters with the totals of the tracked parts ("partMetrics")."""
+        if counters is None:
+            counters = self.trackingService.getCounters()
+        parts = self._parts()
+        if parts is None or "partMetrics" in counters:
+            return counters
+        return parts.withMetrics(counters)
+
     def availableCounters(self, counters=None):
         if counters is None:
             counters = self.trackingService.getCounters()
-        return availableCounters(counters, self._activeCounters())
+        keys = availableCounters(counters, self._activeCounters())
+        parts = self._parts()
+        if parts is not None:
+            keys = list(keys) + parts.taskKeys(counters)
+        return keys
 
     def counterUsage(self):
         """How many open tasks each counter triggers, by counter key."""
@@ -75,8 +97,7 @@ class TaskService:
 
     def states(self, counters=None):
         """Every task with its due state, oldest first; completed tasks have none."""
-        if counters is None:
-            counters = self.trackingService.getCounters()
+        counters = self._counters(counters)
         now = self._clock()
         with self._lock:
             tasks = [self._tasks[taskId] for taskId in sorted(self._tasks)]
@@ -120,8 +141,7 @@ class TaskService:
         task done at the same moment is never alerted with its old state. Tasks
         with alerts off are stored as well, but not returned.
         """
-        if counters is None:
-            counters = self.trackingService.getCounters()
+        counters = self._counters(counters)
         now = self._clock()
         alerts = []
         with self._lock:
@@ -174,7 +194,7 @@ class TaskService:
         done: the log entries of that span; tasks: every open task with its due
         state, when it falls due (forecast) and the average use of its counter (rate).
         """
-        counters = self.trackingService.getCounters()
+        counters = self._counters()
         now = self._clock()
         rates = self.usageRates(counters, now)
         states = self.states(counters)
@@ -197,8 +217,7 @@ class TaskService:
         """When each open task of states falls due, by task id."""
         if now is None:
             now = self._clock()
-        if counters is None:
-            counters = self.trackingService.getCounters()
+        counters = self._counters(counters)
         if rates is None:
             rates = self.usageRates(counters, now)
         return {
@@ -213,13 +232,20 @@ class TaskService:
         if baseline is not None:
             baseline = {**baseline, "updated": baseline["updated"].timestamp()}
         trackingStarted = counters.get("trackingStarted")
-        return usageRates(
+        rates = usageRates(
             triggerValues(counters),
             baseline,
             trackingStarted.timestamp() if trackingStarted else None,
             now,
             start,
         )
+        # An installed part wears as fast as its place counts.
+        parts = self._parts()
+        if parts is not None:
+            for partKey, placeKey in parts.rateKeys().items():
+                if placeKey in rates:
+                    rates[partKey] = rates[placeKey]
+        return rates
 
     # ~~ changes
 
@@ -227,12 +253,13 @@ class TaskService:
         """Adds a task; it counts from now, a given lastDone moves the day interval back.
 
         used is what the counter part has used already (an air filter that ran before).
+        A part counter counts from the part's installation.
         """
-        counters = self.trackingService.getCounters()
+        counters = self._counters()
         now = self._clock()
         fields = validateTask(data, self.availableCounters(counters), now=now)
         lastDone = fields.pop("lastDone")
-        fields["reference"] = self._reference(fields["counter"], counters)
+        fields["reference"] = self._reference(fields["counter"], counters, fromStart=True)
         if fields["counter"] and used:
             fields["reference"] -= float(used)
         fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
@@ -245,7 +272,7 @@ class TaskService:
 
     def update(self, taskId, data):
         """Changes a task; a new counter starts counting from now, the rest keeps its reference."""
-        counters = self.trackingService.getCounters()
+        counters = self._counters()
         now = self._clock()
         with self._lock:
             current = self._get(taskId)
@@ -255,7 +282,9 @@ class TaskService:
             # Only new tasks take a last done date; a done task has its own.
             fields.pop("lastDone")
             if fields["counter"] != current["counter"]:
-                fields["reference"] = self._reference(fields["counter"], counters)
+                fields["reference"] = self._reference(
+                    fields["counter"], counters, fromStart=True
+                )
             if not current["completed"]:
                 fields["alertedStatus"] = self._currentStatus(
                     {**current, **fields}, counters, now
@@ -284,7 +313,18 @@ class TaskService:
         days from the done date. A one-time task is completed instead.
         countersPayload is the JSON form of the counters kept in the log entry.
         """
-        counters = self.trackingService.getCounters()
+        task, _ = self._markDone(taskId, data, countersPayload)
+        return task
+
+    def markDoneWithSwap(self, taskId, data, countersPayload, partService, swap):
+        """markDone that also swaps a tracked part (PartService.planSwap), in one
+        transaction. Returns (task, part result); the tasks on the old part follow
+        the new one and count again from zero. Call it holding partService.writing().
+        """
+        return self._markDone(taskId, data, countersPayload, (partService, swap))
+
+    def _markDone(self, taskId, data, countersPayload, swap=None):
+        counters = self._counters()
         now = self._clock()
         note, doneAt, parts = validateDone(data, now=now)
         doneAt = datetime.fromtimestamp(doneAt if doneAt else now)
@@ -301,7 +341,19 @@ class TaskService:
                 "counterUsed": self._counterUsed(current, counters),
                 "secondsUsed": max(0.0, (doneAt - current["since"]).total_seconds()),
             }
-            if current["recurring"]:
+            plan = None
+            if swap is not None:
+                partService, request = swap
+                plan, entry["partSwap"] = partService.planSwap(request, counters, now)
+            # The done task follows the swapped part: the swap sets its counter anew.
+            followsSwap = (
+                plan is not None
+                and parsePartKey(current["counter"]) is not None
+                and parsePartKey(current["counter"])[0] == plan["retarget"][0]
+            )
+            if current["recurring"] and followsSwap:
+                fields = {"since": doneAt, "alertedStatus": STATUS_OK}
+            elif current["recurring"]:
                 fields = {
                     "reference": self._reference(current["counter"], counters),
                     "since": doneAt,
@@ -312,23 +364,36 @@ class TaskService:
                 )
             else:
                 fields = {"completed": doneAt, "alertedStatus": STATUS_OK}
-            task = self.database.markTaskDone(
-                taskId, fields, entry, countersPayload(counters)
-            )
+            stored = countersPayload(counters)
+            result = None
+            if plan is None:
+                task = self.database.markTaskDone(taskId, fields, entry, stored)
+            else:
+                task, result = self.database.markTaskDoneWithParts(
+                    taskId, fields, entry, stored, plan
+                )
             if task is None:
                 self._tasks.pop(taskId, None)
                 raise TaskNotFound(taskId)
+            for moved in (result or {}).get("tasks") or []:
+                self._tasks[moved["id"]] = moved
             self._tasks[taskId] = task
         self._logger.info(
             "Maintenance task %r %s",
             task["name"],
             "done" if task["recurring"] else "completed",
         )
-        return task
+        return task, result
+
+    def storeTasks(self, tasks):
+        """Takes tasks changed elsewhere (moved to another part's counters)."""
+        with self._lock:
+            for task in tasks:
+                self._tasks[task["id"]] = task
 
     def repeat(self, taskId):
         """Brings a completed one-time task back; it counts from now."""
-        counters = self.trackingService.getCounters()
+        counters = self._counters()
         with self._lock:
             current = self._get(taskId)
             fields = {
@@ -354,9 +419,10 @@ class TaskService:
         return task
 
     @staticmethod
-    def _reference(counter, counters):
+    def _reference(counter, counters, fromStart=False):
         # Counting starts at the current value; a counter not reported yet starts at 0.
-        if counter is None:
+        # A part counter on a new task counts from the part's installation.
+        if counter is None or (fromStart and isPartKey(counter)):
             return 0.0
         value = counterValue(counters, counter)
         return value if value is not None else 0.0
@@ -375,10 +441,15 @@ class TaskService:
         return taskState(self._stateInput(task), counters, now)["status"]
 
     def _stateInput(self, task):
-        active = self._activeCounters()
-        disabled = bool(
-            active is not None and task["counter"] and task["counter"] not in active
-        )
+        counter = task["counter"]
+        parsed = parsePartKey(counter)
+        if parsed is not None:
+            # A part counter stops with a retired or deleted part.
+            parts = self._parts()
+            disabled = parts is None or not parts.counts(parsed[0])
+        else:
+            active = self._activeCounters()
+            disabled = bool(active is not None and counter and counter not in active)
         return {**task, "since": task["since"].timestamp(), "counterDisabled": disabled}
 
 

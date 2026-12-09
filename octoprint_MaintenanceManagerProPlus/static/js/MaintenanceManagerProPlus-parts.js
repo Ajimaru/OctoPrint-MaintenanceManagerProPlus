@@ -1,0 +1,557 @@
+/**
+ * Sub-tab "Parts" of the Maintenance tab: the tracked parts, their dialogs and the
+ * part swap of the done dialog. Built on Knockout passed in, so it also runs under
+ * Node for the tests; exported as `MaintenanceManagerProPlusParts` in the browser
+ * and as a CommonJS module.
+ *
+ * Author: Ajimaru
+ * License: AGPLv3
+ */
+(function (root) {
+    "use strict";
+
+    var STOCK = "stock";
+    var RETIRED = "retired";
+    var NEW_PART = "new";
+
+    function identity(text) {
+        return text;
+    }
+
+    function fill(template, values) {
+        return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
+            return Object.prototype.hasOwnProperty.call(values, name)
+                ? String(values[name])
+                : match;
+        });
+    }
+
+    /** The installed part a task counts on, or null: its counter is "part:<id>:…". */
+    function taskPartId(task, format) {
+        var parsed = task && task.counter ? format.parsePartKey(task.counter) : null;
+        return parsed ? parsed.id : null;
+    }
+
+    /** The installed parts a done task can swap, the one it counts on first. */
+    function swapOutOptions(parts, task, format, labels, tools) {
+        var own = taskPartId(task, format);
+        return (parts || [])
+            .filter(function (part) {
+                return part.status === "installed";
+            })
+            .sort(function (a, b) {
+                return (b.id === own) - (a.id === own) || a.id - b.id;
+            })
+            .map(function (part) {
+                return {
+                    value: part.id,
+                    text:
+                        format.partTitle(part) +
+                        " (" +
+                        format.placeLabel(part.place, labels, tools) +
+                        ")"
+                };
+            });
+    }
+
+    /** What replaces it: a part in stock, or a new part named like the old one. */
+    function swapInOptions(parts, out, format, t) {
+        var options = (parts || [])
+            .filter(function (part) {
+                return part.status === STOCK;
+            })
+            .map(function (part) {
+                return {value: part.id, text: format.partTitle(part)};
+            });
+        if (out) {
+            options.push({
+                value: NEW_PART,
+                text: fill(t("New part: %(name)s"), {name: out.name})
+            });
+        }
+        return options;
+    }
+
+    /** A spare named like the old part comes first, else a new part. */
+    function defaultSwapIn(parts, out) {
+        if (!out) {
+            return NEW_PART;
+        }
+        var name = String(out.name || "").toLowerCase();
+        var same = (parts || []).filter(function (part) {
+            return part.status === STOCK && String(part.name).toLowerCase() === name;
+        })[0];
+        return same ? same.id : NEW_PART;
+    }
+
+    /** The part a newly installed one most likely replaces: same name, else none. */
+    function defaultReplaces(parts, place, name, ownId) {
+        var wanted = String(name || "").toLowerCase();
+        var there = (parts || []).filter(function (part) {
+            return (
+                part.status === "installed" && part.place === place && part.id !== ownId
+            );
+        });
+        var same = there.filter(function (part) {
+            return String(part.name).toLowerCase() === wanted;
+        })[0];
+        return same ? same.id : null;
+    }
+
+    /** The body of a done request's part swap, null without one. */
+    function swapRequest(outId, inValue, outTo) {
+        if (outId === null || outId === undefined || outId === "") {
+            return null;
+        }
+        return {
+            out: Number(outId),
+            in: inValue === NEW_PART ? NEW_PART : Number(inValue),
+            outTo: outTo === STOCK ? STOCK : RETIRED
+        };
+    }
+
+    /**
+     * The Parts sub-tab. options: api (list, create, update, remove, install, take:
+     * each returns a thenable), format, gettext, labels() (format labels), units(),
+     * locale(), dateText, dateInput (format.dateInputValue), dateToTimestamp,
+     * errorMessages(error), notifyError(error), refForName(name),
+     * confirm({title, message, proceed, onproceed}),
+     * modal(name, "show"|"hide"), notes ({load(text, delta), read()} or null) and
+     * changed() (after every change, to reload the tasks).
+     */
+    function createParts(ko, options) {
+        var t = options.gettext || identity;
+        var format = options.format;
+        var self = {};
+
+        self.parts = ko.observableArray([]);
+        // Places as sent by the server: {key, metrics}.
+        self.places = ko.observableArray([]);
+        // Totals pushed with the counters, by part id; newer than parts().
+        self.live = ko.observable({});
+        self.filter = ko.observable("active");
+        self.filterOptions = [
+            {value: "active", text: t("Installed and in stock")},
+            {value: "retired", text: t("Retired")},
+            {value: "all", text: t("All parts")}
+        ];
+        self.loaded = ko.observable(false);
+
+        self.tools = ko.pureComputed(function () {
+            return format.placeToolCount(self.places());
+        });
+
+        function labels() {
+            return options.labels();
+        }
+
+        self.placeText = function (place) {
+            return format.placeLabel(place, labels(), self.tools());
+        };
+
+        self.placeOptions = ko.pureComputed(function () {
+            return self.places().map(function (place) {
+                return {value: place.key, text: self.placeText(place.key)};
+            });
+        });
+
+        self.rows = ko.pureComputed(function () {
+            return format.partRows(
+                self.parts(),
+                self.live(),
+                {
+                    labels: labels(),
+                    locale: options.locale(),
+                    units: options.units(),
+                    tools: self.tools(),
+                    dateText: options.dateText
+                },
+                self.filter()
+            );
+        });
+
+        self.hasParts = ko.pureComputed(function () {
+            return self.parts().length > 0;
+        });
+
+        /** The parts as the format labels name them: {id, name}. */
+        self.names = ko.pureComputed(function () {
+            return self.parts().map(function (part) {
+                return {id: part.id, name: part.name};
+            });
+        });
+
+        self.find = function (id) {
+            return (
+                self.parts().filter(function (part) {
+                    return part.id === Number(id);
+                })[0] || null
+            );
+        };
+
+        self.apply = function (data) {
+            if (!data) {
+                return;
+            }
+            if (Array.isArray(data.parts)) {
+                self.parts(data.parts);
+                // The loaded totals are the newest now.
+                self.live({});
+                self.loaded(true);
+            }
+            if (Array.isArray(data.places)) {
+                self.places(data.places);
+            }
+        };
+
+        self.applyLive = function (metrics) {
+            if (metrics && typeof metrics === "object") {
+                self.live(metrics);
+            }
+        };
+
+        self.load = function () {
+            return options.api.list().then(self.apply);
+        };
+
+        self.clear = function () {
+            self.parts([]);
+            self.live({});
+            self.loaded(false);
+        };
+
+        // state holds a dialog's saving and errors; without one an error is notified.
+        function request(promise, state, modal) {
+            if (state) {
+                state.saving(true);
+                state.errors([]);
+            }
+            return promise.then(
+                function (data) {
+                    if (state) {
+                        state.saving(false);
+                    }
+                    self.apply(data);
+                    if (modal) {
+                        options.modal(modal, "hide");
+                    }
+                    if (options.changed) {
+                        options.changed();
+                    }
+                    return data;
+                },
+                function (error) {
+                    if (!state) {
+                        options.notifyError(error);
+                        return;
+                    }
+                    state.saving(false);
+                    state.errors(options.errorMessages(error));
+                }
+            );
+        }
+
+        // ~~ add and edit
+
+        self.EDITOR = "editor";
+        self.editor = {
+            partId: ko.observable(null),
+            name: ko.observable(""),
+            ref: ko.observable(""),
+            installed: ko.observable(false),
+            place: ko.observable(""),
+            installedOn: ko.observable(""),
+            today: ko.observable(""),
+            errors: ko.observableArray([]),
+            saving: ko.observable(false)
+        };
+        self.editor.isNew = ko.pureComputed(function () {
+            return self.editor.partId() === null;
+        });
+        self.editor.title = ko.pureComputed(function () {
+            return self.editor.isNew() ? t("Add part") : t("Edit part");
+        });
+
+        self.showEditor = function (row) {
+            var part = row ? row.part || row : null;
+            var editor = self.editor;
+            var today = options.dateInput(new Date());
+            editor.partId(part ? part.id : null);
+            editor.name(part ? part.name : "");
+            editor.ref(part ? part.ref || "" : "");
+            editor.installed(false);
+            var places = self.placeOptions();
+            editor.place(places.length ? places[0].value : "");
+            editor.installedOn(today);
+            editor.today(today);
+            editor.errors([]);
+            editor.saving(false);
+            if (options.notes) {
+                options.notes.load(part ? part.notes : "", part ? part.notesDelta : "");
+            }
+            options.modal(self.EDITOR, "show");
+        };
+
+        /** Typing a known name fills in its part number, if none is given yet. */
+        self.suggestRef = function () {
+            if (!self.editor.ref() && options.refForName) {
+                self.editor.ref(options.refForName(self.editor.name()));
+            }
+        };
+
+        self.editorRequest = function () {
+            var editor = self.editor;
+            var note = options.notes
+                ? options.notes.read()
+                : {text: "", delta: "", html: ""};
+            var data = {
+                name: editor.name(),
+                ref: editor.ref(),
+                notes: note.text,
+                notesDelta: note.delta,
+                notesHtml: note.html
+            };
+            if (editor.isNew() && editor.installed()) {
+                data.place = editor.place();
+                data.installedAt = options.dateToTimestamp(
+                    editor.installedOn(),
+                    new Date()
+                );
+            }
+            return data;
+        };
+
+        self.saveEditor = function () {
+            var data = self.editorRequest();
+            var promise = self.editor.isNew()
+                ? options.api.create(data)
+                : options.api.update(self.editor.partId(), data);
+            return request(promise, self.editor, self.EDITOR);
+        };
+
+        // ~~ install, replace and move
+
+        self.INSTALL = "install";
+        self.install = {
+            partId: ko.observable(null),
+            // Opened from an installed part: pick the spare that replaces it.
+            pickPart: ko.observable(false),
+            place: ko.observable(""),
+            replaces: ko.observable(null),
+            replacedTo: ko.observable(RETIRED),
+            moveTasks: ko.observable(true),
+            errors: ko.observableArray([]),
+            saving: ko.observable(false)
+        };
+        self.install.part = ko.pureComputed(function () {
+            return self.find(self.install.partId());
+        });
+        self.install.title = ko.pureComputed(function () {
+            var part = self.install.part();
+            if (self.install.pickPart() || !part) {
+                return t("Replace part");
+            }
+            return fill(
+                part.status === "installed" ? t("Move %(part)s") : t("Install %(part)s"),
+                {part: format.partTitle(part)}
+            );
+        });
+        self.install.spareOptions = ko.pureComputed(function () {
+            return self
+                .parts()
+                .filter(function (part) {
+                    return part.status === STOCK;
+                })
+                .map(function (part) {
+                    return {value: part.id, text: format.partTitle(part)};
+                });
+        });
+        self.install.replaceOptions = ko.pureComputed(function () {
+            var place = self.install.place();
+            var own = self.install.partId();
+            return [{value: null, text: t("Nothing, add it")}].concat(
+                self
+                    .parts()
+                    .filter(function (part) {
+                        return (
+                            part.status === "installed" &&
+                            part.place === place &&
+                            part.id !== own
+                        );
+                    })
+                    .map(function (part) {
+                        return {value: part.id, text: format.partTitle(part)};
+                    })
+            );
+        });
+        self.install.replacedOptions = [
+            {value: RETIRED, text: t("Retire it")},
+            {value: STOCK, text: t("Back to stock")}
+        ];
+        // Tasks follow a retired part's replacement; a part back in stock keeps them.
+        self.install.replacedTo.subscribe(function (value) {
+            self.install.moveTasks(value === RETIRED);
+        });
+
+        function openInstall(partId, place, replaces, pickPart) {
+            var install = self.install;
+            install.pickPart(pickPart);
+            install.partId(partId);
+            install.place(place);
+            install.replaces(replaces);
+            install.replacedTo(RETIRED);
+            install.moveTasks(true);
+            install.errors([]);
+            install.saving(false);
+            options.modal(self.INSTALL, "show");
+        }
+
+        /** Installs a stocked part, or moves an installed one. */
+        self.showInstall = function (row) {
+            var part = row.part || row;
+            var places = self.placeOptions();
+            var place =
+                part.status === "installed"
+                    ? (
+                          places.filter(function (option) {
+                              return option.value !== part.place;
+                          })[0] || {}
+                      ).value || ""
+                    : part.lastPlace || (places[0] || {}).value || "";
+            openInstall(
+                part.id,
+                place,
+                part.status === "installed"
+                    ? null
+                    : defaultReplaces(self.parts(), place, part.name, part.id),
+                false
+            );
+        };
+
+        /** Replaces an installed part with a spare from stock. */
+        self.showReplace = function (row) {
+            var part = row.part || row;
+            var spares = self.install.spareOptions();
+            var same = self.parts().filter(function (spare) {
+                return (
+                    spare.status === STOCK &&
+                    String(spare.name).toLowerCase() === String(part.name).toLowerCase()
+                );
+            })[0];
+            openInstall(
+                same ? same.id : spares.length ? spares[0].value : null,
+                part.place,
+                part.id,
+                true
+            );
+        };
+
+        self.installRequest = function () {
+            var install = self.install;
+            var replaces = install.replaces();
+            var data = {
+                place: install.place(),
+                replaces: replaces === null || replaces === undefined ? null : replaces
+            };
+            if (data.replaces !== null) {
+                data.replacedTo = install.replacedTo();
+                data.moveTasks = Boolean(install.moveTasks());
+            }
+            return data;
+        };
+
+        self.saveInstall = function () {
+            if (self.install.partId() === null) {
+                self.install.errors([t("Add a spare part first.")]);
+                return null;
+            }
+            return request(
+                options.api.install(self.install.partId(), self.installRequest()),
+                self.install,
+                self.INSTALL
+            );
+        };
+
+        // ~~ remove, retire and back to stock
+
+        self.REMOVE = "remove";
+        self.removal = {
+            partId: ko.observable(null),
+            to: ko.observable(STOCK),
+            errors: ko.observableArray([]),
+            saving: ko.observable(false)
+        };
+        self.removal.part = ko.pureComputed(function () {
+            return self.find(self.removal.partId());
+        });
+        self.removal.title = ko.pureComputed(function () {
+            var part = self.removal.part();
+            return part ? fill(t("Remove %(part)s"), {part: format.partTitle(part)}) : "";
+        });
+
+        self.showRemove = function (row) {
+            var part = row.part || row;
+            self.removal.partId(part.id);
+            self.removal.to(STOCK);
+            self.removal.errors([]);
+            self.removal.saving(false);
+            options.modal(self.REMOVE, "show");
+        };
+
+        self.saveRemove = function () {
+            return request(
+                options.api.take(self.removal.partId(), {to: self.removal.to()}),
+                self.removal,
+                self.REMOVE
+            );
+        };
+
+        // Retiring a spare or bringing a retired part back needs no dialog.
+        self.retire = function (row) {
+            var part = row.part || row;
+            return request(options.api.take(part.id, {to: RETIRED}), null, null);
+        };
+
+        self.restock = function (row) {
+            var part = row.part || row;
+            return request(options.api.take(part.id, {to: STOCK}), null, null);
+        };
+
+        self.deletePart = function (row) {
+            var part = row.part || row;
+            options.confirm({
+                title: t("Delete part"),
+                message: fill(
+                    t(
+                        "%(part)s will be deleted with what it counted. Its number is not given again; tasks on its counters stop."
+                    ),
+                    {part: format.partTitle(part)}
+                ),
+                proceed: t("Delete"),
+                onproceed: function () {
+                    request(options.api.remove(part.id), null, null);
+                }
+            });
+        };
+
+        return self;
+    }
+
+    var api = {
+        NEW_PART: NEW_PART,
+        taskPartId: taskPartId,
+        swapOutOptions: swapOutOptions,
+        swapInOptions: swapInOptions,
+        defaultSwapIn: defaultSwapIn,
+        defaultReplaces: defaultReplaces,
+        swapRequest: swapRequest,
+        createParts: createParts
+    };
+
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = api;
+    }
+    if (root) {
+        root.MaintenanceManagerProPlusParts = api;
+    }
+})(typeof window !== "undefined" ? window : null);

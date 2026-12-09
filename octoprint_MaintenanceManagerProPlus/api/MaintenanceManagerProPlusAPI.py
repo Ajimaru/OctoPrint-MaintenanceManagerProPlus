@@ -10,6 +10,12 @@ from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     FilterNotManual,
     FiltersReadOnly,
 )
+from octoprint_MaintenanceManagerProPlus.services.PartService import (
+    PartNotFound,
+    PartsReadOnly,
+    PartStateError,
+    PartValidationError,
+)
 from octoprint_MaintenanceManagerProPlus.services.TaskService import (
     TaskCompleted,
     TaskNotFound,
@@ -22,6 +28,7 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     FilterValidationError,
     validateFilter,
 )
+from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
@@ -135,6 +142,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "counterUsed": entry["counterUsed"],
             "secondsUsed": entry["secondsUsed"],
             "recurring": entry["recurring"],
+            "partSwap": entry.get("partSwap"),
         }
 
     @staticmethod
@@ -208,10 +216,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         trackingService = getattr(self, "trackingService", None)
         counters = None
         trips = None
+        partMetrics = {}
         if trackingService is not None:
             values, states = trackingService.getCountersAndTrips()
             counters = self.countersPayload(values)
             trips = self.tripsPayload(states)
+            partMetrics = self.partMetrics(values)
         return flask.jsonify(
             {
                 "counters": counters,
@@ -219,6 +229,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
                 "filters": self.filterInfo(),
+                "partMetrics": partMetrics,
                 "maintenanceMode": self.maintenanceModeInfo(),
             }
         )
@@ -480,16 +491,42 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>/done", methods=["POST"])
     def markTaskDone(self, taskId):
         self._requireManage()
+        data = flask.request.get_json(silent=True)
+        swap = data.get("swap") if isinstance(data, dict) else None
+        if swap is not None:
+            return self._markDoneWithSwap(taskId, data, swap)
         try:
-            self.taskService.markDone(
-                taskId, flask.request.get_json(silent=True), self.countersPayload
-            )
+            self.taskService.markDone(taskId, data, self.countersPayload)
         except TaskNotFound:
             return self._errors(["No such task"], 404)
         except TaskCompleted:
             return self._errors(["This one-time task is already completed"])
         except TaskValidationError as error:
             return self._errors(error.messages)
+        return self._tasksResponse()
+
+    def _markDoneWithSwap(self, taskId, data, swap):
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return self._errors(["The tracked parts are not ready yet"], 503)
+        try:
+            with partService.writing():
+                _, result = self.taskService.markDoneWithSwap(
+                    taskId, data, self.countersPayload, partService, swap
+                )
+                partService.applyResult(result)
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        except TaskCompleted:
+            return self._errors(["This one-time task is already completed"])
+        except TaskValidationError as error:
+            return self._errors(error.messages)
+        except PartNotFound:
+            return self._errors(["No such part"], 404)
+        except (PartValidationError, PartStateError) as error:
+            return self._errors(error.messages)
+        except PartsReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
         return self._tasksResponse()
 
     @octoprint.plugin.BlueprintPlugin.route(
@@ -535,3 +572,91 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         limit = max(1, min(LOG_LIMIT_MAX, limit))
         entries = self.taskService.log(limit)
         return flask.jsonify({"log": [self.logPayload(entry) for entry in entries]})
+
+    # ~~ tracked parts
+
+    def _partService(self):
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            flask.abort(503)
+        return partService
+
+    def _partsPayload(self):
+        partService = self._partService()
+        places = partService.places()
+        return {
+            "parts": partService.info(),
+            "places": [
+                {"key": place, "metrics": [metric for metric, _ in placeMetrics(place)]}
+                for place in places
+            ],
+            "canManage": self._canManage(),
+        }
+
+    def _partsResponse(self, status=200, **extra):
+        # Task states and their counters move with the parts.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        body = {**self._partsPayload(), **extra}
+        return flask.make_response(flask.jsonify(body), status)
+
+    def _partChange(self, change, status=200, withId=False):
+        """Runs a part change and answers with the parts, or with the errors.
+
+        withId adds the id of the part change returns (a new part).
+        """
+        try:
+            result = change()
+        except PartNotFound:
+            return self._errors(["No such part"], 404)
+        except (PartValidationError, PartStateError) as error:
+            return self._errors(error.messages)
+        except PartsReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except Exception:
+            self._logger.exception("Changing the tracked parts failed")
+            return self._errors(["The part could not be saved"], 500)
+        if withId:
+            return self._partsResponse(status, id=result["id"])
+        return self._partsResponse(status)
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["GET"])
+    def getParts(self):
+        return flask.jsonify(self._partsPayload())
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["POST"])
+    def createPart(self):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.create(data), 201, withId=True)
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["PUT"])
+    def updatePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.update(partId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["DELETE"])
+    def deletePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        return self._partChange(lambda: partService.delete(partId))
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/parts/<int:partId>/install", methods=["POST"]
+    )
+    def installPart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.install(partId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/parts/<int:partId>/remove", methods=["POST"]
+    )
+    def removePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.remove(partId, data))

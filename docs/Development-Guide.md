@@ -40,6 +40,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points. |
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
+| `services/PartService.py`, `utils/parts.py` | Tracked parts: stock, installs, removals, their places and what each counted. |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
 | `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests start a print. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
@@ -51,7 +52,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
 | `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
-| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, shared MQTT tab. |
+| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts sub-tab, shared MQTT tab. |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
 | `translations/`          | Babel catalogs (see `translations/README.txt`).           |
@@ -119,6 +120,20 @@ flowchart LR
   `chamber` out. `HeaterTime` keeps an interval per source, so neither closes the other's.
 - **Task parts:** tasks and history entries keep their parts as a JSON list in a
   `parts` column (database scheme 14); a damaged list reads as empty.
+- **Tracked parts:** `mmpp_partmodel` (database scheme 15) holds each part: name, `ref`,
+  notes, `status` (`stock`, `installed`, `retired`), `place` while installed and its
+  install `periods` as JSON. An open period keeps the counters of its start (`baseline`,
+  flat like `utils/tasks.triggerValues`, so a past installation date reads them from the
+  usage days); a closed one keeps the full difference (`delta`) and what its place counted
+  (`metrics`). A part's totals add the closed periods' metrics to the open period, by
+  place-independent metric (`printTime`, `heaterTime`, `extrusion`, `travel`, `fanTime`,
+  `toolChanges`, `filamentChanges`; see `utils/parts.placeMetrics`). Tasks count on them as
+  `part:<id>:<metric>`: `TaskService` adds the totals to the counters as `partMetrics`, a
+  part task counts from the installation (reference 0), stops with a retired or deleted
+  part and is projected from the rate of the part's place. A deleted part keeps its row
+  (`deleted` set), so its number is never given again. A swap writes both parts, moves the
+  tasks on the old part (`reference` 0) and, from *Done*, the task and its history entry
+  (`partSwap` column of `mmpp_maintenancelogmodel`) in one transaction.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
   refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
@@ -166,6 +181,7 @@ PrintJobHistoryExtended to keep with the job:
 | `startedAt`, `endedAt` | Unix timestamps of the job |
 | `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres) |
 | `tasks` | open tasks the print moved: `id`, `name`, `counter`, `before` and `after` with `progress`, `status` and `counterProgress` |
+| `parts` | tracked parts installed at the end of the print with what it added: `id`, `name`, `ref`, `place`, `metrics` (only values above zero); reports from before scheme 15 have none |
 
 In the browser, `window.MaintenanceManagerProPlusReport.text(report)` turns a report into
 translated plain text with the user's display units. Travel that a Bambu or Moonraker
@@ -207,6 +223,7 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
   "filters": [
     {"id": "1", "name": "HEPA", "place": "lid", "source": "manual", "ref": null, "manual": true, "running": true}
   ],
+  "partMetrics": {"3": {"printTime": 72000.0, "heaterTime": 81000.0, "extrusion": 1250400.0}},
   "maintenanceMode": {"active": false, "since": 1764421920.0, "user": "admin"}
 }
 ```
@@ -219,6 +236,7 @@ printer setup with its role (`part`, `hotend`, `aux`, `chamber` or `other`) and 
 which name the fans in the UI. `filters` lists the air filters with their source (`fan`,
 `heater`, `print`, `pandaBreath`, `printerCounter` or `manual`, and `ref` naming the fan or
 heater), `manual` (the switch, `null` for other sources) and whether each one `running`.
+`partMetrics` holds the totals of every tracked part by its number.
 Changes reach the browser as plugin messages with the same `counters`, `trips`, `active`,
 `fans` and `filters`, at most once a second. With the
 *Manage maintenance* permission, `POST /trips/<a|b>/reset` starts a trip from zero again and
@@ -335,6 +353,22 @@ its run time. With *Manage maintenance*, `POST /filters/<id>/manual` with `{"on"
 switches a filter run by hand and answers with `filters`. Invalid input gives `400`, an
 unknown filter `404`, unreadable stored counters `409`.
 
+Tracked parts: `GET /parts` (logged-in users) answers `parts`, `places` (each `key` with
+the `metrics` it counts) and `canManage`. Each part has `id`, `name`, `ref`, the note
+fields, `status`, `place`, `lastPlace`, `installedAt` (open period), `added`, `periods`
+(`place`, `from`, `to`, `metrics`), `totals` by metric and `metrics`, the ones shown. With
+*Manage maintenance*: `POST /parts` adds one (`name`, `ref`, notes; optional `place` to
+install it and `installedAt` as a Unix timestamp; the answer adds `id`), `PUT /parts/<id>`
+changes name, `ref` and notes, `DELETE /parts/<id>` deletes one, `POST
+/parts/<id>/install` installs or moves one (`place`, optional `replaces` with
+`replacedTo` `retired` or `stock` and `moveTasks`) and `POST /parts/<id>/remove` with
+`{"to": "stock"}` or `"retired"` takes one out. `POST /tasks/<id>/done` takes an optional
+`swap`: `out` (an installed part), `in` (a part in stock, or `"new"` for a new part with
+the old one's name and `ref`) and `outTo`; the history entry keeps it as `partSwap`
+(`place`, `outTo`, `out` and `in` with `id` and `name`). Each part change answers with
+the parts as `GET /parts`; invalid input or a state that does not allow it gives `400`, an
+unknown part `404`, unreadable stored counters `409`.
+
 Maintenance mode: `GET /maintenancemode` (logged-in users) answers `maintenanceMode`
 (`active`, `since` as a Unix timestamp of the last switch, `user`) and `canManage`; the
 same `maintenanceMode` is part of `GET /counters`. `POST /maintenancemode` with
@@ -348,7 +382,8 @@ The server pushes to the browsers with `send_plugin_message`:
 
 | Key | When | Content |
 | --- | --- | --- |
-| `counters`, `trips`, `active`, `fans`, `filters` | counters changed or an air filter started or stopped (at most once a second) | as in `GET /counters` |
+| `counters`, `trips`, `active`, `fans`, `filters`, `partMetrics` | counters changed or an air filter started or stopped (at most once a second) | as in `GET /counters` |
+| `parts` | a tracked part was added, changed, installed, removed or deleted | as in `GET /parts` |
 | `tasks` | task states changed | as in `GET /tasks` |
 | `alerts` | a task became due soon or due | `id`, `name`, `status`, `previous`, `alertedAt` |
 | `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |

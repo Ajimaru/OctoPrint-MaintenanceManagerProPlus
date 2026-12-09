@@ -175,7 +175,8 @@
 /* Room for name and part number side by side; small screens keep the full-width dialog. */
 @media (min-width: 768px) {
     #mmpp_task_dialog,
-    #mmpp_done_dialog {
+    #mmpp_done_dialog,
+    #mmpp_part_dialog {
         width: 700px;
         margin-left: -350px;
     }
@@ -776,4 +777,94 @@
     display: block;
     color: #999;
     font-size: 90%;
+}
+
+/* Parts sub-tab: number, name and part number, where it is, its totals. */
+.mmpp-parts-toolbar {
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+}
+
+.mmpp-parts-toolbar label,
+.mmpp-parts-toolbar select {
+    margin: 0;
+}
+
+/* The button keeps to the right, the filter to the left. */
+.mmpp-parts-toolbar .btn {
+    margin-left: auto;
+}
+
+.mmpp-part-table td {
+    vertical-align: middle;
+}
+
+.mmpp-part-table .mmpp-part-number {
+    margin-right: 2px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+}
+
+.mmpp-part-table .mmpp-part-title {
+    font-weight: bold;
+}
+
+/* One line; the full part number or link shows on hover. */
+.mmpp-part-table .mmpp-part-ref {
+    display: block;
+    max-width: 260px;
+    overflow: hidden;
+    font-size: 90%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mmpp-part-table .mmpp-part-where {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-since {
+    white-space: nowrap;
+}
+
+.mmpp-part-table .mmpp-part-status {
+    margin-right: 2px;
+    font-weight: normal;
+}
+
+.mmpp-part-table .mmpp-part-metrics {
+    font-size: 90%;
+    white-space: nowrap;
+}
+
+.mmpp-part-table .mmpp-part-value {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Retired parts read dimmed, in light and dark themes alike. */
+.mmpp-part-table tr.mmpp-part-retired td {
+    opacity: 0.65;
+}
+
+.mmpp-history-swap {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-swap select {
+    margin-bottom: 0;
+}
+
+.mmpp-swap-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.mmpp-swap-details label {
+    margin: 0;
 }

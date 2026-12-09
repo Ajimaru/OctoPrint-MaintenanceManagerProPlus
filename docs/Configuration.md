@@ -179,12 +179,13 @@ by hand can be switched.
 
 The plugin adds the permission **Manage maintenance** (by default the admins group, see
 OctoPrint's *Access Control*). It is needed to add, change, delete or complete tasks, to
-reset the trips and to switch air filters run by hand. Adding, changing and deleting air
+add, install, remove and delete tracked parts, to reset the trips and to switch air filters
+run by hand. Adding, changing and deleting air
 filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
-logged-in user sees the counters and the tasks.
+logged-in user sees the counters, the tasks and the parts.
 
 ## Storage
 
-The counters, tasks and history are kept in an SQLite database,
+The counters, tasks, parts and history are kept in an SQLite database,
 `data/MaintenanceManagerProPlus/maintenanceManagerProPlus.db` inside OctoPrint's base folder
 (`~/.octoprint` on OctoPi). It is part of OctoPrint's backup.

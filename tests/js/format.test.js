@@ -78,7 +78,8 @@ const LABELS = {
     axisZ: "Z axis",
     extruder: "Extruder",
     toolChanges: "Tool changes",
-    filamentChanges: "Filament changes"
+    filamentChanges: "Filament changes",
+    prints: "Prints"
 };
 
 function rows(counters, timeFormat) {
@@ -428,6 +429,16 @@ test("trigger counters are times or distances", () => {
     assert.equal(format.counterKind("fan:e1_fan"), "time");
     assert.equal(format.counterKind("axisX"), "distance");
     assert.equal(format.counterKind("extrusion"), "distance");
+});
+
+test("the prints are a count, shown last once counted", () => {
+    assert.equal(format.counterKind("prints"), "count");
+    assert.equal(format.counterKind("part:3:prints"), "count");
+    assert.equal(format.counterLabel("prints", {prints: "Prints"}), "Prints");
+    const plain = rows(COUNTERS);
+    const shown = rows(Object.assign({prints: 12}, COUNTERS));
+    assert.equal(shown.length, plain.length + 1);
+    assert.deepEqual(shown[shown.length - 1], {label: "Prints", text: "12"});
 });
 
 test("tool and filament changes are counts", () => {
@@ -1568,6 +1579,7 @@ const REPORT_OPTIONS = {
         noWear: "Nothing counted",
         tasks: "Maintenance tasks",
         noTasks: "No task moved",
+        buildPlate: "Build plate",
         statuses: {ok: "Planned", soon: "Due soon", due: "Due"}
     }
 };
@@ -1621,6 +1633,35 @@ test("the job report lists only what the print counted", () => {
             "Maintenance tasks",
             "  Clean nozzle: 45 % → 90 %, Planned → Due soon",
             "  Lube rods: 20 % → 25 %, Planned"
+        ].join("\n")
+    );
+});
+
+test("the job report names the plate and the print it counted", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({prints: "Prints"}, REPORT_OPTIONS.labels)
+    });
+    const text = format.jobReportText(
+        {
+            job: {status: "success"},
+            counters: {printTime: 0, prints: 1, extrusion: [0]},
+            tasks: [],
+            buildPlate: {bedType: "Textured PEI Plate", plateRef: "#2", status: "match"}
+        },
+        options
+    );
+
+    assert.equal(
+        text,
+        [
+            "Result: Finished",
+            "Build plate: Textured PEI Plate, #2",
+            "",
+            "Wear",
+            "  Prints: 1",
+            "",
+            "Maintenance tasks",
+            "  No task moved"
         ].join("\n")
     );
 });

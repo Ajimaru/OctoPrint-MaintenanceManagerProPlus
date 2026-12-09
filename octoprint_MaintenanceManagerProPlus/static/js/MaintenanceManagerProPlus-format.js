@@ -148,10 +148,12 @@
     var EXTRUSION_PREFIX = "extrusion:";
     var TOOL_CHANGES_PREFIX = "toolChanges:";
     var FILAMENT_CHANGES = "filamentChanges";
+    var PRINTS = "prints";
     var PART_PREFIX = "part:";
     // What a tracked part counts, in display order (utils/parts.py METRICS).
     var PART_METRICS = [
         "printTime",
+        "prints",
         "heaterTime",
         "extrusion",
         "travel",
@@ -172,7 +174,11 @@
 
     /** Part metrics are times (seconds), distances (millimetres) or counts. */
     function metricKind(metric) {
-        if (metric === "toolChanges" || metric === "filamentChanges") {
+        if (
+            metric === "toolChanges" ||
+            metric === "filamentChanges" ||
+            metric === PRINTS
+        ) {
             return "count";
         }
         if (metric === "extrusion" || metric === "travel") {
@@ -344,7 +350,8 @@
         return entry.place ? entry.name + " (" + entry.place + ")" : entry.name;
     }
 
-    // The counters to show, times first, then distances and counts; each with its key
+    // The counters to show, times first, then distances and counts, the prints last;
+    // each with its key
     // and how to read its value. active lists the counted keys (printer setup): only
     // those show, heaters included before they are reported. Without it heaters appear
     // once the printer has reported them. Hotends and extruders are numbered from 1
@@ -518,6 +525,16 @@
                 });
             }
         }
+        if (Array.isArray(active) || counters.prints !== undefined) {
+            specs.push({
+                key: PRINTS,
+                label: labels.prints,
+                kind: "count",
+                value: function (values) {
+                    return values.prints || 0;
+                }
+            });
+        }
         return specs.filter(function (spec) {
             return counted(spec.key);
         });
@@ -686,7 +703,11 @@
         ) {
             return "time";
         }
-        if (key === FILAMENT_CHANGES || toolChangesIndex(key) !== null) {
+        if (
+            key === FILAMENT_CHANGES ||
+            key === PRINTS ||
+            toolChangesIndex(key) !== null
+        ) {
             return "count";
         }
         return "distance";
@@ -725,6 +746,7 @@
     function counterLabel(key, labels, tools) {
         var fixed = {
             printTime: labels.printTime,
+            prints: labels.prints,
             axisX: labels.axisX,
             axisY: labels.axisY,
             axisZ: labels.axisZ,
@@ -1322,6 +1344,7 @@
                     ref: String(part.ref || ""),
                     link: partLink(part.ref),
                     notes: part.notes || "",
+                    plateText: (part.bedTypes || []).join(", "),
                     status: part.status,
                     statusText: statuses[part.status] || part.status,
                     installed: installed,
@@ -1722,6 +1745,12 @@
         }
         if (report.endedAt) {
             lines.push(texts.ended + ": " + options.dateText(report.endedAt));
+        }
+        // The plate the print file asked for; older reports have none.
+        var plate = report.buildPlate || {};
+        var asked = [plate.bedType, plate.plateRef].filter(Boolean);
+        if (asked.length && texts.buildPlate) {
+            lines.push(texts.buildPlate + ": " + asked.join(", "));
         }
 
         var counters = report.counters || {};

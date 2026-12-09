@@ -19,6 +19,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     HEATER_PREFIX,
     MOTOR_PREFIX,
     PART_PREFIX,
+    PRINTS,
     counterValue,
     extrusionIndex,
     extrusionKey,
@@ -39,8 +40,10 @@ TRAVEL = "travel"
 FAN_TIME = "fanTime"
 TOOL_CHANGES = "toolChanges"
 FILAMENT_CHANGES_METRIC = "filamentChanges"
+PRINTS_METRIC = "prints"
 METRICS = (
     PRINT_TIME,
+    PRINTS_METRIC,
     HEATER_TIME,
     EXTRUSION,
     TRAVEL,
@@ -58,6 +61,9 @@ TOOL_PLACE = re.compile(r"^tool(0|[1-9]\d*)$")
 
 NAME_MAX_LENGTH = 100
 REF_MAX_LENGTH = 300
+# Slicer plate types a build plate stands for (utils/buildplate.py).
+BED_TYPES_MAX = 10
+BED_TYPE_MAX_LENGTH = 60
 
 
 class PartValidationError(ValueError):
@@ -111,28 +117,28 @@ def toolPlaceIndex(place):
 
 def placeMetrics(place):
     """(metric, counter key) pairs a place counts, in display order."""
+    printed = [(PRINT_TIME, "printTime"), (PRINTS_METRIC, PRINTS)]
     index = toolPlaceIndex(place)
     if index is not None:
-        return [
-            (PRINT_TIME, "printTime"),
+        return printed + [
             (HEATER_TIME, "%stool%d" % (HEATER_PREFIX, index)),
             (EXTRUSION, extrusionKey(index)),
             (TOOL_CHANGES, toolChangesKey(index)),
         ]
     if place == PLACE_BED:
-        return [(PRINT_TIME, "printTime"), (HEATER_TIME, HEATER_PREFIX + "bed")]
+        return printed + [(HEATER_TIME, HEATER_PREFIX + "bed")]
     if place == PLACE_CHAMBER:
-        return [(PRINT_TIME, "printTime"), (HEATER_TIME, HEATER_PREFIX + "chamber")]
+        return printed + [(HEATER_TIME, HEATER_PREFIX + "chamber")]
     if place in AXIS_PLACES:
-        return [(PRINT_TIME, "printTime"), (TRAVEL, place)]
+        return printed + [(TRAVEL, place)]
     if isinstance(place, str) and place.startswith(MOTOR_PREFIX):
-        return [(PRINT_TIME, "printTime"), (TRAVEL, place)]
+        return printed + [(TRAVEL, place)]
     if isinstance(place, str) and place.startswith(FAN_PREFIX):
         return [(FAN_TIME, place)]
     if place == PLACE_FILAMENT_CHANGER:
-        return [(PRINT_TIME, "printTime"), (FILAMENT_CHANGES_METRIC, FILAMENT_CHANGES)]
+        return printed + [(FILAMENT_CHANGES_METRIC, FILAMENT_CHANGES)]
     if place == PLACE_PRINTER:
-        return [(PRINT_TIME, "printTime")]
+        return printed
     return []
 
 
@@ -167,9 +173,9 @@ def placesFrom(keys):
             index = toolPlaceIndex(key[len(HEATER_PREFIX) :])
             if index is not None:
                 tools.add(index)
+    # Every printer has a bed, heated or not; a build plate lies on it.
     places = [PLACE_PRINTER] + ["tool%d" % index for index in sorted(tools)]
-    if HEATER_PREFIX + "bed" in keySet:
-        places.append(PLACE_BED)
+    places.append(PLACE_BED)
     if HEATER_PREFIX + "chamber" in keySet:
         places.append(PLACE_CHAMBER)
     places += [axis for axis in AXIS_PLACES if axis in keySet]
@@ -202,6 +208,22 @@ def periodMetrics(place, current, baseline):
             continue
         value = counterValue(current, key)
         if value is None:
+            continue
+        base = baseline.get(key)
+        result[metric] = max(value - (base if _isNumber(base) else 0.0), 0.0)
+    return result
+
+
+def flatPeriodMetrics(place, values, baseline, heads):
+    """periodMetrics between two flat value sets (utils/tasks.py triggerValues), such
+    as the counters saved for a past day; heads is the number of tool heads."""
+    baseline = baseline or {}
+    result = {}
+    for metric, key in placeMetrics(place):
+        if metric == TOOL_CHANGES and heads < 2:
+            continue
+        value = (values or {}).get(key)
+        if not _isNumber(value):
             continue
         base = baseline.get(key)
         result[metric] = max(value - (base if _isNumber(base) else 0.0), 0.0)
@@ -315,7 +337,7 @@ def jobParts(parts, baseline, final):
 
 
 def validatePart(data, places=None, now=None, isNew=False):
-    """Checks a submitted part; returns name, ref and the note fields.
+    """Checks a submitted part; returns name, ref, the note fields and bedTypes.
 
     A new part also takes where it goes: place (None keeps it in stock) and
     installedAt, the Unix time it was installed (defaults to now, never later).
@@ -350,6 +372,9 @@ def validatePart(data, places=None, now=None, isNew=False):
         "notesDelta": notesDelta,
         "notesHtml": notesHtml,
     }
+    # Left as it is when a change does not send it.
+    if isNew or "bedTypes" in data:
+        fields["bedTypes"] = validateBedTypes(data.get("bedTypes"), errors)
     if isNew:
         place = data.get("place") or None
         if place is not None and (
@@ -374,8 +399,34 @@ def validatePart(data, places=None, now=None, isNew=False):
     return fields
 
 
-def validateInstall(data, places):
-    """Checks an install request: place, the part it replaces and where that goes."""
+def validateBedTypes(value, errors):
+    """The plate types of a part: trimmed text, each once (case ignored)."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        errors.append("The plate types must be a list of text")
+        return []
+    result = []
+    seen = set()
+    for item in value:
+        item = item.strip()
+        if not item or item.casefold() in seen:
+            continue
+        if len(item) > BED_TYPE_MAX_LENGTH:
+            errors.append(
+                "A plate type is longer than {} characters".format(BED_TYPE_MAX_LENGTH)
+            )
+            continue
+        seen.add(item.casefold())
+        result.append(item)
+    if len(result) > BED_TYPES_MAX:
+        errors.append("A part takes at most {} plate types".format(BED_TYPES_MAX))
+    return result
+
+
+def validateInstall(data, places, now=None):
+    """Checks an install request: place, the part it replaces and where that goes,
+    and installedAt, the Unix time a part from stock was installed (None: now)."""
     if not isinstance(data, dict):
         raise PartValidationError(["The request must be a JSON object"])
     errors = []
@@ -390,6 +441,7 @@ def validateInstall(data, places):
     if not isinstance(moveTasks, bool):
         errors.append("moveTasks must be true or false")
         moveTasks = False
+    installedAt = _installedAt(data.get("installedAt"), now, errors)
     if errors:
         raise PartValidationError(errors)
     return {
@@ -397,7 +449,21 @@ def validateInstall(data, places):
         "replaces": replaces,
         "replacedTo": replacedTo,
         "moveTasks": moveTasks and replaces is not None,
+        "installedAt": installedAt,
     }
+
+
+def _installedAt(value, now, errors):
+    """An installation date as a Unix timestamp, not in the future; None stays None."""
+    if value is None:
+        return None
+    if not _isNumber(value) or value <= 0:
+        errors.append("The installation date must be a Unix timestamp")
+        return None
+    if now is not None and value > now + 60:
+        errors.append("The installation date lies in the future")
+        return None
+    return float(value)
 
 
 def validateRemove(data):

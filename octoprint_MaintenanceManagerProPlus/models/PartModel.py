@@ -25,5 +25,7 @@ class PartModel(BaseModel):
     place = CharField(null=True)
     # Install periods as JSON (utils/parts.py): place, from, to, baseline, delta, metrics.
     periods = TextField(default="[]")
+    # Slicer plate types a build plate stands for, as JSON (utils/buildplate.py).
+    bedTypes = TextField(default="[]")
     deleted = DateTimeField(null=True)
     updated = DateTimeField(default=datetime.datetime.now)

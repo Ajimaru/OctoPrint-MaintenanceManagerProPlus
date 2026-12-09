@@ -41,8 +41,12 @@ was last read; **Detect again** reads the connected printer once more.
 | External chamber heater | Auto | Panda Breath, DragonBreath, other or not present |
 | Chamber heater | Auto | which heater's on-time counts as the chamber heater (see below) |
 | Air filter | Auto | present or not present; *Not present* hides the suggested air filters, filters you added stay |
+| Tool heads | – | shown only: the number of heads from the printer profile (one for a shared nozzle); Klipper and Bambu printers confirm it or show what they report |
+| Heated bed | – | shown only: present or not, from the printer profile; Klipper printers confirm it or show what they report |
 
-*Auto* takes the detected value. A part that nothing reports, such as an air filter on a
+*Auto* takes the detected value. Tool heads and the heated bed are set in OctoPrint's
+printer profile (Settings → Printer Profiles); a printer that reports otherwise gets a
+warning at the top of the tab. A part that nothing reports, such as an air filter on a
 serial printer, counts as not present. A filament changer chosen here counts once the
 settings are saved; on a printer with several tool heads it has no counter.
 
@@ -65,9 +69,22 @@ printer:
 A heater picked for another printer stays set; the tab marks it as not on this printer and
 nothing is counted until it is there again.
 
+### Build plate
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Detection | Warn until the plate is swapped | *Off* does not read the print file; *Warn* shows a lasting browser notice when the file asks for another plate than the installed one; *Swap automatically* installs that plate for the print |
+| Use the plate type of the slicer | on | takes the plate type OrcaSlicer and Bambu Studio write; off, only the mark `mmpp_plate` counts |
+
+Below the settings the tab shows the installed plates and what the last print
+file asked for. The plates themselves are parts (Maintenance tab → *Parts*); see
+[Build plates](User-Guide.md#build-plates) for how a file names its plate and what to set
+in each slicer.
+
 ### Parts and counters
 
 Every counter can be switched off here; the tab tells how many tasks use each counter.
+The whole printer has *Print time* and *Prints*, the number of prints started.
 
 - Part cooling and hotend fans are counted from the start; every other fan (chamber,
   exhaust, mainboard, …) starts switched off.

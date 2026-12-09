@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime
 
-from octoprint_MaintenanceManagerProPlus.utils import sdprint
+from octoprint_MaintenanceManagerProPlus.utils import sdprint, slicerplate
 
 STORAGE_PRINTER = "printer"
 
@@ -213,6 +213,11 @@ class SdUploadService:
                 changer,
                 motorModel=self._trackingService.motorModel(),
             )
+            # The card cannot hand the file back, so the plate is read now.
+            try:
+                analysis["plate"] = slicerplate.readPlateInfo(entry["copyPath"])
+            except Exception:
+                self._logger.exception("Could not read the build plate of %s", path)
         except Exception:
             self._logger.exception("Could not analyse the upload %s", path)
             with self._lock:

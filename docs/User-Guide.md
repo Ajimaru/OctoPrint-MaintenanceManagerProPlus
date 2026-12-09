@@ -28,6 +28,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Counter | What it adds up |
 | --- | --- |
 | Print time | all prints from start to end or cancel; pauses are not counted |
+| Prints | how many prints started, finished or not |
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
 | Fan run time | how long each fan ran at any speed above zero, printing or not |
 | Air filter run time | how long each air filter you added ran, by the source you chose for it (see below) |
@@ -235,14 +236,16 @@ at a place, or retired. While it is installed it counts what its place counts:
 
 | Place | Counts |
 | --- | --- |
-| Tool head | print time, the hotend heater's time, extrusion, tool changes (several heads) |
-| Heated bed, heated chamber | print time (bed), the heater's time |
-| X, Y, Z axis, motor | print time, travel |
+| Tool head | print time, prints, the hotend heater's time, extrusion, tool changes (several heads) |
+| Bed | print time, prints, with a heated bed also the bed heater's time |
+| Heated chamber | print time, prints, the heater's time |
+| X, Y, Z axis, motor | print time, prints, travel |
 | Fan | the fan's run time |
-| Filament changer | print time, filament changes |
-| Whole printer | print time |
+| Filament changer | print time, prints, filament changes |
+| Whole printer | print time, prints |
 
-The places come from the counters of the [printer setup](Configuration.md#printer-setup).
+The places come from the counters of the [printer setup](Configuration.md#printer-setup);
+the bed is always there, heated or not.
 A part's totals add up over every time it was installed, wherever that was: a nozzle moved
 from the first to the second tool head keeps its extrusion. A part in stock or retired
 keeps what it counted.
@@ -255,6 +258,7 @@ keeps what it counted.
 | --- | --- |
 | Name | such as `Nozzle 0.4 hardened`; names of tasks and parts are offered while typing |
 | Part number or link | optional; `http://` and `https://` links open in a new tab |
+| Build plate | marks the part as a build plate, with the slicer plate types it stands for (see [Build plates](#build-plates)) |
 | Where | new parts only: in stock as a spare, or installed at a place |
 | Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
 | Notes | formatted like the task notes |
@@ -263,7 +267,11 @@ The buttons of a row (their names show on hover):
 
 - *Install it at a place* (a spare) or *Move it to another place* (an installed part) puts
   it at a place. It can replace a part installed there, which is retired or goes back to
-  stock.
+  stock. A spare takes *Installed on*: a past day counts from the counters saved at the
+  start of that day, and a part it replaces leaves on that day too (not before it was
+  installed itself). Installs of the spare after that day are replaced, and so is one at
+  the same place that ran on that day: to correct the installation date of a part, take it
+  out to stock and install it again with the right date, earlier or later.
 - *Replace it with a spare part* picks a spare that takes an installed part's place.
 - *Remove it* takes an installed part out, to stock or retired; a spare can be retired, a
   retired part brought back to stock.
@@ -280,6 +288,63 @@ stock or installed counts, such as `#1 Nozzle 0.4: Extrusion`. Such a task count
 the part's installation, so "replace the nozzle after 2 km of filament" also counts what
 the nozzle extruded before the task was added. The schedule projects it from the use of
 the part's place. A task on a retired or deleted part stops counting.
+
+### Build plates
+
+A build plate is a part with the plate types it stands for: tick *This part is a build
+plate* in the part dialog, then the plate types of OrcaSlicer and Bambu Studio that fit it,
+or type your own (comma separated), and install it at the bed; ticking the box picks the
+bed for a new part. Every printer has the bed place, heated or not. A plate counts prints
+and print time, with a heated bed also the bed heater's time; a print with the bed off in
+the slicer adds no heater time. So a task such as "clean the textured plate every 30
+prints" can count on it.
+
+At every print start the plugin reads which plate the print file was sliced for and
+compares it with the installed plate:
+
+1. **The slicer's plate type** (`; curr_bed_type = Textured PEI Plate`), written by
+   OrcaSlicer, Bambu Studio and their forks (Snapmaker Orca, Elegoo, …). It always wins,
+   unless it is switched off in the [settings](Configuration.md#build-plate).
+2. **Your own mark** `mmpp_plate`, written by the slicer from a custom G-code or a note
+   (see below). It picks among several plates of the slicer's plate type, and it stands in
+   for slicers without plate types. Its value is a part number (`#3`), a part name or a
+   plate type. A mark that names a plate of another type is ignored and logged.
+
+What happens then is set in the [settings](Configuration.md#build-plate):
+
+- **Warn** (the default): a lasting browser notice says which plate the file asks for and
+  which is installed. It stays, also after a reload, until that plate is installed (Parts
+  sub-tab), a later print matches, or a user with the manage permission clicks *Ignore*.
+- **Swap automatically**: the plate the file asks for is installed from stock at the old
+  plate's place (else the bed), the old plate goes to stock, both
+  as of the print's start, so the print already counts for the
+  new plate. Tasks stay with their plates. If the swap is not possible, it warns instead.
+- **Off**: the print file is not read.
+
+Nothing happens when no part is a build plate, when the file asks for no plate, or when
+several plates fit and none of them is installed; the settings show what the last print
+asked for.
+
+The file is read where the plugin has it anyway: from OctoPrint's storage on a serial
+printer, from the upload for prints from its SD card, and from the file fetched for the
+travel counters on Bambu and Moonraker (for a Bambu project, the G-code of the printed
+plate).
+
+#### Slicer setup
+
+| Slicer | What to do |
+| --- | --- |
+| OrcaSlicer, Snapmaker Orca, other Orca forks | Printer settings → *Basic information*: turn on *Support multi bed types*, then pick the plate type of each plate in the slicer. Without that option the file only carries the profile's default type, which the plugin ignores. |
+| Bambu Studio | Nothing: pick the plate type in the slicer. |
+| PrusaSlicer, SuperSlicer | Printer Settings → *Custom G-code* → *Start G-code*: add `; mmpp_plate = Textured PEI Plate` (or `; mmpp_plate = #3`). Use one printer preset per plate, or put the line into the filament's start G-code. |
+| Cura | Preferences → Printers → *Machine Settings* → *Start G-code*: add `;mmpp_plate=Textured PEI Plate`. |
+| Any other slicer | Add a comment line `; mmpp_plate = <value>` to the start G-code. |
+
+To tell two plates of the same type apart in an Orca-type slicer, add the mark to the
+profile that goes with the plate, either as a line `; mmpp_plate = #3` in the *Machine start
+G-code* or the filament's *Start G-code*, or as `mmpp_plate=#3` in the printer, filament or
+process notes. The part dialog shows the line with the plate's number. The mark is read in
+any spelling: `; MMPP_PLATE: Satin` works as well.
 
 ### Task history
 

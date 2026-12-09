@@ -448,6 +448,9 @@ class PrinterSetupService:
                 "heatedChamber": bool(profile.get("heatedChamber")),
             },
             "properties": setup.propertiesPayload(facts),
+            # What the printer reports itself (Klipper), None where it cannot tell.
+            "heatedBedDetected": facts.get("heatedBed"),
+            "toolsDetected": facts.get("tools"),
             "chamberHeater": setup.chamberHeaterPayload(facts, overrides, profile),
             "fans": setup.fanList(facts, profile),
             "parts": setup.buildParts(

@@ -160,6 +160,108 @@ def test_a_part_older_than_the_tracking_counts_everything(make):
     assert parts.info()[0]["totals"]["heaterTime"] == 5000.0
 
 
+def backdate(parts, tmp_path, monkeypatch, values):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    monkeypatch.setattr(database, "loadUsageBefore", lambda moment: dict(values))
+    parts._database = database
+
+
+def test_a_spare_installed_since_a_past_day_swaps_on_that_day(
+    make, tracking, clock, tmp_path, monkeypatch
+):
+    parts, _ = make()
+    tracking.add(heaterTime={"bed": 500})
+    clock.value = NOW - 10 * DAY
+    old = parts.create({"name": "PEI", "place": "bed"})
+    spare = parts.create({"name": "Glass"})
+    clock.value = NOW
+    tracking.add(heaterTime={"bed": 3000})
+    backdate(parts, tmp_path, monkeypatch, {"heater:bed": 1500.0, "printTime": 2000.0})
+
+    parts.install(
+        spare["id"],
+        {
+            "place": "bed",
+            "replaces": old["id"],
+            "replacedTo": "stock",
+            "installedAt": NOW - 5 * DAY,
+        },
+    )
+
+    old, spare = parts.get(old["id"]), parts.get(spare["id"])
+    assert old["status"] == "stock"
+    assert old["periods"][-1]["to"] == NOW - 5 * DAY
+    assert old["periods"][-1]["metrics"]["heaterTime"] == 1000.0
+    assert spare["periods"][-1]["from"] == NOW - 5 * DAY
+    assert parts.info()[1]["totals"]["heaterTime"] == 1500.0
+
+
+def test_a_past_installation_date_must_fit_the_parts(
+    make, tracking, clock, tmp_path, monkeypatch
+):
+    parts, _ = make()
+    old = parts.create({"name": "PEI", "place": "bed"})
+    spare = parts.create({"name": "Glass"})
+    backdate(parts, tmp_path, monkeypatch, {})
+
+    # The part on the bed came after that date.
+    with pytest.raises(PartStateError) as error:
+        parts.install(
+            spare["id"],
+            {"place": "bed", "replaces": old["id"], "installedAt": NOW - DAY},
+        )
+    assert "after the installation date" in error.value.messages[0]
+    # Moving an installed part takes no date.
+    with pytest.raises(PartStateError):
+        parts.install(old["id"], {"place": "printer", "installedAt": NOW - DAY})
+    # A spare still installed elsewhere on that date.
+    clock.value = NOW - 3 * DAY
+    other = parts.create({"name": "Satin", "place": "printer"})
+    clock.value = NOW
+    parts.remove(other["id"], {"to": "stock"})
+    with pytest.raises(PartStateError) as error:
+        parts.install(other["id"], {"place": "bed", "installedAt": NOW - 2 * DAY})
+    assert "still installed elsewhere" in error.value.messages[0]
+
+
+def test_a_later_installation_date_corrects_the_install_at_that_place(
+    make, clock, tmp_path, monkeypatch
+):
+    parts, _ = make()
+    backdate(parts, tmp_path, monkeypatch, {"heater:bed": 1000.0})
+    plate = parts.create(
+        {"name": "Snapmaker", "place": "bed", "installedAt": NOW - 20 * DAY}
+    )
+    parts.remove(plate["id"], {"to": "stock"})
+
+    # It really went on ten days later.
+    parts.install(plate["id"], {"place": "bed", "installedAt": NOW - 10 * DAY})
+
+    periods = parts.get(plate["id"])["periods"]
+    assert [(period["from"], period["to"]) for period in periods] == [
+        (NOW - 10 * DAY, None)
+    ]
+
+
+def test_a_past_installation_date_replaces_the_installs_since(
+    make, clock, tmp_path, monkeypatch
+):
+    parts, _ = make()
+    plate = parts.create({"name": "BIQU", "place": "bed"})
+    clock.value += 600
+    parts.remove(plate["id"], {"to": "stock"})
+    backdate(parts, tmp_path, monkeypatch, {"heater:bed": 1000.0})
+
+    # Installed today by mistake, it really lay there since a past day.
+    parts.install(plate["id"], {"place": "bed", "installedAt": NOW - 30 * DAY})
+
+    periods = parts.get(plate["id"])["periods"]
+    assert len(periods) == 1
+    assert periods[0]["from"] == NOW - 30 * DAY
+    assert periods[0]["to"] is None
+
+
 def test_install_replaces_the_part_there_and_moves_its_tasks(make, tracking, clock):
     parts, tasks = make()
     old = parts.create({"name": "Nozzle", "place": "tool0"})
@@ -388,8 +490,9 @@ def test_places_come_from_the_printer_setup(make, plugin):
     parts, _ = make()
     plugin.activeCounters.return_value = ["printTime", "extrusion", "heater:tool0"]
 
-    assert parts.places() == ["printer", "tool0"]
+    # The bed is there without a bed heater too.
+    assert parts.places() == ["printer", "tool0", "bed"]
     parts.create({"name": "Nozzle", "place": "tool0"})
     plugin.activeCounters.return_value = ["printTime"]
     # An installed part keeps its place even when its counters are switched off.
-    assert parts.places() == ["printer", "tool0"]
+    assert parts.places() == ["printer", "bed", "tool0"]

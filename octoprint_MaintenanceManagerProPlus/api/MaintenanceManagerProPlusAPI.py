@@ -24,6 +24,7 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
 )
+from octoprint_MaintenanceManagerProPlus.utils.buildplate import KNOWN_BED_TYPES
 from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     FilterValidationError,
     validateFilter,
@@ -65,6 +66,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "extrusion": list(values["extrusion"]),
             "toolChanges": list(values.get("toolChanges") or []),
             "filamentChanges": values.get("filamentChanges") or 0,
+            "prints": values.get("prints") or 0,
             "heaterTime": dict(values["heaterTime"]),
             "fanTime": dict(values.get("fanTime") or {}),
             "motorTravel": dict(values.get("motorTravel") or {}),
@@ -267,7 +269,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     def _printerSetupPayload(self):
         taskService = getattr(self, "taskService", None)
         usage = taskService.counterUsage() if taskService is not None else {}
-        return self.setupService.payload(usage)
+        return {**self.setupService.payload(usage), "buildPlate": self.buildPlateInfo()}
 
     def _printerSetupResponse(self, status=200, **extra):
         body = {**self._printerSetupPayload(), **extra}
@@ -573,6 +575,21 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         entries = self.taskService.log(limit)
         return flask.jsonify({"log": [self.logPayload(entry) for entry in entries]})
 
+    # ~~ build plates
+
+    @octoprint.plugin.BlueprintPlugin.route("/buildplate", methods=["GET"])
+    def getBuildPlate(self):
+        return flask.jsonify({"buildPlate": self.buildPlateInfo()})
+
+    @octoprint.plugin.BlueprintPlugin.route("/buildplate/dismiss", methods=["POST"])
+    def dismissBuildPlate(self):
+        self._requireManage()
+        service = getattr(self, "buildPlateService", None)
+        if service is None:
+            flask.abort(503)
+        service.dismiss()
+        return flask.jsonify({"buildPlate": self.buildPlateInfo()})
+
     # ~~ tracked parts
 
     def _partService(self):
@@ -591,6 +608,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                 for place in places
             ],
             "canManage": self._canManage(),
+            "knownBedTypes": list(KNOWN_BED_TYPES),
         }
 
     def _partsResponse(self, status=200, **extra):

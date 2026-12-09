@@ -149,7 +149,8 @@ test("a new part goes to stock or is installed since a date", async () => {
         ref: "GT2",
         notes: "n",
         notesDelta: "d",
-        notesHtml: "h"
+        notesHtml: "h",
+        bedTypes: []
     });
     parts.editor.installed(true);
     parts.editor.place("tool0");
@@ -161,6 +162,94 @@ test("a new part goes to stock or is installed since a date", async () => {
     assert.equal(create[1].installedAt, 1000);
     assert.deepEqual(modals.pop(), ["editor", "hide"]);
     assert.ok(calls.some((call) => call[0] === "changed"));
+});
+
+test("a build plate sends its plate types, known ones first", () => {
+    const {parts} = make();
+    parts.apply({knownBedTypes: ["Cool Plate", "Textured PEI Plate"]});
+
+    parts.showEditor({
+        id: 7,
+        name: "Satin",
+        ref: "",
+        bedTypes: ["textured pei plate", "Satin"]
+    });
+    assert.equal(parts.editor.plate(), true);
+    assert.deepEqual(parts.editor.bedTypes(), ["Textured PEI Plate"]);
+    assert.equal(parts.editor.otherBedTypes(), "Satin");
+    assert.equal(parts.editor.plateMark(), "; mmpp_plate = #7");
+
+    parts.editor.otherBedTypes("Satin, satin , Smooth,");
+    assert.deepEqual(parts.editorRequest().bedTypes, [
+        "Textured PEI Plate",
+        "Satin",
+        "Smooth"
+    ]);
+    // No longer a plate: its types go.
+    parts.editor.plate(false);
+    assert.deepEqual(parts.editorRequest().bedTypes, []);
+
+    parts.showEditor(null);
+    assert.equal(parts.editor.plate(), false);
+    assert.equal(parts.editor.plateMark(), "");
+});
+
+test("a build plate goes on the bed and replaces the plate lying there", () => {
+    const {parts} = make();
+
+    parts.showEditor(null);
+    assert.equal(parts.editor.place(), "printer");
+    parts.editor.plate(true);
+    assert.equal(parts.editor.place(), "bed");
+
+    const places = [{value: "printer"}, {value: "bed"}];
+    const plate = {id: 9, name: "Glass", bedTypes: ["Glass"], status: "stock"};
+    assert.equal(partsModule.defaultPlace(plate, places), "bed");
+    assert.equal(partsModule.defaultPlace({id: 8, name: "Belt"}, places), "printer");
+    assert.equal(
+        partsModule.defaultPlace(Object.assign({lastPlace: "printer"}, plate), places),
+        "printer"
+    );
+    const lying = {
+        id: 4,
+        name: "PEI",
+        status: "installed",
+        place: "bed",
+        bedTypes: ["x"]
+    };
+    assert.equal(partsModule.defaultReplaces([lying], "bed", "Glass", 9, true), 4);
+    assert.equal(partsModule.defaultReplaces([lying], "bed", "Glass", 9, false), null);
+});
+
+test("a spare can be installed since a past day, a move cannot", () => {
+    const {parts} = make();
+
+    parts.showInstall(parts.find(2));
+    assert.equal(parts.install.fromStock(), true);
+    assert.equal(parts.install.installedOn(), "2026-12-09");
+    parts.install.place("tool0");
+    // Today means now: no date is sent.
+    assert.equal(parts.installRequest().installedAt, undefined);
+    parts.install.installedOn("2026-11-01");
+    assert.equal(parts.installRequest().installedAt, 1000);
+
+    parts.showInstall(parts.find(1));
+    assert.equal(parts.install.fromStock(), false);
+    parts.install.installedOn("2026-11-01");
+    assert.equal(parts.installRequest().installedAt, undefined);
+});
+
+test("plate types split into known and own ones and join without doubles", () => {
+    const known = ["Cool Plate", "High Temp Plate"];
+
+    assert.deepEqual(partsModule.splitBedTypes(["high temp plate", "Glass"], known), {
+        known: ["High Temp Plate"],
+        other: ["Glass"]
+    });
+    assert.deepEqual(partsModule.joinBedTypes(["Cool Plate"], " glass, COOL PLATE,"), [
+        "Cool Plate",
+        "glass"
+    ]);
 });
 
 test("an edit sends no place and keeps the dialog open on errors", async () => {

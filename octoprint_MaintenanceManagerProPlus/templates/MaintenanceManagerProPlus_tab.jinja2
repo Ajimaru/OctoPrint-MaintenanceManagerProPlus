@@ -268,6 +268,10 @@
                             <span class="mmpp-part-title" data-bind="text: name"></span>
                             <i class="fas fa-circle-info muted"
                                data-bind="visible: notes, attr: {title: notes}"></i>
+                            <span class="mmpp-part-plate muted"
+                                  data-bind="visible: plateText, attr: {title: plateText}">
+                                <i class="fas fa-layer-group"></i> <span data-bind="text: plateText"></span>
+                            </span>
                             <span class="mmpp-part-ref muted"
                                   data-bind="visible: ref, attr: {title: ref}">
                                 <!-- ko if: link -->
@@ -347,7 +351,7 @@
                 <span data-bind="visible: $root.canManage">{{ _("Add the parts that wear, such as nozzles, belts or build plates, to see what each counted while installed.") }}</span>
             </p>
             <p class="muted">
-                {{ _("A part counts what its place counts while it is installed: a tool head its print time, heater time, extrusion and tool changes; the bed its heater time; an axis or motor its travel; a fan its run time.") }}
+                {{ _("A part counts what its place counts while it is installed: the prints and the print time, and at a tool head also its heater time, extrusion and tool changes; at a heated bed or the chamber the heater time; at an axis or motor the travel. A fan counts its run time only.") }}
                 {{ _("Its totals add up over every time it was installed, wherever that was. Tasks can count on them; done offers to swap the part.") }}
             </p>
         </div>
@@ -867,6 +871,41 @@
                                data-bind="textInput: ref">
                     </div>
                 </div>
+                <div class="control-group">
+                    <label class="control-label">{{ _("Build plate") }}</label>
+                    <div class="controls">
+                        <label class="checkbox">
+                            <input type="checkbox" data-bind="checked: plate">
+                            {{ _("This part is a build plate") }}
+                        </label>
+                    </div>
+                </div>
+                <div class="control-group mmpp-part-plate-types"
+                     data-bind="visible: plate">
+                    <label class="control-label">{{ _("Plate types") }}</label>
+                    <div class="controls">
+                        <!-- ko foreach: $root.parts.knownBedTypes -->
+                        <label class="checkbox">
+                            <input type="checkbox"
+                                   data-bind="checkedValue: $data, checked: $parent.bedTypes">
+                            <span data-bind="text: $data"></span>
+                        </label>
+                        <!-- /ko -->
+                        <input type="text"
+                               class="input-xlarge"
+                               maxlength="300"
+                               placeholder="{{ _('Own plate types, comma separated') }}"
+                               aria-label="{{ _('Own plate types, comma separated') }}"
+                               data-bind="textInput: otherBedTypes">
+                        <span class="help-block">
+                            {{ _("Prints whose file asks for one of these plate types use this plate: the plate type of OrcaSlicer or Bambu Studio, or a mark like the one below in the start G-code of other slicers.") }}
+                            <!-- ko if: plateMark -->
+                            <br>
+                            <code data-bind="text: plateMark"></code>
+                            <!-- /ko -->
+                        </span>
+                    </div>
+                </div>
                 <!-- ko if: isNew -->
                 <div class="control-group">
                     <label class="control-label">{{ _("Where") }}</label>
@@ -994,6 +1033,17 @@
                             {{ _("Tasks follow the new part") }}
                         </label>
                         <span class="help-block">{{ _("Tasks counting on the replaced part count on the new one then, from zero, without a history entry. To log the work, use Done on the task instead.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: fromStock">
+                    <label class="control-label"
+                           for="mmpp_install_installed_on">{{ _("Installed on") }}</label>
+                    <div class="controls">
+                        <input type="date"
+                               id="mmpp_install_installed_on"
+                               class="input-medium"
+                               data-bind="value: installedOn, attr: {max: today}">
+                        <span class="help-block">{{ _("A past date counts from that day's stored counters; a replaced part leaves on that day too.") }}</span>
                     </div>
                 </div>
                 <button type="submit" class="hide"></button>

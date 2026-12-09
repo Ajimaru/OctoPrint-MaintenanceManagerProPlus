@@ -20,6 +20,7 @@ $(function () {
         // Sub-tabs of the Maintenance tab.
         var SCHEDULE_TAB = "#mmpp_tab_schedule";
         var TASKS_TAB = "#mmpp_tab_tasks";
+        var PARTS_TAB = "#mmpp_tab_parts";
         var HISTORY_TAB = "#mmpp_tab_history";
         var PARTS_TAB = "#mmpp_tab_parts";
         var format = MaintenanceManagerProPlusFormat;
@@ -71,6 +72,7 @@ $(function () {
 
         self.labels = {
             printTime: gettext("Print time"),
+            prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),
@@ -97,6 +99,7 @@ $(function () {
             removedPart: gettext("Deleted part"),
             metrics: {
                 printTime: gettext("Print time"),
+                prints: gettext("Prints"),
                 heaterTime: gettext("Heater time"),
                 extrusion: gettext("Extrusion"),
                 travel: gettext("Travel"),
@@ -107,7 +110,7 @@ $(function () {
             places: {
                 printer: gettext("Whole printer"),
                 toolHead: gettext("Tool head"),
-                bed: gettext("Heated bed"),
+                bed: gettext("Bed"),
                 chamber: gettext("Heated chamber"),
                 filamentChanger: gettext("Filament changer")
             },
@@ -1054,6 +1057,7 @@ $(function () {
             tasks: gettext("Maintenance tasks"),
             noTasks: gettext("No task moved by this print"),
             parts: gettext("Tracked parts"),
+            buildPlate: gettext("Build plate"),
             statuses: STATUS_TEXT
         };
 
@@ -1333,6 +1337,155 @@ $(function () {
         self.openTasks = function () {
             self.openTab();
             $('#mmpp_tabs a[href="' + TASKS_TAB + '"]').tab("show");
+        };
+
+        /** Shows the parts of the Maintenance tab. */
+        self.openParts = function () {
+            self.openTab();
+            $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').tab("show");
+        };
+
+        // ~~ build plate warning; it stays until the plate is swapped or dismissed
+
+        self.plateNotice = null;
+        self._plateNoticeKey = null;
+        self._lastBuildPlate = null;
+
+        self.loadBuildPlate = function () {
+            self.apiClient.callBuildPlate().done(function (data) {
+                self._applyBuildPlate(data && data.buildPlate);
+            });
+        };
+
+        self._closePlateNotice = function () {
+            var notice = self.plateNotice;
+            self.plateNotice = null;
+            self._plateNoticeKey = null;
+            if (notice) {
+                notice.remove();
+            }
+        };
+
+        self._plateTitle = function (plate) {
+            return plate && plate.id !== null && plate.id !== undefined
+                ? format.partTitle(plate)
+                : "";
+        };
+
+        self._plateMismatchHtml = function (mismatch) {
+            var asked = [];
+            if (mismatch.bedType) {
+                asked.push(
+                    _.sprintf(gettext("plate type %(type)s"), {
+                        type: _.escape(mismatch.bedType)
+                    })
+                );
+            }
+            if (mismatch.plateRef) {
+                asked.push(
+                    _.sprintf(gettext("mark %(mark)s"), {
+                        mark: _.escape(mismatch.plateRef)
+                    })
+                );
+            }
+            var installed = (mismatch.installed || [])
+                .map(function (plate) {
+                    return _.escape(self._plateTitle(plate));
+                })
+                .join(", ");
+            return (
+                "<p>" +
+                _.sprintf(
+                    gettext(
+                        "%(file)s was sliced for %(plate)s (%(asked)s). Installed: %(installed)s."
+                    ),
+                    {
+                        file: "<strong>" + _.escape(mismatch.path || "") + "</strong>",
+                        plate:
+                            "<strong>" +
+                            _.escape(self._plateTitle(mismatch.expected)) +
+                            "</strong>",
+                        asked: asked.join(", "),
+                        installed: installed || _.escape(gettext("no build plate"))
+                    }
+                ) +
+                "</p>"
+            );
+        };
+
+        self._applyBuildPlate = function (plate) {
+            self._lastBuildPlate = plate;
+            var mismatch = plate && plate.mismatch;
+            if (!mismatch) {
+                self._closePlateNotice();
+                return;
+            }
+            // The buttons follow the permission, which may load later.
+            var key = [mismatch.startedAt, mismatch.partId, self.canManage()].join(":");
+            if (self.plateNotice && self._plateNoticeKey === key) {
+                return;
+            }
+            self._closePlateNotice();
+            var buttons = [
+                {
+                    text: gettext("Open parts"),
+                    addClass: "btn-primary",
+                    click: function () {
+                        self.openParts();
+                    }
+                }
+            ];
+            if (self.canManage()) {
+                buttons.push({
+                    text: gettext("Ignore"),
+                    click: function () {
+                        self.apiClient.dismissBuildPlate().done(function (data) {
+                            self._applyBuildPlate(data && data.buildPlate);
+                        });
+                    }
+                });
+            }
+            self._plateNoticeKey = key;
+            self.plateNotice = new PNotify({
+                title: gettext("Other build plate expected"),
+                text: self._plateMismatchHtml(mismatch),
+                type: "error",
+                addclass: "mmpp-alert-notice",
+                hide: false,
+                confirm: {confirm: true, buttons: buttons},
+                // Users who can dismiss it do so for everyone; the others may close it.
+                buttons: {
+                    closer: !self.canManage(),
+                    closer_hover: false,
+                    sticker: false
+                }
+            });
+        };
+
+        self.canManage.subscribe(function () {
+            if (self.plateNotice) {
+                self._applyBuildPlate(self._lastBuildPlate);
+            }
+        });
+
+        self._showPlateSwap = function (swap) {
+            var out = (swap.out || [])
+                .map(function (plate) {
+                    return _.escape(self._plateTitle(plate));
+                })
+                .join(", ");
+            new PNotify({
+                title: gettext("Build plate swapped"),
+                text: _.sprintf(
+                    out
+                        ? gettext(
+                              "%(plate)s is installed for the print; %(out)s went to stock."
+                          )
+                        : gettext("%(plate)s is installed for the print."),
+                    {plate: _.escape(self._plateTitle(swap["in"])), out: out}
+                ),
+                type: "info"
+            });
         };
 
         self._historyShown = function () {
@@ -1796,6 +1949,7 @@ $(function () {
             self.loadTasks();
             self.loadHistory();
             self.parts.load();
+            self.loadBuildPlate();
         };
 
         /** Loads counters, tasks and history once the UI is up. */
@@ -1825,6 +1979,7 @@ $(function () {
             self.canManage(false);
             self.hidePopup();
             self._closeAlertNotice(false);
+            self._closePlateNotice();
         };
 
         /**
@@ -1906,6 +2061,12 @@ $(function () {
             }
             if (data.maintenanceMode) {
                 self._applyMaintenanceMode(data.maintenanceMode);
+            }
+            if (data.buildPlate !== undefined && self.loginState.loggedIn()) {
+                self._applyBuildPlate(data.buildPlate);
+            }
+            if (data.buildPlateSwapped && self.loginState.loggedIn()) {
+                self._showPlateSwap(data.buildPlateSwapped);
             }
             if (data.printStartBlocked && self.loginState.loggedIn()) {
                 new PNotify({
@@ -2022,6 +2183,7 @@ $(function () {
         var format = MaintenanceManagerProPlusFormat;
         var counterLabels = {
             printTime: gettext("Print time"),
+            prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),

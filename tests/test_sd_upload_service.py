@@ -79,6 +79,15 @@ def test_a_streamed_upload_to_the_card_is_analysed(tmp_path):
     assert copies(folder) == []
 
 
+def test_the_analysis_keeps_the_plate_the_upload_asks_for(tmp_path):
+    service, _, _ = make(tmp_path)
+    upload(service, "print.gcode", b"; mmpp_plate = #2\n" + GCODE)
+
+    service.onFileAdded("printer", "print.gcode")
+
+    assert service.lookup("print.gcode")["plate"]["plateRef"] == "#2"
+
+
 def test_an_upload_on_disk_is_copied_at_once(tmp_path):
     service, folder, _ = make(tmp_path)
     source = tmp_path / "upload.tmp"

@@ -810,7 +810,8 @@
     font-weight: bold;
 }
 
-/* One line; the full part number or link shows on hover. */
+/* One line; the full part number or link and the plate types show on hover. */
+.mmpp-part-table .mmpp-part-plate,
 .mmpp-part-table .mmpp-part-ref {
     display: block;
     max-width: 260px;
@@ -867,4 +868,12 @@
 
 .mmpp-swap-details label {
     margin: 0;
+}
+
+/* Plate types of a build plate: two columns of checkboxes. */
+.mmpp-part-plate-types .controls > .checkbox {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 48%;
+    margin-right: 0;
 }

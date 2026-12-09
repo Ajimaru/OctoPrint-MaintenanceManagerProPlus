@@ -40,6 +40,7 @@ FAN_COUNTERS = {**COUNTERS, "fanTime": {"fan": 3000, "e1_fan": 20}}
 def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
     assert AVAILABLE == [
         "printTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",
@@ -47,7 +48,14 @@ def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
         "heater:bed",
         "heater:tool0",
     ]
-    assert availableCounters({}) == ["printTime", "axisX", "axisY", "axisZ", "extrusion"]
+    assert availableCounters({}) == [
+        "printTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "extrusion",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -134,6 +142,7 @@ def test_tool_head_counter_values(key, value):
 def test_every_tool_head_is_a_trigger_counter():
     assert availableCounters(U1_COUNTERS) == [
         "printTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",

@@ -30,6 +30,7 @@ VALUES = {
     "extrusion": [152.3],
     "toolChanges": [0],
     "filamentChanges": 0,
+    "prints": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan": 1200, "e0_nozzle_fan": 3000},
     "motorTravel": {"a": 1780.0, "b": 440.0},
@@ -660,6 +661,7 @@ def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):
     stored = json_counters(rows[0][2])
     assert stored == {
         "printTime": 200.0,
+        "prints": 0.0,
         "axisX": 1110.0,
         "axisY": 670.0,
         "axisZ": 12.4,
@@ -1350,6 +1352,7 @@ PART = {
     "periods": [
         {"place": "tool0", "from": 1.0, "to": None, "baseline": {"printTime": 5}}
     ],
+    "bedTypes": [],
 }
 
 
@@ -1500,10 +1503,61 @@ def test_a_scheme_14_database_gets_the_part_table(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 15" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert "partSwap" in log_columns(tmp_path)
     assert manager.loadLog()[0]["partSwap"] is None
     assert manager.createPart(PART)["id"] == 1
+
+
+def test_a_scheme_15_database_gets_the_print_counter_and_plate_types(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.createPart({**PART, "status": "stock", "place": None, "periods": []})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_countersmodel DROP COLUMN prints")
+        connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN bedTypes")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='15' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 16" in caplog.text
+    assert "prints" in counter_columns(tmp_path)
+    assert manager.loadCounters()["prints"] == 0
+    assert manager.loadParts()[0]["bedTypes"] == []
+
+
+def test_prints_and_plate_types_round_trip(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.saveCounters({**VALUES, "prints": 42})
+    part = manager.createPart({**PART, "bedTypes": ["Textured PEI Plate", "Satin"]})
+    manager.close()
+
+    manager = open_manager(tmp_path)
+    assert manager.loadCounters()["prints"] == 42
+    assert manager.loadParts()[0]["bedTypes"] == ["Textured PEI Plate", "Satin"]
+    assert manager.updatePart(part["id"], {"bedTypes": []})["bedTypes"] == []
+
+
+def test_a_damaged_plate_type_list_reads_as_none(tmp_path):
+    manager = open_manager(tmp_path)
+    manager.createPart(PART)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("UPDATE mmpp_partmodel SET bedTypes='[\"ok\", 3, {broken'")
+    connection.close()
+
+    assert open_manager(tmp_path).loadParts()[0]["bedTypes"] == []
 
 
 def test_usage_before_a_moment(tmp_path, monkeypatch):

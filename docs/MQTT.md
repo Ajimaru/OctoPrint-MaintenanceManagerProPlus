@@ -41,6 +41,7 @@ id, dates in ISO 8601 with the local offset:
 {
   "tracking_started_datetime": "2026-11-28T16:21:55+01:00",
   "total_print_time": 3600,
+  "prints": 42,
   "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
   "motor_travel": {"a": 1420.6, "b": 980.2},
   "heater_on_time": {"bed": 5400, "tool0": 4000},
@@ -55,6 +56,7 @@ id, dates in ISO 8601 with the local offset:
       "name": "Nozzle 0.4",
       "place": "tool0",
       "print_time": 72000,
+      "prints": 31,
       "heater_time": 81000,
       "extrusion": 1250400.0,
       "tool_changes": 12
@@ -65,6 +67,7 @@ id, dates in ISO 8601 with the local offset:
     "ended": "2026-11-29T14:12:00+01:00",
     "running": false,
     "total_print_time": 600,
+    "prints": 1,
     "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
     "heater_on_time": {"bed": 700, "tool0": 650},
     "fan_on_time": {"fan0": 500, "hotend0": 640}
@@ -75,7 +78,8 @@ id, dates in ISO 8601 with the local offset:
 }
 ```
 
-`axis_movement.e` is the first tool head; further heads follow in `extrusion`, the tool
+`prints` counts the prints started, finished or not; the job has 1. `axis_movement.e` is
+the first tool head; further heads follow in `extrusion`, the tool
 changes per head in `tool_changes` (only with several heads) and the filament changes of a
 single nozzle in `filament_changes`. `motor_travel` (millimetres per motor) is there on
 CoreXY, CoreXZ and hybrid kinematics only. `filter_on_time` is there once an air filter
@@ -88,7 +92,7 @@ values stay in seconds and millimetres whatever units the UI shows.
 (`tool<n>`, `bed`, `chamber`, `axisX`, `motor:<id>`, `fan:<id>`, `filamentChanger`,
 `printer`) and what it counted at its place over every time it was installed:
 `print_time`, `heater_time`, `fan_time` (seconds), `extrusion`, `travel` (millimetres),
-`tool_changes`, `filament_changes`. A task on a part shows its counter as
+`prints`, `tool_changes`, `filament_changes`. A task on a part shows its counter as
 `part:<number>:<metric>`, such as `part:3:extrusion`.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the
@@ -148,7 +152,7 @@ with its own broker it never sees the messages.
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
-- sensors for the print time, the X, Y and Z axis, each motor that drives two axes, each
+- sensors for the print time, the number of prints, the X, Y and Z axis, each motor that drives two axes, each
   extruder, the on-time of every heater and the run time of every counted fan and air
   filter (seconds and millimetres; Home Assistant can show them in hours or metres), the
   tool changes per head and the filament changes, and the tracking start

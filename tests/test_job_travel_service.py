@@ -126,6 +126,45 @@ def test_moonraker_follows_the_file_position(tmp_path, monkeypatch):
     assert os.listdir(folder) == []
 
 
+class FakePlates:
+    def __init__(self):
+        self.files = []
+        self.infos = []
+
+    def noteFile(self, path):
+        with open(path, "rb") as source:
+            self.files.append(source.read())
+
+    def plateInfo(self, info):
+        self.infos.append(info)
+
+
+def test_the_fetched_file_goes_to_the_build_plate_check(tmp_path, monkeypatch):
+    connection, _ = moonraker(monkeypatch)
+    service, _, _ = make(tmp_path, connection)
+    service._buildPlates = plates = FakePlates()
+
+    service.jobStarted()
+
+    assert plates.files == [GCODE]
+
+
+def test_a_failing_build_plate_check_keeps_the_travel(tmp_path, monkeypatch, caplog):
+    connection, _ = moonraker(monkeypatch)
+    service, tracking, _ = make(tmp_path, connection)
+    service._buildPlates = SimpleNamespace(noteFile=mock_raise)
+
+    service.jobStarted()
+    service.jobDone()
+
+    assert counted(tracking) == [20, 20, 0.4, 4]
+    assert "Checking the build plate of the print failed" in caplog.text
+
+
+def mock_raise(*args):
+    raise RuntimeError("broken")
+
+
 def test_moonraker_cancel_counts_up_to_the_last_position(tmp_path, monkeypatch):
     connection, _ = moonraker(monkeypatch)
     service, tracking, _ = make(tmp_path, connection)
@@ -485,6 +524,17 @@ def makeSd(tmp_path, connection, uploads, clock=None):
     service, tracking, folder = make(tmp_path, connection, clock)
     service._sdUploads = uploads
     return service, tracking
+
+
+def test_sd_card_print_hands_on_the_plate_read_at_the_upload(tmp_path):
+    connection, uploads = sdCard(tmp_path)
+    uploads.analyses["print.gco"]["plate"] = {"bedType": "Cool Plate"}
+    service, _ = makeSd(tmp_path, connection, uploads)
+    service._buildPlates = plates = FakePlates()
+
+    service.jobStarted()
+
+    assert plates.infos == [{"bedType": "Cool Plate"}]
 
 
 def test_sd_card_print_follows_the_position_on_the_card(tmp_path):

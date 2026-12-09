@@ -70,6 +70,26 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         return OctoPrint.postJson(url("maintenancemode"), {on: Boolean(on)});
     };
 
+    // ~~ build plate check
+
+    /**
+     * The build plate check: mode, plates at the bed, last detection, open warning.
+     *
+     * @returns {Promise} Request.
+     */
+    this.callBuildPlate = function () {
+        return OctoPrint.get(url("buildplate"));
+    };
+
+    /**
+     * Closes the build plate warning for everyone; answers with the check.
+     *
+     * @returns {Promise} Request.
+     */
+    this.dismissBuildPlate = function () {
+        return OctoPrint.postJson(url("buildplate/dismiss"), {});
+    };
+
     // ~~ maintenance tasks; each change answers with the new task list
 
     /**

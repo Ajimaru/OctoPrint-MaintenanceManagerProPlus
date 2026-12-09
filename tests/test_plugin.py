@@ -37,6 +37,7 @@ JOB_COUNTERS = {
     "extrusion": [52.3],
     "toolChanges": [0],
     "filamentChanges": 0,
+    "prints": 1,
     "heaterTime": {"bed": 700, "tool0": 650},
     "fanTime": {"fan0": 500},
     "motorTravel": {"a": 180.0, "b": 40.0},
@@ -404,6 +405,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "extrusion": [152.3],
         "toolChanges": [0],
         "filamentChanges": 0,
+        "prints": 0,
         "heaterTime": {"bed": 5400, "tool0": 4000},
         "fanTime": {"fan0": 3000},
         "motorTravel": {"a": 1780.0, "b": 440.0},
@@ -1844,7 +1846,7 @@ def test_parts_are_added_installed_and_listed(tmp_path):
     assert body["parts"][0]["status"] == "installed"
     assert {
         "key": "tool0",
-        "metrics": ["printTime", "heaterTime", "extrusion", "toolChanges"],
+        "metrics": ["printTime", "prints", "heaterTime", "extrusion", "toolChanges"],
     } in body["places"]
     assert body["canManage"] is True
     # Every browser gets the parts and the tasks that count on them.
@@ -1941,3 +1943,47 @@ def test_the_counters_carry_the_part_totals(tmp_path):
 
     message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
     assert message["partMetrics"]["1"]["extrusion"] == 50.0
+
+
+def test_the_build_plate_check_is_read_and_its_warning_dismissed(tmp_path):
+    from octoprint_MaintenanceManagerProPlus.services.BuildPlateService import (
+        BuildPlateService,
+    )
+
+    plugin = make_part_plugin(tmp_path)
+    assert call(plugin, "getBuildPlate").get_json() == {"buildPlate": None}
+
+    plugin.buildPlateService = BuildPlateService(
+        plugin, plugin.partService, plugin.trackingService, str(tmp_path)
+    )
+    plugin._settings.values["buildPlateMode"] = "swap"
+    plugin.buildPlateService._state["mismatch"] = {"expected": {"id": 2}}
+
+    body = call(plugin, "getBuildPlate").get_json()["buildPlate"]
+    assert body["mode"] == "swap"
+    assert body["mismatch"] == {"expected": {"id": 2}}
+    assert "Textured PEI Plate" in body["knownBedTypes"]
+
+    body = call(plugin, "dismissBuildPlate", "POST").get_json()["buildPlate"]
+    assert body["mismatch"] is None
+
+
+def test_only_managers_dismiss_the_build_plate_warning(tmp_path):
+    plugin = make_part_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "dismissBuildPlate", "POST").status_code == 403
+
+
+def test_parts_carry_their_plate_types(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    response = call(
+        plugin,
+        "createPart",
+        "POST",
+        {"name": "Satin", "bedTypes": ["Textured PEI Plate", " Satin "]},
+    )
+
+    body = response.get_json()
+    assert body["parts"][0]["bedTypes"] == ["Textured PEI Plate", "Satin"]
+    assert "Cool Plate" in body["knownBedTypes"]

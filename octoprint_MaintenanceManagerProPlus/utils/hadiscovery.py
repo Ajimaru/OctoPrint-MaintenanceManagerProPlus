@@ -8,6 +8,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import primaryMetric
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
+    PRINTS,
     extrusionIndex,
     toolChangesIndex,
 )
@@ -118,6 +119,7 @@ PART_SENSORS = {
     "travel": ("distance", "mm"),
     "toolChanges": (None, None),
     "filamentChanges": (None, None),
+    "prints": (None, None),
 }
 
 
@@ -168,6 +170,21 @@ def entities(heaters, tasks, alerts, active=None, fans=None, filters=None, parts
                     "duration",
                     "s",
                     "mdi:printer-3d",
+                ),
+            )
+        )
+    if counted(PRINTS):
+        result.append(
+            (
+                "sensor",
+                "prints",
+                "state",
+                _counter(
+                    "Prints",
+                    "{{ value_json.prints }}",
+                    None,
+                    None,
+                    "mdi:counter",
                 ),
             )
         )

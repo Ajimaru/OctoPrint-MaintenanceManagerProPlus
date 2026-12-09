@@ -15,6 +15,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     HEATER_PREFIX,
     MOTOR_PREFIX,
+    PRINTS,
     TOOL_CHANGES_PREFIX,
     extrusionKey,
     filterKey,
@@ -806,7 +807,7 @@ def buildParts(
             "key": "printer",
             "source": SOURCE_PROFILE,
             "detail": facts.get("model") or (profile or {}).get("model") or None,
-            "counters": [counter("printTime")],
+            "counters": [counter("printTime"), counter(PRINTS)],
         },
         {
             "key": "motion",

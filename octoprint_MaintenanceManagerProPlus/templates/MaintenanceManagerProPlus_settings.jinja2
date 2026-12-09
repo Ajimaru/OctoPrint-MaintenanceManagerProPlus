@@ -55,8 +55,55 @@
                     </div>
                 </div>
                 <!-- /ko -->
+                <!-- ko foreach: profileRows -->
+                <div class="control-group">
+                    <label class="control-label" data-bind="text: title"></label>
+                    <div class="controls">
+                        <select class="input-xlarge mmpp-setup-property"
+                                disabled
+                                data-bind="options: [text]"></select>
+                        <span class="help-inline mmpp-setup-note"
+                              data-bind="text: source, css: {'text-warning': conflict}"></span>
+                    </div>
+                </div>
+                <!-- /ko -->
             </form>
             <span class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads and the heated bed come from the printer profile (Printer Profiles in the settings). The chamber heater whose on-time counts is picked here: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.") }}</span>
+
+            <h5 class="mmpp-setup-section">{{ _("Build plate") }}</h5>
+            <form class="form-horizontal">
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_build_plate_mode">{{ _("Detection") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_build_plate_mode"
+                                class="input-xlarge mmpp-setup-property"
+                                data-bind="options: buildPlateModes, optionsText: 'text', optionsValue: 'value', value: buildPlateMode">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group"
+                     data-bind="visible: buildPlateMode() !== 'off'">
+                    <div class="controls">
+                        <label class="checkbox">
+                            <input type="checkbox"
+                                   data-bind="checked: buildPlateSlicerType">
+                            {{ _("Use the plate type of the slicer (OrcaSlicer, Bambu Studio)") }}
+                        </label>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label">{{ _("Installed") }}</label>
+                    <div class="controls">
+                        <span class="help-inline mmpp-build-plate-installed"
+                              data-bind="text: buildPlate().installed"></span>
+                        <div class="mmpp-setup-note"
+                             data-bind="visible: buildPlate().last, text: buildPlate().last">
+                        </div>
+                    </div>
+                </div>
+            </form>
+            <span class="help-block">{{ _("Build plates are parts with the slicer plate types they stand for, installed at the bed (Maintenance tab, Parts). At each print start the print file says which plate it was sliced for: the slicer's plate type wins, the mark mmpp_plate from a custom start G-code or the notes picks among plates of one type and stands in for slicers without plate types. Swapped automatically, the print already counts for the new plate.") }}</span>
 
             <h5 class="mmpp-setup-section">{{ _("Parts and counters") }}</h5>
             <table class="table table-condensed mmpp-setup-table">

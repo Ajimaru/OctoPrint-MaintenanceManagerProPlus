@@ -85,7 +85,7 @@
     }
 
     /** The part a newly installed one most likely replaces: same name, else none. */
-    function defaultReplaces(parts, place, name, ownId) {
+    function defaultReplaces(parts, place, name, ownId, plate) {
         var wanted = String(name || "").toLowerCase();
         var there = (parts || []).filter(function (part) {
             return (
@@ -95,7 +95,70 @@
         var same = there.filter(function (part) {
             return String(part.name).toLowerCase() === wanted;
         })[0];
+        // A build plate replaces the plate lying there.
+        if (!same && plate) {
+            same = there.filter(isPlate)[0];
+        }
         return same ? same.id : null;
+    }
+
+    function isPlate(part) {
+        return Boolean(part && part.bedTypes && part.bedTypes.length);
+    }
+
+    /** Where a part goes first: its last place; a build plate on the bed. */
+    function defaultPlace(part, places) {
+        var values = (places || []).map(function (option) {
+            return option.value;
+        });
+        if (part && part.lastPlace && values.indexOf(part.lastPlace) !== -1) {
+            return part.lastPlace;
+        }
+        if (isPlate(part) && values.indexOf("bed") !== -1) {
+            return "bed";
+        }
+        return values[0] || "";
+    }
+
+    // Plate types of OrcaSlicer and Bambu Studio, until the server sends its list.
+    var KNOWN_BED_TYPES = [
+        "Cool Plate",
+        "Engineering Plate",
+        "High Temp Plate",
+        "Textured PEI Plate",
+        "Textured Cool Plate",
+        "Supertack Plate"
+    ];
+
+    /** Splits a part's plate types into the known ones and the user's own. */
+    function splitBedTypes(bedTypes, known) {
+        var folded = (known || []).map(function (type) {
+            return type.toLowerCase();
+        });
+        var result = {known: [], other: []};
+        (bedTypes || []).forEach(function (type) {
+            var index = folded.indexOf(String(type).toLowerCase());
+            if (index === -1) {
+                result.other.push(type);
+            } else {
+                result.known.push(known[index]);
+            }
+        });
+        return result;
+    }
+
+    /** The plate types to send: the checked known ones, then the typed ones. */
+    function joinBedTypes(known, otherText) {
+        var result = [];
+        var seen = {};
+        (known || []).concat(String(otherText || "").split(",")).forEach(function (type) {
+            var text = String(type).trim();
+            if (text && !seen[text.toLowerCase()]) {
+                seen[text.toLowerCase()] = true;
+                result.push(text);
+            }
+        });
+        return result;
     }
 
     /** The body of a done request's part swap, null without one. */
@@ -136,6 +199,7 @@
             {value: "all", text: t("All parts")}
         ];
         self.loaded = ko.observable(false);
+        self.knownBedTypes = ko.observableArray(KNOWN_BED_TYPES.slice());
 
         self.tools = ko.pureComputed(function () {
             return format.placeToolCount(self.places());
@@ -202,6 +266,9 @@
             if (Array.isArray(data.places)) {
                 self.places(data.places);
             }
+            if (Array.isArray(data.knownBedTypes) && data.knownBedTypes.length) {
+                self.knownBedTypes(data.knownBedTypes);
+            }
         };
 
         self.applyLive = function (metrics) {
@@ -258,6 +325,10 @@
             partId: ko.observable(null),
             name: ko.observable(""),
             ref: ko.observable(""),
+            // A build plate: the slicer plate types it stands for.
+            plate: ko.observable(false),
+            bedTypes: ko.observableArray([]),
+            otherBedTypes: ko.observable(""),
             installed: ko.observable(false),
             place: ko.observable(""),
             installedOn: ko.observable(""),
@@ -271,6 +342,21 @@
         self.editor.title = ko.pureComputed(function () {
             return self.editor.isNew() ? t("Add part") : t("Edit part");
         });
+        // A new build plate goes on the bed.
+        self.editor.plate.subscribe(function (plate) {
+            var hasBed = self.placeOptions().some(function (option) {
+                return option.value === "bed";
+            });
+            if (plate && self.editor.isNew() && hasBed) {
+                self.editor.place("bed");
+            }
+        });
+
+        // The mark that names this plate in a print file.
+        self.editor.plateMark = ko.pureComputed(function () {
+            var id = self.editor.partId();
+            return id === null ? "" : "; mmpp_plate = #" + id;
+        });
 
         self.showEditor = function (row) {
             var part = row ? row.part || row : null;
@@ -279,6 +365,13 @@
             editor.partId(part ? part.id : null);
             editor.name(part ? part.name : "");
             editor.ref(part ? part.ref || "" : "");
+            var plateTypes = splitBedTypes(
+                part ? part.bedTypes : [],
+                self.knownBedTypes()
+            );
+            editor.plate(plateTypes.known.length + plateTypes.other.length > 0);
+            editor.bedTypes(plateTypes.known);
+            editor.otherBedTypes(plateTypes.other.join(", "));
             editor.installed(false);
             var places = self.placeOptions();
             editor.place(places.length ? places[0].value : "");
@@ -309,7 +402,10 @@
                 ref: editor.ref(),
                 notes: note.text,
                 notesDelta: note.delta,
-                notesHtml: note.html
+                notesHtml: note.html,
+                bedTypes: editor.plate()
+                    ? joinBedTypes(editor.bedTypes(), editor.otherBedTypes())
+                    : []
             };
             if (editor.isNew() && editor.installed()) {
                 data.place = editor.place();
@@ -340,11 +436,18 @@
             replaces: ko.observable(null),
             replacedTo: ko.observable(RETIRED),
             moveTasks: ko.observable(true),
+            // A part from stock may have been installed on a past day.
+            installedOn: ko.observable(""),
+            today: ko.observable(""),
             errors: ko.observableArray([]),
             saving: ko.observable(false)
         };
         self.install.part = ko.pureComputed(function () {
             return self.find(self.install.partId());
+        });
+        self.install.fromStock = ko.pureComputed(function () {
+            var part = self.install.part();
+            return Boolean(part && part.status === STOCK);
         });
         self.install.title = ko.pureComputed(function () {
             var part = self.install.part();
@@ -401,6 +504,9 @@
             install.replaces(replaces);
             install.replacedTo(RETIRED);
             install.moveTasks(true);
+            var today = options.dateInput(new Date());
+            install.installedOn(today);
+            install.today(today);
             install.errors([]);
             install.saving(false);
             options.modal(self.INSTALL, "show");
@@ -417,13 +523,19 @@
                               return option.value !== part.place;
                           })[0] || {}
                       ).value || ""
-                    : part.lastPlace || (places[0] || {}).value || "";
+                    : defaultPlace(part, places);
             openInstall(
                 part.id,
                 place,
                 part.status === "installed"
                     ? null
-                    : defaultReplaces(self.parts(), place, part.name, part.id),
+                    : defaultReplaces(
+                          self.parts(),
+                          place,
+                          part.name,
+                          part.id,
+                          isPlate(part)
+                      ),
                 false
             );
         };
@@ -456,6 +568,13 @@
             if (data.replaces !== null) {
                 data.replacedTo = install.replacedTo();
                 data.moveTasks = Boolean(install.moveTasks());
+            }
+            // Today is now; only a part from stock takes a past day.
+            var since = install.fromStock()
+                ? options.dateToTimestamp(install.installedOn(), new Date())
+                : null;
+            if (since !== null && since !== undefined) {
+                data.installedAt = since;
             }
             return data;
         };
@@ -544,7 +663,10 @@
         swapInOptions: swapInOptions,
         defaultSwapIn: defaultSwapIn,
         defaultReplaces: defaultReplaces,
+        defaultPlace: defaultPlace,
         swapRequest: swapRequest,
+        splitBedTypes: splitBedTypes,
+        joinBedTypes: joinBedTypes,
         createParts: createParts
     };
 

@@ -138,6 +138,7 @@ def test_counters_message():
         "ended": local(datetime(2026, 11, 29, 14, 12, 0)),
         "running": False,
         "total_print_time": 600,
+        "prints": 0,
         "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
         "heater_on_time": {"bed": 700, "tool0": 650},
         "fan_on_time": {},
@@ -243,6 +244,7 @@ def test_the_config_topics():
             prefix + name + "/config"
             for name in (
                 "print_time",
+                "prints",
                 "axis_x",
                 "axis_y",
                 "axis_z",
@@ -389,7 +391,14 @@ def test_entities_follow_the_counted_keys():
     assert "extruder" not in names
 
     every = [objectId for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False)]
-    assert every[:5] == ["print_time", "axis_x", "axis_y", "axis_z", "extruder"]
+    assert every[:6] == [
+        "print_time",
+        "prints",
+        "axis_x",
+        "axis_y",
+        "axis_z",
+        "extruder",
+    ]
 
 
 def test_counter_payload_leaves_out_what_is_not_counted():

@@ -118,6 +118,13 @@ $(function () {
                 installed: gettext("Installed"),
                 stock: gettext("In stock"),
                 retired: gettext("Retired")
+            },
+            // Where a part went at the end of an install period.
+            history: {
+                toStock: gettext("→ stock"),
+                toRetired: gettext("→ retired"),
+                moved: gettext("→ moved"),
+                forPart: gettext("for %(part)s")
             }
         };
 

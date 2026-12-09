@@ -844,6 +844,65 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Install history of a part: a link under its status, a table below its row. */
+.mmpp-part-table .mmpp-part-history-toggle {
+    display: inline-block;
+    padding: 0;
+    margin-top: 4px;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-history-toggle .fas {
+    width: 1em;
+    font-size: 80%;
+}
+
+.mmpp-part-table tr.mmpp-part-history-row > td {
+    padding-top: 0;
+    border-top: none;
+}
+
+/* Tinted, not a fixed light colour, so dark themes keep their background. */
+/* Scrolls sideways rather than spill out of a narrow tab. */
+.mmpp-part-history {
+    overflow-x: auto;
+    padding: 4px 6px;
+    font-size: 90%;
+    background: rgba(128, 128, 128, 0.08);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 4px;
+}
+
+.mmpp-tab .mmpp-part-history .table {
+    margin-bottom: 4px;
+    background: transparent;
+    table-layout: auto;
+}
+
+.mmpp-part-history th {
+    font-weight: normal;
+    opacity: 0.75;
+}
+
+.mmpp-part-history .mmpp-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.mmpp-part-history .mmpp-nowrap {
+    white-space: nowrap;
+}
+
+.mmpp-part-history tr.mmpp-part-history-total td {
+    font-weight: bold;
+}
+
+.mmpp-part-history p {
+    margin: 0;
+    font-size: 90%;
+}
+
 /* Retired parts read dimmed, in light and dark themes alike. */
 .mmpp-part-table tr.mmpp-part-retired td {
     opacity: 0.65;

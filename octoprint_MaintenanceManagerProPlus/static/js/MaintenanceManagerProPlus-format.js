@@ -132,6 +132,27 @@
         return s + "s";
     }
 
+    /** The two leading units of formatPrintTime's "dhms": 12d 08h, 4h 05m, 5m 09s. */
+    function formatShortTime(seconds) {
+        if (!isNumber(seconds) || seconds < 0) {
+            return "-";
+        }
+        var total = Math.floor(seconds);
+        var d = Math.floor(total / 86400);
+        var h = Math.floor(total / 3600) % 24;
+        var m = Math.floor(total / 60) % 60;
+        if (d > 0) {
+            return d + "d " + pad(h) + "h";
+        }
+        if (h > 0) {
+            return h + "h " + pad(m) + "m";
+        }
+        if (m > 0) {
+            return m + "m " + pad(total % 60) + "s";
+        }
+        return total + "s";
+    }
+
     // Number of an OctoPrint tool heater ("tool2" -> 2), null for other names.
     function toolIndex(name) {
         var match = /^tool(\d+)$/.exec(name);
@@ -1352,6 +1373,7 @@
                     retired: part.status === "retired",
                     placeText: placeLabel(place, labels, options.tools),
                     sinceText: since && options.dateText ? options.dateText(since) : "",
+                    historyCount: (part.periods || []).length,
                     metrics: (part.metrics || []).map(function (metric) {
                         return {
                             metric: metric,
@@ -1362,6 +1384,116 @@
                     part: part
                 };
             });
+    }
+
+    var DAY_SECONDS = 86400;
+
+    /** A metric in the install history: times as formatShortTime unless a unit is picked. */
+    function historyText(metric, value, options) {
+        var units = options.units || {};
+        if (
+            isNumber(value) &&
+            metricKind(metric) === "time" &&
+            !fixedUnit(metricMeasure(metric), units) &&
+            units.time !== "hms"
+        ) {
+            return formatShortTime(value);
+        }
+        return metricText(metric, value, options);
+    }
+
+    /** "→ stock, for #7": where an install period ended and which part came instead. */
+    function periodOutText(period, labels) {
+        var texts = labels.history || {};
+        var outs = {stock: texts.toStock, retired: texts.toRetired, moved: texts.moved};
+        var parts = [];
+        if (period.out && outs[period.out]) {
+            parts.push(outs[period.out]);
+        }
+        if (period.replacedBy !== null && period.replacedBy !== undefined) {
+            parts.push(
+                fill(texts.forPart || "for %(part)s", {part: "#" + period.replacedBy})
+            );
+        }
+        return parts.join(", ");
+    }
+
+    /**
+     * The install history of a part: every period, newest first, with what it counted
+     * there, and a total row. live holds the part's pushed totals (or nothing); the
+     * open period then gets what they add over the closed ones. options as for
+     * partRows, plus now (Unix seconds).
+     */
+    function partHistory(part, live, options) {
+        var labels = options.labels;
+        var now = isNumber(options.now) ? options.now : Date.now() / 1000;
+        var columns = (part.metrics || []).map(function (metric) {
+            return {metric: metric, label: metricLabel(metric, labels)};
+        });
+        var closed = {};
+        (part.periods || []).forEach(function (period) {
+            if (period.to !== null && period.to !== undefined) {
+                Object.keys(period.metrics || {}).forEach(function (metric) {
+                    var value = period.metrics[metric];
+                    if (isNumber(value)) {
+                        closed[metric] = (closed[metric] || 0) + value;
+                    }
+                });
+            }
+        });
+        var totals = live || part.totals || {};
+        var totalDays = 0;
+        var rows = (part.periods || []).map(function (period) {
+            var open = period.to === null || period.to === undefined;
+            var values = period.metrics || {};
+            if (open && live) {
+                values = {};
+                columns.forEach(function (column) {
+                    if (isNumber(live[column.metric])) {
+                        values[column.metric] = Math.max(
+                            live[column.metric] - (closed[column.metric] || 0),
+                            0
+                        );
+                    }
+                });
+            }
+            var days = isNumber(period.from)
+                ? Math.max(
+                      Math.round(((open ? now : period.to) - period.from) / DAY_SECONDS),
+                      0
+                  )
+                : 0;
+            totalDays += days;
+            return {
+                placeText: placeLabel(period.place, labels, options.tools),
+                fromText: options.dateText ? options.dateText(period.from) : "",
+                toText: !open && options.dateText ? options.dateText(period.to) : "",
+                open: open,
+                outText: open ? "" : periodOutText(period, labels),
+                daysText: String(days),
+                cells: columns.map(function (column) {
+                    return {
+                        metric: column.metric,
+                        text: isNumber(values[column.metric])
+                            ? historyText(column.metric, values[column.metric], options)
+                            : ""
+                    };
+                })
+            };
+        });
+        return {
+            columns: columns,
+            rows: rows.reverse(),
+            total: {
+                daysText: String(totalDays),
+                cells: columns.map(function (column) {
+                    return {
+                        metric: column.metric,
+                        text: historyText(column.metric, totals[column.metric], options)
+                    };
+                })
+            }
+        };
     }
 
     /** "#1 Nozzle 0.4 → #2 Nozzle 0.4" for a part swapped when a task was done. */
@@ -1830,6 +1962,7 @@
         dateInputToTimestamp: dateInputToTimestamp,
         formatDistance: formatDistance,
         formatPrintTime: formatPrintTime,
+        formatShortTime: formatShortTime,
         counterRows: counterRows,
         counterTable: counterTable,
         jobReportText: jobReportText,
@@ -1874,6 +2007,7 @@
         placeLabel: placeLabel,
         placeToolCount: placeToolCount,
         partRows: partRows,
+        partHistory: partHistory,
         partSwapText: partSwapText,
         historyKey: historyKey,
         historyRows: historyRows,

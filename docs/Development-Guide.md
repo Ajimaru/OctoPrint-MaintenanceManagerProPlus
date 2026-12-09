@@ -373,7 +373,9 @@ unknown filter `404`, unreadable stored counters `409`.
 Tracked parts: `GET /parts` (logged-in users) answers `parts`, `places` (each `key` with
 the `metrics` it counts) and `canManage`. Each part has `id`, `name`, `ref`, the note
 fields, `status`, `place`, `lastPlace`, `installedAt` (open period), `added`, `periods`
-(`place`, `from`, `to`, `metrics`), `totals` by metric and `metrics`, the ones shown. With
+(`place`, `from`, `to`, `metrics`, and for a closed period `out`: `stock`, `retired`,
+`moved` or `null` when unknown, and `replacedBy`: the id of the part installed at that
+place at that moment, else `null`), `totals` by metric and `metrics`, the ones shown. With
 *Manage maintenance*: `POST /parts` adds one (`name`, `ref`, notes; optional `place` to
 install it and `installedAt` as a Unix timestamp; the answer adds `id`), `PUT /parts/<id>`
 changes name, `ref` and notes, `DELETE /parts/<id>` deletes one, `POST

@@ -135,6 +135,28 @@ test("loaded parts give rows, places and the names for the counter labels", () =
     assert.equal(parts.rows()[0].metrics[1].text, "2.000 m");
 });
 
+test("the install history opens per part and stays open over a reload", () => {
+    const {parts} = make();
+    const nozzle = parts.rows()[0];
+
+    assert.equal(parts.isExpanded(nozzle), false);
+    parts.toggleHistory(nozzle);
+    assert.equal(parts.isExpanded(nozzle), true);
+    assert.equal(parts.isExpanded(parts.rows()[1]), false);
+    parts.apply({parts: PARTS});
+    assert.equal(parts.isExpanded(parts.rows()[0]), true);
+    parts.toggleHistory(nozzle);
+    assert.equal(parts.isExpanded(nozzle), false);
+});
+
+test("the install history takes the pushed totals", () => {
+    const {parts} = make();
+    const nozzle = parts.rows()[0];
+    assert.equal(parts.historyFor(nozzle).total.cells[1].text, "10 mm");
+    parts.applyLive({1: {printTime: 60, extrusion: 2000}});
+    assert.equal(parts.historyFor(nozzle).total.cells[1].text, "2.000 m");
+});
+
 test("a new part goes to stock or is installed since a date", async () => {
     const {parts, calls, modals} = make();
 

@@ -23,7 +23,8 @@ class PartModel(BaseModel):
     # utils/parts.py STATUSES; place is set while installed.
     status = CharField(default="stock")
     place = CharField(null=True)
-    # Install periods as JSON (utils/parts.py): place, from, to, baseline, delta, metrics.
+    # Install periods as JSON (utils/parts.py): place, from, to, out, baseline, delta,
+    # metrics.
     periods = TextField(default="[]")
     # Slicer plate types a build plate stands for, as JSON (utils/buildplate.py).
     bedTypes = TextField(default="[]")

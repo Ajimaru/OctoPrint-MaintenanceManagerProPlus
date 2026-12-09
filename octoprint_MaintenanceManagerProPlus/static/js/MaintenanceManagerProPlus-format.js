@@ -1534,69 +1534,51 @@
         return partTitle(swap.out) + " → " + partTitle(swap["in"]);
     }
 
-    /** Key of a task in the history; deleted tasks keep theirs by id. */
-    function historyKey(entry) {
-        return entry.taskId !== null && entry.taskId !== undefined
-            ? "id:" + entry.taskId
-            : "name:" + entry.taskName;
+    /**
+     * History rows of log entries (newest first, one page as the server filtered it).
+     * options.repeatable maps a completed one-time task's id to its newest entry's
+     * id: that entry can repeat the task.
+     */
+    function historyRows(entries, options) {
+        var repeatable = options.repeatable || {};
+        return (entries || []).map(function (entry) {
+            var newest = repeatable[String(entry.taskId)];
+            return {
+                id: entry.id,
+                taskId: entry.taskId,
+                doneAt: entry.doneAt,
+                taskName: entry.taskName,
+                used: usedText(entry, options),
+                note: entry.note || "",
+                noteHtml: entry.noteHtml || "",
+                partItems: partItems(entry.parts, options.locale),
+                swapText: partSwapText(entry.partSwap),
+                user: entry.user || "",
+                recurring: entry.recurring !== false,
+                canRepeat:
+                    entry.recurring === false &&
+                    newest !== undefined &&
+                    newest === entry.id
+            };
+        });
     }
 
     /**
-     * History rows (entries newest first), optionally only those of one task (a historyKey).
-     * The newest entry of a completed one-time task can repeat it; options.tasks are the tasks.
+     * Label, unit and divisor of each counter key, for the history export: the
+     * same names and display units as the task list. Counts have no unit.
      */
-    function historyRows(entries, options, filter) {
-        var completed = {};
-        (options.tasks || []).forEach(function (task) {
-            if (isCompleted(task)) {
-                completed[task.id] = true;
-            }
+    function exportCounters(keys, options) {
+        var tools = toolHeaterCount(options.counters);
+        var columns = {};
+        (keys || []).forEach(function (key) {
+            var units = taskUnit(key, options.units);
+            columns[key] = {
+                label: counterLabel(key, options.labels, tools),
+                unit: units.unit === "×" ? "" : units.unit,
+                factor: units.factor
+            };
         });
-        var offered = {};
-        return (entries || [])
-            .map(function (entry) {
-                var canRepeat = false;
-                if (
-                    entry.recurring === false &&
-                    completed[entry.taskId] &&
-                    !offered[entry.taskId]
-                ) {
-                    offered[entry.taskId] = true;
-                    canRepeat = true;
-                }
-                return {
-                    key: historyKey(entry),
-                    taskId: entry.taskId,
-                    doneAt: entry.doneAt,
-                    taskName: entry.taskName,
-                    used: usedText(entry, options),
-                    note: entry.note || "",
-                    noteHtml: entry.noteHtml || "",
-                    partItems: partItems(entry.parts, options.locale),
-                    swapText: partSwapText(entry.partSwap),
-                    recurring: entry.recurring !== false,
-                    canRepeat: canRepeat
-                };
-            })
-            .filter(function (row) {
-                return !filter || row.key === filter;
-            });
-    }
-
-    /** One filter option per task in the history, by name; the newest name wins. */
-    function historyFilterOptions(entries) {
-        var seen = {};
-        var options = [];
-        (entries || []).forEach(function (entry) {
-            var key = historyKey(entry);
-            if (!seen[key]) {
-                seen[key] = true;
-                options.push({value: key, text: entry.taskName});
-            }
-        });
-        return options.sort(function (a, b) {
-            return a.text.localeCompare(b.text);
-        });
+        return columns;
     }
 
     /**
@@ -2151,9 +2133,8 @@
         partWear: partWear,
         partHistory: partHistory,
         partSwapText: partSwapText,
-        historyKey: historyKey,
         historyRows: historyRows,
-        historyFilterOptions: historyFilterOptions,
+        exportCounters: exportCounters,
         fill: fill,
         firstDayOfWeek: firstDayOfWeek,
         rotateWeekdays: rotateWeekdays,

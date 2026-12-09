@@ -35,3 +35,5 @@ class MaintenanceLogModel(BaseModel):
     counters = TextField(default="{}")
     # The tracked part swapped that time (out, in, outTo, place), as JSON.
     partSwap = TextField(null=True)
+    # Who marked the task done (OctoPrint user name), if known.
+    user = CharField(null=True)

@@ -929,6 +929,7 @@ def test_the_log_payload_says_what_was_used(tmp_path):
         "secondsUsed",
         "recurring",
         "partSwap",
+        "user",
     }
     assert entry["counter"] == "heater:tool0"
     assert entry["counterUsed"] == 0.0
@@ -958,13 +959,202 @@ def test_changes_need_the_manage_permission(tmp_path):
 
 def test_the_log_limit_is_kept_in_range(tmp_path):
     plugin = make_task_plugin(tmp_path)
-    plugin.taskService.log = mock.Mock(return_value=[])
+    plugin.taskService.history = mock.Mock(
+        return_value={
+            "entries": [],
+            "total": 0,
+            "tasks": [],
+            "repeatable": {},
+            "counterKeys": [],
+        }
+    )
 
     call(plugin, "getLog", query="?limit=0")
     call(plugin, "getLog", query="?limit=100000")
     call(plugin, "getLog")
 
-    assert [c.args[0] for c in plugin.taskService.log.call_args_list] == [1, 500, 100]
+    calls = plugin.taskService.history.call_args_list
+    assert [c.kwargs["limit"] for c in calls] == [1, 500, 100]
+
+
+def done_tasks(plugin):
+    """Two tasks done by two users; a one-time one is completed."""
+    plugin._currentUserName = lambda: "alice"
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "createTask", "POST", {**NOZZLE, "name": "Belts", "recurring": False})
+    call(plugin, "markTaskDone", "POST", {"note": "brass worn"}, taskId=1)
+    plugin._currentUserName = lambda: "bob"
+    call(plugin, "markTaskDone", "POST", {"note": "tensioned"}, taskId=2)
+    call(plugin, "markTaskDone", "POST", {"note": "again"}, taskId=1)
+
+
+def test_done_keeps_who_marked_it(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog").get_json()
+
+    assert [(e["note"], e["user"]) for e in body["log"]] == [
+        ("again", "bob"),
+        ("tensioned", "bob"),
+        ("brass worn", "alice"),
+    ]
+
+
+def test_done_without_a_user_keeps_none(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    plugin._currentUserName = lambda: None
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "markTaskDone", "POST", {}, taskId=1)
+
+    assert call(plugin, "getLog").get_json()["log"][0]["user"] is None
+
+
+def test_the_log_answers_a_page_with_its_filter_options(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog", query="?limit=1&offset=1").get_json()
+
+    assert [e["note"] for e in body["log"]] == ["tensioned"]
+    assert body["total"] == 3
+    assert body["offset"] == 1
+    assert body["tasks"] == [
+        {"key": "id:2", "name": "Belts"},
+        {"key": "id:1", "name": "Nozzle"},
+    ]
+    belts = [e for e in call(plugin, "getLog").get_json()["log"] if e["taskId"] == 2]
+    assert body["repeatable"] == {"2": belts[0]["id"]}
+    assert body["counterKeys"] == ["heater:tool0"]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("?q=BOB", ["again", "tensioned"]),
+        ("?q=brass", ["brass worn"]),
+        ("?task=id:2", ["tensioned"]),
+        ("?task=id:1&q=again", ["again"]),
+        ("?from=1", ["again", "tensioned", "brass worn"]),
+        ("?to=1000", []),
+    ],
+)
+def test_the_log_is_filtered(tmp_path, query, expected):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog", query=query).get_json()
+
+    assert [e["note"] for e in body["log"]] == expected
+    assert body["total"] == len(expected)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?task=nope",
+        "?task=id:x",
+        "?from=abc",
+        "?from=-5",
+        "?from=nan",
+        "?from=200&to=100",
+        "?q=" + "x" * 201,
+    ],
+)
+def test_a_bad_log_filter_is_refused(tmp_path, query):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "getLog", query=query)
+
+    assert response.status_code == 400
+    assert "<" not in response.get_data(as_text=True)
+
+
+EXPORT_TEXTS = {"title": "Wartungsverlauf", "task": "Aufgabe", "filter": "Suche: bob"}
+EXPORT_COUNTERS = {
+    "heater:tool0": {"label": "Hotend heater", "unit": "h", "factor": 3600}
+}
+
+
+def export(plugin, fmt, **extra):
+    body = {"format": fmt, "texts": EXPORT_TEXTS, "counters": EXPORT_COUNTERS, **extra}
+    return call(plugin, "exportLog", "POST", body)
+
+
+def test_the_log_exports_as_csv_with_the_filter(tmp_path):
+    import csv
+    import io
+
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "csv", q="bob")
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    disposition = response.headers["Content-Disposition"]
+    assert re.match(
+        r'attachment; filename="MaintenanceManagerProPlus-history-\d{8}-\d{4}\.csv"$',
+        disposition,
+    )
+    text = response.get_data().decode("utf-8")
+    assert text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(text[1:])))
+    assert rows[0][:4] == ["Date", "Aufgabe", "One-time", "Counter"]
+    assert [row[10] for row in rows[1:]] == ["again", "tensioned"]
+    assert {row[9] for row in rows[1:]} == {"bob"}
+    assert rows[1][3] == "Hotend heater"
+
+
+def test_the_log_exports_as_xlsx(tmp_path):
+    import io
+
+    from openpyxl import load_workbook
+
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "xlsx", task="id:1")
+
+    assert response.status_code == 200
+    assert response.mimetype.endswith("spreadsheetml.sheet")
+    sheet = load_workbook(io.BytesIO(response.get_data())).active
+    assert sheet["A1"].value == "Wartungsverlauf"
+    assert "Suche: bob" in sheet["A2"].value
+    assert [cell.value for cell in sheet["K"]][4:] == ["again", "brass worn"]
+    assert isinstance(sheet["A5"].value, datetime)
+
+
+def test_the_log_exports_as_pdf(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "pdf")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.get_data().startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"format": "doc"},
+        {"format": "<script>"},
+        {"format": "csv", "texts": {"title": 5}},
+        {"format": "csv", "counters": {"x": {"label": "X", "factor": 0}}},
+        {"format": "csv", "counters": {"x": {"label": "X", "factor": "big"}}},
+        {"format": "csv", "task": "nope"},
+        [],
+    ],
+)
+def test_a_bad_export_request_is_refused(tmp_path, body):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "exportLog", "POST", body)
+
+    assert response.status_code == 400
+    assert "<script>" not in response.get_data(as_text=True)
 
 
 def test_task_states_are_pushed_on_a_tick_only_when_changed(tmp_path):

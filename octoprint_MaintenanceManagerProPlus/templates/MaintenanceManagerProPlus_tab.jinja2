@@ -513,13 +513,69 @@
 
         <div class="tab-pane" id="mmpp_tab_history">
             <div class="mmpp-history-toolbar"
-                 data-bind="visible: history().length > 0">
-                <label for="mmpp_history_filter">{{ _("Task") }}</label>
-                <select id="mmpp_history_filter"
-                        class="input-large"
-                        data-bind="options: historyFilterOptions, optionsText: 'text', optionsValue: 'value', value: historyFilter">
-                </select>
+                 data-bind="visible: historyLoaded() && (historyTotal() > 0 || historyFiltered())">
+                <div class="mmpp-history-filter">
+                    <label for="mmpp_history_search">{{ _("Search") }}</label>
+                    <input id="mmpp_history_search"
+                           type="search"
+                           class="input-medium"
+                           maxlength="200"
+                           placeholder="{{ _('Task, note, part, user') }}"
+                           data-bind="textInput: historyQuery">
+                </div>
+                <div class="mmpp-history-filter">
+                    <label for="mmpp_history_filter">{{ _("Task") }}</label>
+                    <select id="mmpp_history_filter"
+                            class="input-medium"
+                            data-bind="options: historyFilterOptions, optionsText: 'text', optionsValue: 'value', value: historyTask">
+                    </select>
+                </div>
+                <div class="mmpp-history-filter">
+                    <label for="mmpp_history_from">{{ _("From") }}</label>
+                    <input id="mmpp_history_from"
+                           type="date"
+                           class="input-medium"
+                           data-bind="value: historyFrom">
+                </div>
+                <div class="mmpp-history-filter">
+                    <label for="mmpp_history_to">{{ _("To") }}</label>
+                    <input id="mmpp_history_to"
+                           type="date"
+                           class="input-medium"
+                           data-bind="value: historyTo">
+                </div>
+                <button class="btn btn-small"
+                        data-bind="visible: historyFiltered, click: resetHistoryFilter">
+                    <i class="fas fa-xmark"></i> {{ _("Reset") }}
+                </button>
+                <div class="btn-group mmpp-history-export">
+                    <button class="btn btn-small dropdown-toggle"
+                            data-toggle="dropdown"
+                            data-bind="enable: !historyExporting() && historyTotal() > 0 && !historySpanError()"
+                            title="{{ _('Export the filtered history, all pages') }}">
+                        <i class="fas"
+                           data-bind="css: historyExporting() ? 'fa-spinner fa-spin' : 'fa-download'"></i>
+                        {{ _("Export") }} <span class="caret"></span>
+                    </button>
+                    <ul class="dropdown-menu pull-right">
+                        <li>
+                            <a href="#"
+                               data-bind="click: function () { exportHistory('csv'); }">{{ _("CSV") }}</a>
+                        </li>
+                        <li>
+                            <a href="#"
+                               data-bind="click: function () { exportHistory('xlsx'); }">{{ _("Excel (XLSX)") }}</a>
+                        </li>
+                        <li>
+                            <a href="#"
+                               data-bind="click: function () { exportHistory('pdf'); }">{{ _("PDF") }}</a>
+                        </li>
+                    </ul>
+                </div>
             </div>
+            <p class="text-error" data-bind="visible: historySpanError">
+                {{ _("The end date is before the start date.") }}
+            </p>
             <table class="table table-condensed mmpp-history-table"
                    data-bind="visible: historyRows().length > 0">
                 <thead>
@@ -533,7 +589,14 @@
                 </thead>
                 <tbody data-bind="foreach: historyRows">
                     <tr>
-                        <td class="mmpp-history-date" data-bind="text: date"></td>
+                        <td class="mmpp-history-date">
+                            <span data-bind="text: date"></span>
+                            <span class="mmpp-history-user muted"
+                                  data-bind="visible: user"
+                                  title="{{ _('Done by') }}">
+                                <i class="fas fa-user"></i> <span data-bind="text: user"></span>
+                            </span>
+                        </td>
                         <td>
                             <span data-bind="text: taskName"></span>
                             <span class="label"
@@ -562,11 +625,38 @@
                     </tr>
                 </tbody>
             </table>
+            <div class="mmpp-history-pager" data-bind="visible: historyTotal() > 0">
+                <span class="muted" data-bind="text: historyRangeText"></span>
+                <div class="btn-group">
+                    <button class="btn btn-small"
+                            data-bind="enable: historyHasPrevious, click: historyPrevious"
+                            title="{{ _('Newer entries') }}">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <button class="btn btn-small"
+                            data-bind="enable: historyHasNext, click: historyNext"
+                            title="{{ _('Older entries') }}">
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+                <label for="mmpp_history_page_size">{{ _("Per page") }}</label>
+                <select id="mmpp_history_page_size"
+                        class="input-mini"
+                        data-bind="options: HISTORY_PAGE_SIZES, value: historyPageSize">
+                </select>
+            </div>
             <p class="muted"
-               data-bind="visible: history().length === 0">{{ _("Nothing done yet.") }}</p>
-            <p class="muted" data-bind="visible: history().length > 0">
+               data-bind="visible: historyLoaded() && historyTotal() === 0 && !historyFiltered()">
+                {{ _("Nothing done yet.") }}
+            </p>
+            <p class="muted"
+               data-bind="visible: historyLoaded() && historyTotal() === 0 && historyFiltered()">
+                {{ _("No entries match the filter.") }}
+            </p>
+            <p class="muted" data-bind="visible: historyTotal() > 0">
                 {{ _("Used since last time: what the task used since it was last done, or since it was added: its counter and the days.") }}
                 {{ _("Repeat adds a completed one-time task again.") }}
+                {{ _("Under the date: the user who marked the task done; older entries have none.") }}
             </p>
         </div>
     </div>
@@ -830,6 +920,11 @@
                 <dt>{{ _("Done on") }}</dt>
                 <dd data-bind="text: date">
                 </dd>
+                <!-- ko if: user -->
+                <dt>{{ _("Done by") }}</dt>
+                <dd data-bind="text: user">
+                </dd>
+                <!-- /ko -->
                 <dt>{{ _("Used") }}</dt>
                 <dd data-bind="text: used">
                 </dd>

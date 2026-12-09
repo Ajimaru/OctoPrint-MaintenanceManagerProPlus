@@ -218,6 +218,8 @@ own list.
 
 - A **recurring** task starts again, its counter from the current value and its days from
   the done date.
+*Done* also keeps the OctoPrint user who marked the task done.
+
 - A **one-time** task, such as replacing a PTFE tube once, is completed: it leaves the task
   list, and its history entry gets a **Repeat** button that brings it back, counting from
   then.
@@ -395,9 +397,22 @@ the open tasks and the parts that link to a guide. Deleting a guide removes it f
 ![Task history sub-tab](../assets/img/task-history.png)
 
 Every *Done* goes to the history with what the task used since it was last done (or
-added), such as `312 h Hotend heater · 41 d`, the parts used, if any, and a part swap
-(`#1 Nozzle 0.4 → #2 Nozzle 0.4`). The history can be
-narrowed to one task and keeps its entries when the task is deleted.
+added), such as `312 h Hotend heater · 41 d`, the parts used, if any, a part swap
+(`#1 Nozzle 0.4 → #2 Nozzle 0.4`) and, under the date, who marked it done (the OctoPrint
+user; older entries have none). The history keeps its entries when the
+task is deleted.
+
+- **Search** finds entries by task name, note, user, part name or part number and swapped
+  parts, case ignored.
+- **Task** narrows it to one task; **From** and **To** to a span of days, both included.
+  *Reset* clears the filter.
+- The history shows 25, 50 or 100 entries per page; the arrows page to older and newer
+  entries.
+- **Export** downloads every entry that matches the filter, not only the shown page, as
+  **CSV**, **Excel (XLSX)** or **PDF**: date, task, one-time, counter, used (in the display
+  units of the task list), days, parts, part swap, done by and note.
+
+![Task history searched for a belt task, export menu open](../assets/img/task-history-export.png)
 
 ### Schedule
 

@@ -191,6 +191,37 @@ class TaskService:
     def log(self, limit=100):
         return self.database.loadLog(limit)
 
+    def history(self, limit=100, offset=0, start=None, end=None, query=None, task=None):
+        """One page of the task history and what its filter offers.
+
+        start and end are Unix timestamps; task is a log task key; limit None
+        means all. Returns entries (newest first), total (how many match), tasks
+        (one filter option per logged task), repeatable (by task id: the newest
+        entry of each completed one-time task, which can add it again) and
+        counterKeys (the trigger counters of the whole log).
+        """
+        entries, total = self.database.searchLog(
+            limit=limit,
+            offset=offset,
+            start=None if start is None else datetime.fromtimestamp(start),
+            end=None if end is None else datetime.fromtimestamp(end),
+            query=query,
+            taskKey=task,
+        )
+        with self._lock:
+            completed = [
+                taskId
+                for taskId, stored in self._tasks.items()
+                if stored["completed"] and not stored["recurring"]
+            ]
+        return {
+            "entries": entries,
+            "total": total,
+            "tasks": self.database.logTaskOptions(),
+            "repeatable": self.database.newestLogIds(completed),
+            "counterKeys": self.database.logCounterKeys(),
+        }
+
     def schedule(self, start, end):
         """What the schedule shows between start and end (Unix timestamps).
 
@@ -314,25 +345,30 @@ class TaskService:
             del self._tasks[taskId]
         self._logger.info("Maintenance task %r deleted", name)
 
-    def markDone(self, taskId, data, countersPayload):
+    def markDone(self, taskId, data, countersPayload, user=None):
         """Logs the task as done with what it used since it was last done.
 
         The log entry keeps the parts used: those of the request, else the task's.
         A recurring task starts again: its counter from the current value, its
         days from the done date. A one-time task is completed instead.
-        countersPayload is the JSON form of the counters kept in the log entry.
+        countersPayload is the JSON form of the counters kept in the log entry;
+        user is who marked it done.
         """
-        task, _ = self._markDone(taskId, data, countersPayload)
+        task, _ = self._markDone(taskId, data, countersPayload, user=user)
         return task
 
-    def markDoneWithSwap(self, taskId, data, countersPayload, partService, swap):
+    def markDoneWithSwap(
+        self, taskId, data, countersPayload, partService, swap, user=None
+    ):
         """markDone that also swaps a tracked part (PartService.planSwap), in one
         transaction. Returns (task, part result); the tasks on the old part follow
         the new one and count again from zero. Call it holding partService.writing().
         """
-        return self._markDone(taskId, data, countersPayload, (partService, swap))
+        return self._markDone(
+            taskId, data, countersPayload, (partService, swap), user=user
+        )
 
-    def _markDone(self, taskId, data, countersPayload, swap=None):
+    def _markDone(self, taskId, data, countersPayload, swap=None, user=None):
         counters = self._counters()
         now = self._clock()
         note, doneAt, parts = validateDone(data, now=now)
@@ -349,6 +385,7 @@ class TaskService:
                 "counter": current["counter"],
                 "counterUsed": self._counterUsed(current, counters),
                 "secondsUsed": max(0.0, (doneAt - current["since"]).total_seconds()),
+                "user": user or None,
             }
             plan = None
             if swap is not None:

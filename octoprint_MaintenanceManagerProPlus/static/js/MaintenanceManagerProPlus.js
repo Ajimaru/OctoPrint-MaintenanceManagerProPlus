@@ -359,7 +359,7 @@ $(function () {
         self.tasks = ko.observableArray([]);
         self.availableCounters = ko.observableArray([]);
         self.canManage = ko.observable(false);
-        // Log entries, newest first; the history sub-tab filters them by task.
+        // The latest log entries, newest first: what parts were used, for suggestions.
         self.history = ko.observableArray([]);
         self.HISTORY_LIMIT = 500;
 
@@ -406,11 +406,83 @@ $(function () {
                 : _.sprintf(gettext("%(count)d tasks due soon"), {count: count});
         });
 
-        self.historyFilter = ko.observable("");
+        // ~~ task history sub-tab: one page of entries, filtered on the server
+
+        // The page size this browser picked; storage may be blocked.
+        var HISTORY_PAGE_SIZE_KEY = PLUGIN_ID + ".historyPageSize";
+        self._loadHistoryPageSize = function () {
+            try {
+                var size = Number(window.localStorage.getItem(HISTORY_PAGE_SIZE_KEY));
+                if ([25, 50, 100].indexOf(size) >= 0) {
+                    return size;
+                }
+            } catch (ignored) {
+                // The default then.
+            }
+            return 25;
+        };
+        self._storeHistoryPageSize = function (size) {
+            try {
+                window.localStorage.setItem(HISTORY_PAGE_SIZE_KEY, String(size));
+            } catch (ignored) {
+                // Kept for this page only.
+            }
+        };
+
+        self.historyPage = ko.observableArray([]);
+        self.historyTotal = ko.observable(0);
+        self.historyOffset = ko.observable(0);
+        self.historyLoaded = ko.observable(false);
+        // Filter options (one per logged task), entries that can repeat their task,
+        // and the counters the whole log names (for the export columns).
+        self.historyTasks = ko.observableArray([]);
+        self.historyRepeatable = ko.observable({});
+        self.historyCounterKeys = ko.observableArray([]);
+        self.historyQuery = ko.observable("").extend({
+            rateLimit: {timeout: 300, method: "notifyWhenChangesStop"}
+        });
+        self.historyTask = ko.observable("");
+        // Dates as <input type="date"> gives them (yyyy-mm-dd), both days included.
+        self.historyFrom = ko.observable("");
+        self.historyTo = ko.observable("");
+        self.HISTORY_PAGE_SIZES = [25, 50, 100];
+        self.historyPageSize = ko.observable(self._loadHistoryPageSize());
+        self.historyExporting = ko.observable(false);
+
         self.historyFilterOptions = ko.pureComputed(function () {
             return [{value: "", text: gettext("All tasks")}].concat(
-                format.historyFilterOptions(self.history())
+                self.historyTasks().map(function (task) {
+                    return {value: task.key, text: task.name};
+                })
             );
+        });
+        self.historyFiltered = ko.pureComputed(function () {
+            return Boolean(
+                self.historyQuery().trim() ||
+                self.historyTask() ||
+                self.historyFrom() ||
+                self.historyTo()
+            );
+        });
+        self.historySpanError = ko.pureComputed(function () {
+            var span = self._historySpan();
+            return span.from !== null && span.to !== null && span.to <= span.from;
+        });
+        self.historyRangeText = ko.pureComputed(function () {
+            var total = self.historyTotal();
+            var first = Math.min(total, self.historyOffset() + 1);
+            var last = Math.min(total, self.historyOffset() + self.historyPage().length);
+            return _.sprintf(gettext("%(first)d–%(last)d of %(total)d"), {
+                first: first,
+                last: last,
+                total: total
+            });
+        });
+        self.historyHasPrevious = ko.pureComputed(function () {
+            return self.historyOffset() > 0;
+        });
+        self.historyHasNext = ko.pureComputed(function () {
+            return self.historyOffset() + self.historyPage().length < self.historyTotal();
         });
         // Part names and numbers of the tasks, the history and the tracked parts,
         // offered while typing a part.
@@ -439,12 +511,11 @@ $(function () {
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
-            return format
-                .historyRows(self.history(), options, self.historyFilter())
-                .map(function (row) {
-                    row.date = row.doneAt ? formatDate(row.doneAt) : "-";
-                    return row;
-                });
+            options.repeatable = self.historyRepeatable();
+            return format.historyRows(self.historyPage(), options).map(function (row) {
+                row.date = row.doneAt ? formatDate(row.doneAt) : "-";
+                return row;
+            });
         });
 
         /**
@@ -480,13 +551,220 @@ $(function () {
             });
         };
 
-        /** Loads the latest task history entries. */
+        /** Loads the shown history page and the latest entries for the suggestions. */
         self.loadHistory = function () {
-            self.apiClient.callLog(self.HISTORY_LIMIT).done(function (data) {
+            self.loadHistoryPage();
+            self.apiClient.callLog({limit: self.HISTORY_LIMIT}).done(function (data) {
                 if (data && data.log) {
                     self.history(data.log);
                 }
             });
+        };
+
+        /**
+         * The day span of the date filter as Unix timestamps (local midnight), the
+         * end day included; null where a date is missing.
+         *
+         * @returns {{from: ?number, to: ?number}} Span.
+         */
+        self._historySpan = function () {
+            var day = function (text, next) {
+                var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
+                if (!match) {
+                    return null;
+                }
+                var date = new Date(
+                    Number(match[1]),
+                    Number(match[2]) - 1,
+                    Number(match[3]) + (next ? 1 : 0)
+                );
+                return date.getTime() / 1000;
+            };
+            return {
+                from: day(self.historyFrom(), false),
+                to: day(self.historyTo(), true)
+            };
+        };
+
+        /** The filter of the history as the server takes it. */
+        self._historyFilter = function () {
+            var span = self._historySpan();
+            var filter = {};
+            if (self.historyQuery().trim()) {
+                filter.q = self.historyQuery().trim();
+            }
+            if (self.historyTask()) {
+                filter.task = self.historyTask();
+            }
+            if (span.from !== null) {
+                filter.from = span.from;
+            }
+            if (span.to !== null) {
+                filter.to = span.to;
+            }
+            return filter;
+        };
+
+        // Answers to older requests are dropped when the filter changed meanwhile.
+        self._historyRequest = 0;
+
+        /** Loads the history page at historyOffset with the current filter. */
+        self.loadHistoryPage = function () {
+            if (self.historySpanError()) {
+                return;
+            }
+            var request = ++self._historyRequest;
+            var params = _.extend(self._historyFilter(), {
+                limit: self.historyPageSize(),
+                offset: self.historyOffset()
+            });
+            self.apiClient
+                .callLog(params)
+                .done(function (data) {
+                    if (request !== self._historyRequest || !data || !data.log) {
+                        return;
+                    }
+                    // A page past the end (entries deleted elsewhere) goes back one.
+                    if (!data.log.length && data.total && self.historyOffset() > 0) {
+                        self.historyOffset(
+                            Math.max(0, self.historyOffset() - self.historyPageSize())
+                        );
+                        self.loadHistoryPage();
+                        return;
+                    }
+                    self.historyPage(data.log);
+                    self.historyTotal(data.total || 0);
+                    self.historyTasks(data.tasks || []);
+                    self.historyRepeatable(data.repeatable || {});
+                    self.historyCounterKeys(data.counterKeys || []);
+                    self.historyLoaded(true);
+                })
+                .fail(function (jqXHR) {
+                    if (request === self._historyRequest) {
+                        self._notifyError(jqXHR, gettext("Task history"));
+                    }
+                });
+        };
+
+        self._historyFilterChanged = function () {
+            self.historyOffset(0);
+            self.loadHistoryPage();
+        };
+        [
+            self.historyQuery,
+            self.historyTask,
+            self.historyFrom,
+            self.historyTo,
+            self.historyPageSize
+        ].forEach(function (observable) {
+            observable.subscribe(self._historyFilterChanged);
+        });
+        self.historyPageSize.subscribe(function (size) {
+            self._storeHistoryPageSize(size);
+        });
+
+        self.historyPrevious = function () {
+            self.historyOffset(
+                Math.max(0, self.historyOffset() - self.historyPageSize())
+            );
+            self.loadHistoryPage();
+        };
+        self.historyNext = function () {
+            self.historyOffset(self.historyOffset() + self.historyPageSize());
+            self.loadHistoryPage();
+        };
+        self.resetHistoryFilter = function () {
+            self.historyQuery("");
+            self.historyTask("");
+            self.historyFrom("");
+            self.historyTo("");
+        };
+
+        /** What the history export is filtered by, for the file's subtitle. */
+        self._historyFilterText = function () {
+            var texts = [];
+            var query = self.historyQuery().trim();
+            if (query) {
+                texts.push(_.sprintf(gettext("Search: %(text)s"), {text: query}));
+            }
+            var task = self.historyFilterOptions().filter(function (option) {
+                return option.value && option.value === self.historyTask();
+            })[0];
+            if (task) {
+                texts.push(_.sprintf(gettext("Task: %(name)s"), {name: task.text}));
+            }
+            if (self.historyFrom() || self.historyTo()) {
+                texts.push(
+                    (self.historyFrom() || "…") + " – " + (self.historyTo() || "…")
+                );
+            }
+            return texts.join(" · ");
+        };
+
+        /**
+         * Downloads the filtered history (all pages) as a CSV, XLSX or PDF file.
+         *
+         * @param {string} fileFormat - "csv", "xlsx" or "pdf".
+         */
+        self.exportHistory = function (fileFormat) {
+            if (self.historyExporting() || self.historySpanError()) {
+                return;
+            }
+            var body = _.extend(self._historyFilter(), {
+                format: fileFormat,
+                texts: {
+                    date: gettext("Date"),
+                    task: gettext("Task"),
+                    oneTime: gettext("One-time"),
+                    counter: gettext("Counter"),
+                    used: gettext("Used"),
+                    unit: gettext("Unit"),
+                    days: gettext("Days"),
+                    parts: gettext("Parts"),
+                    swap: gettext("Part swap"),
+                    user: gettext("Done by"),
+                    note: gettext("Note"),
+                    yes: gettext("yes"),
+                    no: gettext("no"),
+                    title: gettext("Maintenance history"),
+                    filter: self._historyFilterText(),
+                    generated: gettext("Generated")
+                },
+                counters: format.exportCounters(self.historyCounterKeys(), {
+                    labels: self.formatLabels(),
+                    units: self.units(),
+                    counters: self.availableCounters()
+                })
+            });
+            self.historyExporting(true);
+            self.apiClient
+                .exportLog(body)
+                .then(function (file) {
+                    var link = document.createElement("a");
+                    var href = URL.createObjectURL(file.blob);
+                    link.href = href;
+                    link.download = file.name;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () {
+                        URL.revokeObjectURL(href);
+                    }, 1000);
+                })
+                .catch(function (error) {
+                    new PNotify({
+                        title: gettext("Task history"),
+                        text: _.escape(
+                            (error && error.message) ||
+                                gettext("The request failed, please try again.")
+                        ),
+                        type: "error",
+                        hide: true
+                    });
+                })
+                .then(function () {
+                    self.historyExporting(false);
+                });
         };
 
         self._errorMessages = function (jqXHR) {
@@ -902,7 +1180,10 @@ $(function () {
         self.repeatTask = function (row) {
             self.apiClient
                 .repeatTask(row.taskId)
-                .done(self._applyTasks)
+                .done(function (response) {
+                    self._applyTasks(response);
+                    self.loadHistoryPage();
+                })
                 .fail(function (jqXHR) {
                     self._notifyError(jqXHR);
                 });
@@ -1385,6 +1666,7 @@ $(function () {
                 used: format.usedText(entry, self._formatOptions()),
                 note: notes.displayHtml(entry.note, entry.noteHtml),
                 partItems: format.partItems(entry.parts, self._locale()),
+                user: entry.user || "",
                 next: open ? self._dueText(open) : ""
             };
         };
@@ -2105,6 +2387,10 @@ $(function () {
             self.counters(null);
             self.tasks([]);
             self.history([]);
+            self.historyPage([]);
+            self.historyTotal(0);
+            self.historyTasks([]);
+            self.historyLoaded(false);
             self.parts.clear();
             self.guides.clear();
             self.schedule.data(null);

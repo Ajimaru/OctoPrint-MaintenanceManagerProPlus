@@ -172,13 +172,48 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
     };
 
     /**
-     * Loads the latest history entries.
+     * Loads one page of the history, newest first, with its total and filter options.
      *
-     * @param {number} limit - Maximum number of entries.
+     * @param {Object} params - limit, offset and the filter: q, task, from, to.
      * @returns {Promise} Request.
      */
-    this.callLog = function (limit) {
-        return OctoPrint.get(url("log?limit=" + encodeURIComponent(limit)));
+    this.callLog = function (params) {
+        return OctoPrint.get(url("log?" + $.param(params || {})));
+    };
+
+    /**
+     * The filtered history as a file.
+     *
+     * @param {Object} body - format, texts, counters and the filter of callLog.
+     * @returns {Promise<{blob: Blob, name: string}>} The file; rejects with an
+     *     Error naming what the server refused.
+     */
+    this.exportLog = function (body) {
+        return fetch(OctoPrint.getBaseUrl() + url("log/export"), {
+            method: "POST",
+            credentials: "same-origin",
+            headers: OctoPrint.getRequestHeaders("POST", {
+                "Content-Type": "application/json"
+            }),
+            body: JSON.stringify(body)
+        }).then(function (response) {
+            if (!response.ok) {
+                return response
+                    .json()
+                    .catch(function () {
+                        return {};
+                    })
+                    .then(function (data) {
+                        throw new Error((data.errors || []).join(" ") || "");
+                    });
+            }
+            var match = /filename="([^"]+)"/.exec(
+                response.headers.get("Content-Disposition") || ""
+            );
+            return response.blob().then(function (blob) {
+                return {blob: blob, name: match ? match[1] : "history." + body.format};
+            });
+        });
     };
     // ~~ tracked parts; each change answers with the parts and the places
 

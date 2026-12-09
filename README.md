@@ -39,6 +39,7 @@
 - 🌬️ **Air filters** – run time per filter from a fan, a heater, the print, a Panda Breath, the printer's own counter or a switch, with a replacement task
 - 🔩 **Parts** – single parts such as `#1 Nozzle 0.4`, in stock, installed or retired, with what each counted while installed; tasks count on them, *Done* swaps them
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first; with the parts they use, kept in the history when done
+- 🗂️ **Task history** – who did what and when, searchable by task, note, part and user, by date; export as CSV, Excel or PDF
 - 📖 **Guides** – links to manuals, maintenance guides, videos and support pages, linked to tasks and parts and shown where the work is done
 - 🛠️ **Maintenance mode** – blocks print starts while the printer is serviced; navbar, tab, API and a Home Assistant switch
 - 📏 **Display units** – automatic, or fixed units for distances, extrusion and times

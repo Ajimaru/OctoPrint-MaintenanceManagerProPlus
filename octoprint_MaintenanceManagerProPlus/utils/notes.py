@@ -28,7 +28,8 @@ def normalizeLinkUrl(url):
     return "https://" + url
 
 
-def _safeHref(url):
+def safeLinkUrl(url):
+    """The link as a web or mail address, or None if it points anywhere else."""
     url = normalizeLinkUrl(url)
     if url.startswith("//"):
         url = "https:" + url
@@ -43,7 +44,7 @@ def _styleOf(value):
 def _cleanElement(element):
     # Links open in a new tab and only to web or mail addresses; others become text.
     if element.tag == "a":
-        href = _safeHref(element.get("href"))
+        href = safeLinkUrl(element.get("href"))
         if href is None:
             element.tag = "span"
             element.attrib.clear()

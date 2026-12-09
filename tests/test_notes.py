@@ -5,6 +5,7 @@ import pytest
 from octoprint_MaintenanceManagerProPlus.utils.notes import (
     NOTES_MARKUP_MAX_LENGTH,
     normalizeLinkUrl,
+    safeLinkUrl,
     sanitizeHtml,
     validateNote,
 )
@@ -173,3 +174,20 @@ def test_the_note_of_a_done_task_has_its_own_label():
     errors = []
     validateNote({"note": "x" * 2001}, "note", "noteDelta", "noteHtml", "note", errors)
     assert errors == ["The note is longer than 2000 characters"]
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("example.com/a.pdf", "https://example.com/a.pdf"),
+        ("https://example.com", "https://example.com"),
+        ("HTTP://example.com", "HTTP://example.com"),
+        ("//example.com", "https://example.com"),
+        ("mailto:help@example.com", "mailto:help@example.com"),
+        ("javascript:alert(1)", None),
+        ("data:text/html,x", None),
+        ("", None),
+    ],
+)
+def test_a_safe_link_is_a_web_or_mail_address(url, expected):
+    assert safeLinkUrl(url) == expected

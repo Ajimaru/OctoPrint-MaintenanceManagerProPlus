@@ -172,7 +172,8 @@ test("a new part goes to stock or is installed since a date", async () => {
         notes: "n",
         notesDelta: "d",
         notesHtml: "h",
-        bedTypes: []
+        bedTypes: [],
+        guides: []
     });
     parts.editor.installed(true);
     parts.editor.place("tool0");
@@ -408,4 +409,14 @@ test("the swap of a done request", () => {
         in: 2,
         outTo: "retired"
     });
+});
+
+test("the delete confirmation escapes the part name", () => {
+    const dialogs = [];
+    const {parts} = make({confirm: (dialog) => dialogs.push(dialog)});
+
+    parts.deletePart({id: 9, name: "<img src=x onerror=alert(1)>"});
+
+    assert.ok(dialogs[0].message.includes("&#60;img src=x onerror=alert(1)&#62;"));
+    assert.ok(!dialogs[0].message.includes("<img"));
 });

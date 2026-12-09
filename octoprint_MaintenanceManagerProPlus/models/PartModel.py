@@ -28,5 +28,7 @@ class PartModel(BaseModel):
     periods = TextField(default="[]")
     # Slicer plate types a build plate stands for, as JSON (utils/buildplate.py).
     bedTypes = TextField(default="[]")
+    # Guides (GuideModel ids) for the part, as a JSON list.
+    guides = TextField(default="[]")
     deleted = DateTimeField(null=True)
     updated = DateTimeField(default=datetime.datetime.now)

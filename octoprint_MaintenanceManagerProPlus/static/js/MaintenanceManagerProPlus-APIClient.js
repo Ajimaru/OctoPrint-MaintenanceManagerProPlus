@@ -222,6 +222,48 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
         return OctoPrint.delete(url("parts/" + partId));
     };
 
+    // ~~ guides; each change answers with the guides
+
+    /**
+     * Loads the guides, their kinds and the manage permission.
+     *
+     * @returns {Promise} Request.
+     */
+    this.callGuides = function () {
+        return OctoPrint.get(url("guides"));
+    };
+
+    /**
+     * Adds a guide.
+     *
+     * @param {Object} guide - Title, url, kind and notes.
+     * @returns {Promise} Request answering with the guides and the new id.
+     */
+    this.createGuide = function (guide) {
+        return OctoPrint.postJson(url("guides"), guide);
+    };
+
+    /**
+     * Changes a guide.
+     *
+     * @param {number} guideId - Guide id.
+     * @param {Object} guide - Title, url, kind and notes.
+     * @returns {Promise} Request answering with the guides.
+     */
+    this.updateGuide = function (guideId, guide) {
+        return OctoPrint.putJson(url("guides/" + guideId), guide);
+    };
+
+    /**
+     * Deletes a guide; tasks and parts lose their link to it.
+     *
+     * @param {number} guideId - Guide id.
+     * @returns {Promise} Request answering with the guides.
+     */
+    this.deleteGuide = function (guideId) {
+        return OctoPrint.delete(url("guides/" + guideId));
+    };
+
     /**
      * Installs or moves a part, maybe replacing one.
      *

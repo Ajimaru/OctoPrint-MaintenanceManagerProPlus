@@ -3,6 +3,7 @@
 import math
 import numbers
 
+from octoprint_MaintenanceManagerProPlus.utils.guides import validateGuideIds
 from octoprint_MaintenanceManagerProPlus.utils.notes import validateNote
 
 # Share of an interval from which a task is shown as due soon.
@@ -181,12 +182,14 @@ def isNumber(value):
     )
 
 
-def validateTask(data, available, now=None, current=None):
+def validateTask(data, available, now=None, current=None, guides=None):
     """Checks a submitted task and returns its cleaned fields.
 
     available lists the counters a task may use; the counter of the task being
     edited (current) stays allowed, even if it is not reported right now.
     lastDone (a Unix timestamp, only for new tasks) must not lie after now.
+    guides is the set of existing guide ids, None skips that check; a change
+    that does not send guides keeps them.
     """
     if not isinstance(data, dict):
         raise TaskValidationError(["The task must be a JSON object"])
@@ -200,6 +203,9 @@ def validateTask(data, available, now=None, current=None):
         errors.append("The name is longer than {} characters".format(NAME_MAX_LENGTH))
 
     counter = data.get("counter") or None
+    # A counter without an interval is no trigger; the days may be enough.
+    if data.get("interval") in (None, ""):
+        counter = None
     interval = None
     allowed = set(available)
     if current and current.get("counter"):
@@ -246,6 +252,10 @@ def validateTask(data, available, now=None, current=None):
     )
 
     parts = validateParts(data.get("parts"), errors)
+    sendsGuides = current is None or "guides" in data
+    guideIds = (
+        validateGuideIds(data.get("guides"), errors, guides) if sendsGuides else None
+    )
     recurring = _flag(data, "recurring", "Recurring", errors)
     alerts = _flag(data, "alerts", "Alerts", errors)
 
@@ -255,7 +265,7 @@ def validateTask(data, available, now=None, current=None):
 
     if errors:
         raise TaskValidationError(errors)
-    return {
+    fields = {
         "name": name,
         "counter": counter,
         "interval": interval,
@@ -269,6 +279,9 @@ def validateTask(data, available, now=None, current=None):
         "alerts": alerts,
         "lastDone": float(lastDone) if lastDone is not None else None,
     }
+    if sendsGuides:
+        fields["guides"] = guideIds
+    return fields
 
 
 def validateParts(value, errors):

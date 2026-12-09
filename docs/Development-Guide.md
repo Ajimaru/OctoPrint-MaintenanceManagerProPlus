@@ -41,6 +41,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/PartService.py`, `utils/parts.py` | Tracked parts: stock, installs, removals, their places and what each counted. |
+| `services/GuideService.py`, `utils/guides.py` | Guides: links to manuals and support documents, linked from tasks and parts. |
 | `services/BuildPlateService.py`, `utils/buildplate.py`, `utils/slicerplate.py` | Build plate check: which plate a print file asks for (slicer plate type, `mmpp_plate` mark), compared with the installed plates; warning or swap (`<data>/buildplate.json`). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
 | `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests start a print. |
@@ -53,7 +54,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
 | `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
-| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts sub-tab, shared MQTT tab. |
+| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts and Guides sub-tabs, shared MQTT tab. |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
 | `translations/`          | Babel catalogs (see `translations/README.txt`).           |
@@ -280,6 +281,7 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
       "notesDelta": "",
       "notesHtml": "",
       "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
+      "guides": [1],
       "recurring": true,
       "completed": null,
       "alerts": true,
@@ -298,8 +300,10 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
 ```
 
 With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `counter`
-or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `parts`, `recurring` and `alerts`
-(both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one, `DELETE /tasks/<id>` deletes one,
+or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `parts`, `guides`, `recurring` and `alerts`
+(both default `true`), optional `lastDone` as a Unix timestamp; a `counter` without
+`interval` counts as none, so `intervalDays` alone is enough), `PUT /tasks/<id>` changes one
+(a `PUT` without `guides` keeps them), `DELETE /tasks/<id>` deletes one,
 `POST /tasks/<id>/done` (optional `note`, `doneAt`, `parts`) marks one as done and
 `POST /tasks/<id>/repeat` brings back a completed one-time task. A note is plain text
 (`notes`, `note`, at most 2000 characters) with optional formatting: `notesDelta`/`noteDelta`
@@ -309,7 +313,8 @@ to web and mail addresses, opening in a new tab). `parts` is a list of at most 3
 with `name` (required, at most 100 characters), `quantity` (above 0, at most 10000, default
 1) and `ref` (part number or link, at most 300 characters); a missing list is empty. On
 *done*, `parts` are the parts used: without it the entry takes the task's list, `[]` means
-none; the task's own list stays. Each answers with the new
+none; the task's own list stays. `guides` is a list of at most 20 guide ids (see Guides
+below); an unknown id gives `400`. Each answers with the new
 task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
 latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
 used since it was last done), `parts` (the parts used) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
@@ -392,6 +397,17 @@ the parts as `GET /parts`; invalid input or a state that does not allow it gives
 unknown part `404`, unreadable stored counters `409`. Parts carry `bedTypes`, the slicer
 plate types of a build plate; `POST` and `PUT /parts` take them (a `PUT` without them keeps
 them), and `GET /parts` adds `knownBedTypes`, the plate types of OrcaSlicer and Bambu Studio.
+Parts also carry `guides`, guide ids like a task's; `POST` and `PUT /parts` take them (a
+`PUT` without them keeps them).
+
+Guides: `GET /guides` (logged-in users) answers `guides`, `kinds` (`maintenance`,
+`support`, `manual`, `video`, `other`) and `canManage`. Each guide has `id`, `title`, `url`,
+`kind` and the note fields. With *Manage maintenance*: `POST /guides` adds one (`title`, at
+most 100 characters, `url`, at most 500, `kind`, default `manual`, and notes; the answer
+adds `id`), `PUT /guides/<id>` changes one and `DELETE /guides/<id>` deletes one and takes it
+off every task and part. A `url` without a scheme gets `https://`; anything but a web
+(`http`, `https`) or mail (`mailto`) address gives `400`. Each answers like `GET /guides`;
+an unknown guide gives `404`.
 
 Build plates: `GET /buildplate` (logged-in users) answers `buildPlate`: `mode`
 (`off`, `warn`, `swap`), `slicerType`, `installed` (the installed plates: `id`, `name`,
@@ -416,6 +432,7 @@ The server pushes to the browsers with `send_plugin_message`:
 | --- | --- | --- |
 | `counters`, `trips`, `active`, `fans`, `filters`, `partMetrics` | counters changed or an air filter started or stopped (at most once a second) | as in `GET /counters` |
 | `parts` | a tracked part was added, changed, installed, removed or deleted | as in `GET /parts` |
+| `guides` | a guide was added, changed or deleted | `guides` as in `GET /guides` |
 | `tasks` | task states changed | as in `GET /tasks` |
 | `alerts` | a task became due soon or due | `id`, `name`, `status`, `previous`, `alertedAt` |
 | `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |
@@ -434,7 +451,8 @@ English and German are included; the interface follows OctoPrint's language sett
   pieces. In templates a literal `%` is written `%%`.
 - `gettext` only exists once OctoPrint has started: call it inside functions or getters, never
   while a script loads.
-- The setup and MQTT modules receive gettext as `t()`; `babel.cfg` extracts it as a keyword.
+- The setup, MQTT, parts and guides modules receive gettext as `t()`; `babel.cfg` extracts
+  it as a keyword.
 - Messages the server sends (API errors) stay English, as do the MQTT and Home Assistant names.
 - Strings OctoPrint itself translates (Save, Cancel, …) take OctoPrint's German wording. All
   catalogs are merged at runtime, so a different translation would also change OctoPrint's own

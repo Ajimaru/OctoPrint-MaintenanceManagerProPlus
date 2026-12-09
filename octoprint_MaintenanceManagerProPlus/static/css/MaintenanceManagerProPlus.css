@@ -213,11 +213,11 @@
     margin-top: 6px;
 }
 
+/* A long counter name wraps, so the task column keeps its width. */
 .mmpp-task-part-head {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    white-space: nowrap;
 }
 
 .mmpp-task-part .progress {
@@ -935,4 +935,46 @@
     box-sizing: border-box;
     width: 48%;
     margin-right: 0;
+}
+
+/* Guide links of tasks, parts, dialogs and alerts; colours come from the theme. */
+.mmpp-guide-links {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-guide-links:empty {
+    display: none;
+}
+
+.mmpp-guide-link {
+    display: inline-block;
+    max-width: 100%;
+    margin-right: 10px;
+}
+
+.mmpp-done-guides {
+    padding-top: 5px;
+}
+
+.mmpp-guide-choices {
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.mmpp-guide-choices .checkbox {
+    margin-bottom: 2px;
+}
+
+.mmpp-guide-table .mmpp-guide-title a {
+    word-break: break-word;
+}
+
+.mmpp-guide-table .mmpp-guide-usage > span {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-guide-table .mmpp-task-actions {
+    white-space: nowrap;
 }

@@ -683,7 +683,7 @@ def test_template_texts_have_no_bare_percent_sign():
             )
 
 
-def test_the_maintenance_tab_has_five_sub_tabs():
+def test_the_maintenance_tab_has_six_sub_tabs():
     path = os.path.join(
         os.path.dirname(plugin_module.__file__),
         "templates",
@@ -699,6 +699,7 @@ def test_the_maintenance_tab_has_five_sub_tabs():
         "mmpp_tab_schedule",
         "mmpp_tab_tasks",
         "mmpp_tab_parts",
+        "mmpp_tab_guides",
         "mmpp_tab_history",
     ]
     assert panes == links
@@ -813,6 +814,7 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
         "notesDelta",
         "notesHtml",
         "parts",
+        "guides",
         "recurring",
         "completed",
         "alerts",
@@ -1987,3 +1989,121 @@ def test_parts_carry_their_plate_types(tmp_path):
     body = response.get_json()
     assert body["parts"][0]["bedTypes"] == ["Textured PEI Plate", "Satin"]
     assert "Cool Plate" in body["knownBedTypes"]
+
+
+# ~~ guides
+
+
+def make_guide_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.services.GuideService import GuideService
+
+    plugin = make_part_plugin(tmp_path, canManage=canManage)
+    plugin.taskService._guides = lambda: plugin.guideService
+    plugin.guideService = GuideService(
+        plugin,
+        plugin.partService._database,
+        plugin.taskService,
+        plugin.partService,
+    )
+    plugin.guideService.initialize()
+    return plugin
+
+
+CLEAN_TASK = {"name": "Clean the bed", "intervalDays": 30}
+MANUAL = {"title": "Hotend manual", "url": "example.com/hotend.pdf", "kind": "manual"}
+
+
+def test_guides_are_added_listed_and_pushed(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    response = call(plugin, "createGuide", "POST", MANUAL)
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == 1
+    assert body["kinds"] == ["maintenance", "support", "manual", "video", "other"]
+    assert body["guides"] == [
+        {
+            "id": 1,
+            "title": "Hotend manual",
+            "url": "https://example.com/hotend.pdf",
+            "kind": "manual",
+            "notes": "",
+            "notesDelta": "",
+            "notesHtml": "",
+        }
+    ]
+    messages = [
+        args.args[1] for args in plugin._plugin_manager.send_plugin_message.call_args_list
+    ]
+    assert {"guides": body["guides"]} in messages
+    assert call(plugin, "getGuides").get_json()["guides"] == body["guides"]
+
+
+def test_an_unsafe_guide_link_gets_400(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    response = call(
+        plugin, "createGuide", "POST", {"title": "x", "url": "javascript:alert(1)"}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["errors"] == ["The link must be a web or mail address"]
+
+
+def test_changing_guides_needs_the_manage_permission(tmp_path):
+    plugin = make_guide_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "createGuide", "POST", MANUAL).status_code == 403
+    assert call(plugin, "updateGuide", "PUT", MANUAL, guideId=1).status_code == 403
+    assert call(plugin, "deleteGuide", "DELETE", guideId=1).status_code == 403
+    assert call(plugin, "getGuides").status_code == 200
+
+
+def test_a_missing_guide_gets_404(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    assert call(plugin, "updateGuide", "PUT", MANUAL, guideId=7).status_code == 404
+    assert call(plugin, "deleteGuide", "DELETE", guideId=7).status_code == 404
+
+
+def test_guides_answer_503_before_they_are_loaded(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+    plugin.guideService.loaded = False
+
+    assert call(plugin, "getGuides").status_code == 503
+
+
+def test_tasks_and_parts_link_to_guides_and_lose_a_deleted_one(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+    call(plugin, "createGuide", "POST", MANUAL)
+    call(plugin, "createGuide", "POST", {**MANUAL, "title": "Video", "kind": "video"})
+
+    task = call(plugin, "createTask", "POST", {**CLEAN_TASK, "guides": [2, 1]})
+    assert task.status_code == 201
+    assert task.get_json()["tasks"][0]["guides"] == [2, 1]
+    part = call(plugin, "createPart", "POST", {"name": "Nozzle", "guides": [1]})
+    assert part.get_json()["parts"][0]["guides"] == [1]
+
+    # A change that does not send the guides keeps them.
+    response = call(plugin, "updateTask", "PUT", CLEAN_TASK, taskId=1)
+    assert response.get_json()["tasks"][0]["guides"] == [2, 1]
+
+    response = call(plugin, "deleteGuide", "DELETE", guideId=1)
+
+    assert response.status_code == 200
+    assert [guide["id"] for guide in response.get_json()["guides"]] == [2]
+    assert call(plugin, "getTasks").get_json()["tasks"][0]["guides"] == [2]
+    assert call(plugin, "getParts").get_json()["parts"][0]["guides"] == []
+
+
+def test_a_task_or_part_with_an_unknown_guide_gets_400(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    task = call(plugin, "createTask", "POST", {**CLEAN_TASK, "guides": [5]})
+    part = call(plugin, "createPart", "POST", {"name": "Nozzle", "guides": [5]})
+
+    assert task.status_code == 400
+    assert task.get_json()["errors"] == ["Unknown guide: 5"]
+    assert part.status_code == 400
+    assert part.get_json()["errors"] == ["Unknown guide: 5"]

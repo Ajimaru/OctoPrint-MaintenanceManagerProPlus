@@ -10,6 +10,10 @@ from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     FilterNotManual,
     FiltersReadOnly,
 )
+from octoprint_MaintenanceManagerProPlus.services.GuideService import (
+    GuideNotFound,
+    GuideValidationError,
+)
 from octoprint_MaintenanceManagerProPlus.services.PartService import (
     PartNotFound,
     PartsReadOnly,
@@ -29,6 +33,7 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     FilterValidationError,
     validateFilter,
 )
+from octoprint_MaintenanceManagerProPlus.utils.guides import KINDS
 from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
@@ -108,6 +113,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "notesDelta": task["notesDelta"],
             "notesHtml": task["notesHtml"],
             "parts": task["parts"],
+            "guides": list(task.get("guides") or []),
             "recurring": task["recurring"],
             "completed": timestamp(task["completed"]),
             "alerts": task["alerts"],
@@ -589,6 +595,63 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             flask.abort(503)
         service.dismiss()
         return flask.jsonify({"buildPlate": self.buildPlateInfo()})
+
+    # ~~ guides
+
+    def _guideService(self):
+        guideService = getattr(self, "guideService", None)
+        if guideService is None or not guideService.loaded:
+            flask.abort(503)
+        return guideService
+
+    def _guidesPayload(self):
+        return {
+            "guides": self._guideService().info(),
+            "kinds": list(KINDS),
+            "canManage": self._canManage(),
+        }
+
+    def _guideChange(self, change, status=200, withId=False):
+        """Runs a guide change and answers with the guides, or with the errors."""
+        try:
+            result = change()
+        except GuideNotFound:
+            return self._errors(["No such guide"], 404)
+        except GuideValidationError as error:
+            return self._errors(error.messages)
+        except Exception:
+            self._logger.exception("Changing the guides failed")
+            return self._errors(["The guide could not be saved"], 500)
+        # Tasks lose a deleted guide; the other browsers get them as well.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        body = self._guidesPayload()
+        if withId:
+            body["id"] = result["id"]
+        return flask.make_response(flask.jsonify(body), status)
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["GET"])
+    def getGuides(self):
+        return flask.jsonify(self._guidesPayload())
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["POST"])
+    def createGuide(self):
+        self._requireManage()
+        guideService = self._guideService()
+        data = flask.request.get_json(silent=True)
+        return self._guideChange(lambda: guideService.create(data), 201, withId=True)
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["PUT"])
+    def updateGuide(self, guideId):
+        self._requireManage()
+        guideService = self._guideService()
+        data = flask.request.get_json(silent=True)
+        return self._guideChange(lambda: guideService.update(guideId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["DELETE"])
+    def deleteGuide(self, guideId):
+        self._requireManage()
+        guideService = self._guideService()
+        return self._guideChange(lambda: guideService.delete(guideId))
 
     # ~~ tracked parts
 

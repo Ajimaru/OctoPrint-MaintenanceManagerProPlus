@@ -21,11 +21,12 @@ $(function () {
         var SCHEDULE_TAB = "#mmpp_tab_schedule";
         var TASKS_TAB = "#mmpp_tab_tasks";
         var PARTS_TAB = "#mmpp_tab_parts";
+        var GUIDES_TAB = "#mmpp_tab_guides";
         var HISTORY_TAB = "#mmpp_tab_history";
-        var PARTS_TAB = "#mmpp_tab_parts";
         var format = MaintenanceManagerProPlusFormat;
         var notes = MaintenanceManagerProPlusNotes;
         var partsModule = MaintenanceManagerProPlusParts;
+        var guidesModule = MaintenanceManagerProPlusGuides;
         var self = this;
 
         self.settingsViewModel = parameters[0];
@@ -565,6 +566,80 @@ $(function () {
             }
         });
 
+        // ~~ guides (sub-tab Guides)
+
+        var GUIDE_DIALOGS = {
+            editor: "#mmpp_guide_dialog"
+        };
+
+        self.guides = guidesModule.createGuides(ko, {
+            gettext: gettext,
+            tasks: function () {
+                return self.tasks();
+            },
+            parts: function () {
+                return self.parts.parts();
+            },
+            errorMessages: function (jqXHR) {
+                return self._errorMessages(jqXHR);
+            },
+            notifyError: function (jqXHR) {
+                self._notifyError(jqXHR, gettext("Guides"));
+            },
+            confirm: showConfirmationDialog,
+            modal: function (name, action) {
+                $(GUIDE_DIALOGS[name]).modal(action);
+            },
+            notes: {
+                load: function (text, delta) {
+                    if (self._guideNotes) {
+                        notes.load(self._guideNotes, text || "", delta || "");
+                    }
+                },
+                read: function () {
+                    return self._guideNotes
+                        ? notes.read(self._guideNotes)
+                        : {text: "", delta: "", html: ""};
+                }
+            },
+            changed: function () {
+                // A deleted guide leaves the tasks and parts that linked to it.
+                self.loadTasks();
+                self.parts.load();
+            },
+            api: {
+                list: function () {
+                    return self.apiClient.callGuides();
+                },
+                create: function (data) {
+                    return self.apiClient.createGuide(data);
+                },
+                update: function (guideId, data) {
+                    return self.apiClient.updateGuide(guideId, data);
+                },
+                remove: function (guideId) {
+                    return self.apiClient.deleteGuide(guideId);
+                }
+            }
+        });
+
+        /** The guide links of a task, a part or an alert entry's task. */
+        self.guideLinks = function (ids) {
+            return self.guides.linksFor(ids);
+        };
+
+        self._guideLinksHtml = function (taskId) {
+            var task = _.find(self.tasks(), function (item) {
+                return item.id === taskId;
+            });
+            var links = task ? self.guides.linksFor(task.guides) : [];
+            return links.length
+                ? '<div class="mmpp-guide-links">' +
+                      guidesModule.linksHtml(links, _.escape) +
+                      "</div>"
+                : "";
+        };
+
         // ~~ part lists of the task and done dialogs
 
         /**
@@ -613,6 +688,7 @@ $(function () {
             intervalDays: ko.observable(""),
             durationMinutes: ko.observable(""),
             parts: ko.observableArray([]),
+            guides: ko.observableArray([]),
             recurring: ko.observable(true),
             alerts: ko.observable(true),
             lastDone: ko.observable(""),
@@ -692,6 +768,7 @@ $(function () {
                 task && task.durationMinutes ? String(task.durationMinutes) : ""
             );
             editor.parts(((task && task.parts) || []).map(self.partRow));
+            editor.guides(((task && task.guides) || []).slice());
             if (self._taskNotes) {
                 notes.load(
                     self._taskNotes,
@@ -762,6 +839,7 @@ $(function () {
                 notesDelta: note.delta,
                 notesHtml: note.html,
                 parts: format.cleanParts(self.partValues(editor.parts())),
+                guides: editor.guides().map(Number),
                 recurring: Boolean(editor.recurring()),
                 alerts: Boolean(editor.alerts())
             };
@@ -846,6 +924,8 @@ $(function () {
             name: ko.observable(""),
             recurring: ko.observable(true),
             parts: ko.observableArray([]),
+            // Links to the task's guides, for doing the work.
+            guideLinks: ko.observableArray([]),
             date: ko.observable(""),
             today: ko.observable(""),
             task: null,
@@ -902,6 +982,7 @@ $(function () {
             self.done.recurring(row.recurring !== false);
             // The task's parts, ticked; untick what was not used, add what else was.
             self.done.parts((task.parts || []).map(self.partRow));
+            self.done.guideLinks(self.guides.linksFor(task.guides));
             // A task on a part counter offers to swap that part.
             self.done.task = task;
             var own = partsModule.taskPartId(task, format);
@@ -1254,6 +1335,7 @@ $(function () {
                     : "",
                 notes: notes.displayHtml(task.notes, task.notesHtml),
                 partItems: format.partItems(task.parts, self._locale()),
+                guideLinks: self.guides.linksFor(task.guides),
                 repeats:
                     task.recurring !== false
                         ? gettext("Recurring: Done starts it again")
@@ -1622,7 +1704,9 @@ $(function () {
                     _.escape(entry.name) +
                     ' <span class="muted">(' +
                     _.escape(text) +
-                    ")</span></li>"
+                    ")</span>" +
+                    self._guideLinksHtml(entry.id) +
+                    "</li>"
                 );
             };
             return (
@@ -1767,6 +1851,7 @@ $(function () {
                         return (
                             '<li><i class="fas fa-triangle-exclamation mmpp-status-due"></i> ' +
                             _.escape(task.name) +
+                            self._guideLinksHtml(task.id) +
                             "</li>"
                         );
                     })
@@ -1909,6 +1994,8 @@ $(function () {
         // The note editors; null where Quill is missing.
         self._taskNotes = null;
         self._doneNotes = null;
+        self._partNotes = null;
+        self._guideNotes = null;
 
         self._createNoteEditors = function () {
             if (typeof Quill === "undefined") {
@@ -1921,6 +2008,7 @@ $(function () {
             self._taskNotes = create("mmpp_task_notes");
             self._doneNotes = create("mmpp_done_note");
             self._partNotes = create("mmpp_part_notes");
+            self._guideNotes = create("mmpp_guide_notes");
         };
 
         /**
@@ -1931,13 +2019,20 @@ $(function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
             $(self.SCHEDULE_DIALOG).appendTo("body");
-            _.values(PART_DIALOGS).forEach(function (dialog) {
-                $(dialog).appendTo("body");
-            });
+            _.values(PART_DIALOGS)
+                .concat(_.values(GUIDE_DIALOGS))
+                .forEach(function (dialog) {
+                    $(dialog).appendTo("body");
+                });
             self._createNoteEditors();
             $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').on("shown", function () {
                 if (self.loginState.loggedIn()) {
                     self.parts.load();
+                }
+            });
+            $('#mmpp_tabs a[href="' + GUIDES_TAB + '"]').on("shown", function () {
+                if (self.loginState.loggedIn()) {
+                    self.guides.load();
                 }
             });
             $('#mmpp_tabs a[href="' + SCHEDULE_TAB + '"]').on("shown", function () {
@@ -1956,6 +2051,7 @@ $(function () {
             self.loadTasks();
             self.loadHistory();
             self.parts.load();
+            self.guides.load();
             self.loadBuildPlate();
         };
 
@@ -1982,6 +2078,7 @@ $(function () {
             self.tasks([]);
             self.history([]);
             self.parts.clear();
+            self.guides.clear();
             self.schedule.data(null);
             self.canManage(false);
             self.hidePopup();
@@ -2059,6 +2156,9 @@ $(function () {
                 self.parts.apply({parts: data.parts});
                 // A part change offers other counters to the tasks.
                 self.loadTasks();
+            }
+            if (data.guides && self.loginState.loggedIn()) {
+                self.guides.apply({guides: data.guides});
             }
             if (data.alerts) {
                 self._showAlerts(data.alerts);

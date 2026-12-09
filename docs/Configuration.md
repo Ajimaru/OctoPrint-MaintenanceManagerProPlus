@@ -16,7 +16,7 @@ was last read; **Detect again** reads the connected printer once more.
 - **Printer profile**: the number of extruders (one for a shared nozzle), *Heated bed* and
   *Heated chamber*. Tool heads and bed follow the profile, as OctoPrint reports
   temperatures by it; where the printer reports other parts, the tab says so. The chamber
-  heater is picked under *Printer properties* (see below).
+  heater whose on-time counts is picked under *Printer properties* (see below).
 - **Connection**, read after every connect and with *Detect again*:
   - serial: the firmware name, and from its `M115` answer the number of extruders and
     whether it has a chamber heater. Marlin does not report its kinematics: a rectangular
@@ -38,8 +38,8 @@ was last read; **Detect again** reads the connected printer once more.
 | --- | --- | --- |
 | Kinematics | Auto | Cartesian, CoreXY, delta or other, where the detection is wrong or the printer cannot tell; CoreXY adds the motor counters |
 | Filament changer | Auto | present or not present; on a single nozzle it adds the filament change counter |
-| External chamber heater | Auto | Panda Breath, DragonBreath, other or not present |
-| Chamber heater | Auto | which heater's on-time counts as the chamber heater (see below) |
+| External chamber heater | Auto | the device: Panda Breath, DragonBreath, other or not present |
+| Counted chamber heater | Auto | which heater's on-time counts as the chamber heater, often the external one (see below) |
 | Air filter | Auto | present or not present; *Not present* hides the suggested air filters, filters you added stay |
 | Tool heads | – | shown only: the number of heads from the printer profile (one for a shared nozzle); Klipper and Bambu printers confirm it or show what they report |
 | Heated bed | – | shown only: present or not, from the printer profile; Klipper printers confirm it or show what they report |
@@ -50,8 +50,11 @@ warning at the top of the tab. A part that nothing reports, such as an air filte
 serial printer, counts as not present. A filament changer chosen here counts once the
 settings are saved; on a printer with several tool heads it has no counter.
 
-**Chamber heater** picks the one heater whose on-time counts as *Chamber heater*; it
-counts whether or not the printer profile has *Heated chamber*. The choices depend on the
+*External chamber heater* names the device that is fitted; **Counted chamber heater**
+picks the one heater whose on-time counts as *Chamber heater*. Both rows often mean the
+same device, such as a Panda Breath that Klipper runs as its `panda_breath` heater: it is
+counted once, and the tab says *Same device as the external chamber heater*. It counts
+whether or not the printer profile has *Heated chamber*. The choices depend on the
 printer:
 
 - **Klipper heater *name***: any `[heater_generic]` of Klipper's configuration, read by the

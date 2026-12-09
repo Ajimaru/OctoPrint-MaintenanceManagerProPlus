@@ -160,8 +160,8 @@
     }
 
     /**
-     * The chamber heater row: Auto, none and what this printer offers. A choice
-     * stored for another printer stays listed, marked as not on this printer.
+     * The counted chamber heater row: Auto, none and what this printer offers. A
+     * choice stored for another printer stays listed, marked as not on this printer.
      *
      * @param {Object} data - /printersetup payload.
      * @param {Function} t - gettext.
@@ -199,11 +199,17 @@
         } else if (part && info.kind) {
             source = sourceText(part.source, data, t);
         }
+        // The counted heater may be the external heater listed above: one device.
+        var hint =
+            info.external && info.kind && !info.missing
+                ? t("Same device as the external chamber heater")
+                : "";
         return {
             key: CHAMBER_HEATER,
-            title: t("Chamber heater"),
+            title: t("Counted chamber heater"),
             choices: choices,
-            source: source
+            source: source,
+            hint: hint
         };
     }
 
@@ -241,7 +247,13 @@
             if (source && detected.plugin && detected.source !== "plugin") {
                 source += " + OctoPrint-PandaBreath";
             }
-            return {key: name, title: titles[name], choices: choices, source: source};
+            return {
+                key: name,
+                title: titles[name],
+                choices: choices,
+                source: source,
+                hint: ""
+            };
         });
         var chamber = chamberRow(data, t);
         if (chamber) {

@@ -52,6 +52,8 @@
                         </select>
                         <span class="help-inline mmpp-setup-note"
                               data-bind="visible: source, text: source"></span>
+                        <div class="mmpp-setup-note"
+                             data-bind="visible: hint, text: hint"></div>
                     </div>
                 </div>
                 <!-- /ko -->
@@ -68,7 +70,7 @@
                 </div>
                 <!-- /ko -->
             </form>
-            <span class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads and the heated bed come from the printer profile (Printer Profiles in the settings). The chamber heater whose on-time counts is picked here: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.") }}</span>
+            <span class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads and the heated bed come from the printer profile (Printer Profiles in the settings). External chamber heater names the device; Counted chamber heater picks the heater whose on-time counts, often that same device: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.") }}</span>
 
             <h5 class="mmpp-setup-section">{{ _("Build plate") }}</h5>
             <form class="form-horizontal">

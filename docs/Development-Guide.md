@@ -301,7 +301,8 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
 
 With the *Manage maintenance* permission: `POST /tasks` adds a task (`name`, `counter`
 or `null`, `interval`, `intervalDays`, `durationMinutes`, `notes`, `parts`, `guides`, `recurring` and `alerts`
-(both default `true`), optional `lastDone` as a Unix timestamp), `PUT /tasks/<id>` changes one
+(both default `true`), optional `lastDone` as a Unix timestamp; a `counter` without
+`interval` counts as none, so `intervalDays` alone is enough), `PUT /tasks/<id>` changes one
 (a `PUT` without `guides` keeps them), `DELETE /tasks/<id>` deletes one,
 `POST /tasks/<id>/done` (optional `note`, `doneAt`, `parts`) marks one as done and
 `POST /tasks/<id>/repeat` brings back a completed one-time task. A note is plain text

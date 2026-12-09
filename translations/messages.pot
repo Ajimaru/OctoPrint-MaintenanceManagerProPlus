@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-09 15:16+0100\n"
+"POT-Creation-Date: 2026-12-09 15:57+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,60 +28,60 @@ msgstr ""
 msgid "Maintenance"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:39
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:46
 msgid "Maintenance guide"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:41
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:48
 msgid "Support"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:43
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:50
 msgid "Manual"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:45
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:52
 msgid "Video"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:47
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:54
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:53
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:59
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:65
 msgid "Other"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:183
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:190
 msgid "All guides"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:284
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:291
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:446
 msgid "Add guide"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:284
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:291
 msgid "Edit guide"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:337
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:344
 msgid "Delete guide"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:340
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:347
 #, python-format
 msgid ""
 "%(guide)s will be deleted and taken off the tasks and parts that link to "
 "it: %(users)s."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:345
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:355
 #, python-format
 msgid "%(guide)s will be deleted."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:346
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:682
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:358
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:689
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:898
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2360
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:149
@@ -177,79 +177,79 @@ msgstr ""
 msgid "2 – exactly once"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:69
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:76
 #, python-format
 msgid "New part: %(name)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:197
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:204
 msgid "Installed and in stock"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:198
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:205
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:121
 msgid "Retired"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:199
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:206
 msgid "All parts"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:374
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:381
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:256
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:715
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:942
 msgid "Add part"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:374
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:381
 msgid "Edit part"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:488
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:495
 msgid "Replace part"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:491
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:498
 #, python-format
 msgid "Move %(part)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:491
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:498
 #, python-format
 msgid "Install %(part)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:508
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:515
 msgid "Nothing, add it"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:524
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:531
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:963
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:342
 msgid "Retire it"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:525
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:532
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:964
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:347
 msgid "Back to stock"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:617
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:624
 msgid "Add a spare part first."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:641
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:648
 #, python-format
 msgid "Remove %(part)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:675
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:682
 msgid "Delete part"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:677
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:684
 #, python-format
 msgid ""
 "%(part)s will be deleted with what it counted. Its number is not given "
@@ -2114,7 +2114,9 @@ msgid "days"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:630
-msgid "Optional; due on whichever comes first."
+msgid ""
+"Fill in the counter interval, the days or both; the task is due on "
+"whichever comes first."
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:637

@@ -196,7 +196,7 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | Name | shown everywhere, also in MQTT and Home Assistant |
 | Counter | the counter the interval runs on, or none for days only |
 | Every | the interval in the counter's unit: hours or metres, or the unit picked in [Display](Configuration.md#display) |
-| Or every … days | optional; due on whichever comes first |
+| Or every … days | due on whichever comes first; the counter interval, the days or both are enough (a counter without an interval counts as none) |
 | Last done on | new tasks only: when it was last done, for the days |
 | Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
 | Alerts | off: no notice and no print start warning for this task; it still shows when due |

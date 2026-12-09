@@ -203,6 +203,9 @@ def validateTask(data, available, now=None, current=None, guides=None):
         errors.append("The name is longer than {} characters".format(NAME_MAX_LENGTH))
 
     counter = data.get("counter") or None
+    # A counter without an interval is no trigger; the days may be enough.
+    if data.get("interval") in (None, ""):
+        counter = None
     interval = None
     allowed = set(available)
     if current and current.get("counter"):

@@ -221,6 +221,20 @@ def test_an_empty_counter_means_none():
     assert fields["counter"] is None
 
 
+def test_a_counter_without_interval_leaves_the_days():
+    fields = validateTask(valid(interval=None, intervalDays=30), AVAILABLE)
+    assert fields["counter"] is None
+    assert fields["interval"] is None
+    assert fields["intervalDays"] == 30
+    assert validateTask(valid(interval="", intervalDays=30), AVAILABLE)["counter"] is None
+
+
+def test_a_counter_without_interval_and_days_is_no_trigger():
+    assert errors(valid(interval=None, intervalDays=None)) == [
+        "A task needs a counter interval, an interval in days or both"
+    ]
+
+
 def test_a_task_needs_a_trigger():
     assert errors({"name": "Nothing"}) == [
         "A task needs a counter interval, an interval in days or both"

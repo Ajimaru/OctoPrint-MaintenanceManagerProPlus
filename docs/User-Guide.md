@@ -228,7 +228,7 @@ every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
 
-![Parts sub-tab: installed parts with what they counted, spares in stock](../assets/img/parts.png)
+![Parts sub-tab: installed parts with what they counted, spares and a build plate in stock](../assets/img/parts.png)
 
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
@@ -252,7 +252,7 @@ keeps what it counted.
 
 **Add part** opens the part dialog:
 
-![Part dialog: name, part number, installed at a tool head since a date](../assets/img/part-dialog.png)
+![Part dialog: a build plate with its plate types, installed on the bed since a date](../assets/img/part-dialog.png)
 
 | Field | Meaning |
 | --- | --- |
@@ -277,7 +277,7 @@ The buttons of a row (their names show on hover):
   retired part brought back to stock.
 - *Delete* removes a part with what it counted; its tasks stop.
 
-![Install dialog: a spare replaces the installed nozzle](../assets/img/install-dialog.png)
+![Install dialog: a spare replaces the installed nozzle, installed on a past day](../assets/img/install-dialog.png)
 
 When a part is replaced here, *Tasks follow the new part* (on when the old part is retired)
 moves the tasks counting on the old part to the new one, counting from zero, without a
@@ -311,6 +311,8 @@ compares it with the installed plate:
    plate type. A mark that names a plate of another type is ignored and logged.
 
 What happens then is set in the [settings](Configuration.md#build-plate):
+
+![Build plate warning: the print file asks for another plate than the installed one](../assets/img/build-plate-notice.png)
 
 - **Warn** (the default): a lasting browser notice says which plate the file asks for and
   which is installed. It stays, also after a reload, until that plate is installed (Parts

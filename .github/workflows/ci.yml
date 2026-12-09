@@ -17,7 +17,7 @@ permissions:
 env:
   PLUGIN_PACKAGE: octoprint_MaintenanceManagerProPlus
   # pip arguments for the test run, installed after OctoPrint.
-  TEST_DEPS: "peewee>=3.17,<5"
+  TEST_DEPS: "peewee>=3.17,<5 openpyxl>=3.1,<4 reportlab>=4,!=5.1.0,<6"
   TEST_PATH: ""
   # "pre-commit" once the repo has a hook config, else "ruff" with RUFF_ARGS.
   LINT: pre-commit

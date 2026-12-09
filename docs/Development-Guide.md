@@ -20,8 +20,8 @@ pre-commit run --all-files
 ```
 
 The plugin needs OctoPrint 2.x: `__plugin_check__` refuses to load on 1.x. OctoPrint is
-deliberately not a package requirement, so pip never upgrades a 1.x install. The only
-runtime dependency is `peewee`. CI runs the tests on every supported Python version
+deliberately not a package requirement, so pip never upgrades a 1.x install. The runtime
+dependencies are `peewee` (storage), `openpyxl` and `reportlab` (history export). CI runs the tests on every supported Python version
 (3.9–3.15) and builds and loads the plugin.
 
 ## Project layout
@@ -49,6 +49,7 @@ runtime dependency is `peewee`. CI runs the tests on every supported Python vers
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
+| `utils/logexport.py` | Task history export: CSV, XLSX (openpyxl) and PDF (reportlab) files from the log entries; the browser sends column names and counter units. |
 | `utils/heatertime.py`, `utils/fantime.py`, `utils/filtertime.py`, `utils/trips.py` | Heater, fan, air filter and trip bookkeeping. |
 | `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
@@ -155,6 +156,10 @@ flowchart LR
   plates of that type. A swap (`PartService.swapPlate`, at the old plate's place, else the bed) closes and opens the periods with
   the job's baseline and start time. The last detection and an open warning live in
   `<data>/buildplate.json`, so the warning survives a restart.
+- **Who did it** (database scheme 19): `user` in `mmpp_maintenancelogmodel` names the
+  OctoPrint user who marked a task done; older entries have none. The history search
+  filters dates and tasks in SQL and matches the text in Python, since the parts are
+  stored as JSON with escaped characters.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
   refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
@@ -321,9 +326,25 @@ with `name` (required, at most 100 characters), `quantity` (above 0, at most 100
 *done*, `parts` are the parts used: without it the entry takes the task's list, `[]` means
 none; the task's own list stays. `guides` is a list of at most 20 guide ids (see Guides
 below); an unknown id gives `400`. Each answers with the new
-task list; invalid input gives `400` with an `errors` list. `GET /log?limit=100` returns the
-latest history entries, each with `counter`, `counterUsed` and `secondsUsed` (what the task
-used since it was last done), `parts` (the parts used) and `recurring`. Task changes reach the browser as plugin messages with a `tasks`
+task list; invalid input gives `400` with an `errors` list. *Done* keeps the OctoPrint user
+who marked it in the entry's `user`.
+
+`GET /log` returns one page of the history, newest first. Parameters: `limit` (1–500,
+default 100), `offset`, `q` (text in the task name, note, user, parts and swapped parts,
+case ignored), `task` (`id:<task id>`, or `name:<name>` for entries without a task id),
+`from` and `to` (Unix timestamps, entries done in `[from, to)`); a bad value gives `400`.
+Each entry has `counter`, `counterUsed` and `secondsUsed` (what the task used since it was
+last done), `parts` (the parts used), `partSwap`, `user` and `recurring`. The answer also
+carries `total` (entries matching the filter), `tasks` (one `{key, name}` per logged task,
+the newest name, for the filter), `repeatable` (task id → id of the newest entry of each
+completed one-time task) and `counterKeys` (the trigger counters the log names).
+
+`POST /log/export` answers with the filtered history (same `q`, `task`, `from`, `to`; at
+most 10000 entries) as a file download. The JSON body holds `format` (`csv`, `xlsx` or
+`pdf`), `texts` (column names and title, in the browser's language) and `counters`
+(`{key: {label, unit, factor}}`: the divisor turns the stored seconds or millimetres into
+the unit), so the export shows the counters like the task list. Text cells that start like
+a spreadsheet formula (`=`, `+`, `-`, `@`) are stored as text. Task changes reach the browser as plugin messages with a `tasks`
 list. `alertedAt` is when the task last became due soon or due. Alerts arrive as an
 `alerts` list (`id`, `name`, `status`, `previous`, `alertedAt`), a print started elsewhere
 while tasks are due as `printStartWarning` with the due `tasks`.

@@ -42,7 +42,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, trigger
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 18
+CURRENT_DATABASE_SCHEME_VERSION = 19
 
 MODELS = [
     PluginMetaDataModel,
@@ -99,6 +99,8 @@ SCHEME_17_TASK_COLUMNS = ("guides",)
 SCHEME_17_PART_COLUMNS = ("guides",)
 # The purchase data and expected life of a part, added by scheme 18.
 SCHEME_18_PART_COLUMNS = ("vendor", "purchasedAt", "price", "lifetime", "lifetimeMetric")
+# The user who marked a task done, added by scheme 19.
+SCHEME_19_LOG_COLUMNS = ("user",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -134,6 +136,7 @@ LOG_FIELDS = (
     "counterUsed",
     "secondsUsed",
     "partSwap",
+    "user",
 )
 # Journal files belong to their database and move with it.
 SIDE_FILE_SUFFIXES = ("-journal", "-wal", "-shm")
@@ -927,11 +930,27 @@ class DatabaseManager:
 
         start and end (datetimes) limit them to entries done in [start, end).
         """
+        return self.searchLog(limit=limit, start=start, end=end)[0]
+
+    def searchLog(
+        self, limit=100, offset=0, start=None, end=None, query=None, taskKey=None
+    ):
+        """One page of this instance's log entries, newest first, and how many match.
+
+        start and end (datetimes) limit them to entries done in [start, end);
+        taskKey ("id:<n>" or "name:<name>") to one task; query to entries whose
+        task, note, user or parts contain it, case ignored. limit None means all.
+        Returns (entries, total).
+        """
         condition = MaintenanceLogModel.instanceName == self.instanceName
         if start is not None:
             condition &= MaintenanceLogModel.doneAt >= start
         if end is not None:
             condition &= MaintenanceLogModel.doneAt < end
+        taskCondition = self._logTaskCondition(taskKey)
+        if taskCondition is not None:
+            condition &= taskCondition
+        needle = (query or "").strip().casefold()
         with self._database.connection_context():
             rows = (
                 MaintenanceLogModel.select()
@@ -940,27 +959,140 @@ class DatabaseManager:
                     MaintenanceLogModel.doneAt.desc(),
                     MaintenanceLogModel.databaseId.desc(),
                 )
-                .limit(limit)
             )
-            return [
-                {
-                    "id": row.databaseId,
-                    "taskId": row.taskId,
-                    "taskName": row.taskName,
-                    "doneAt": row.doneAt,
-                    "note": row.note,
-                    "noteDelta": row.noteDelta,
-                    "noteHtml": row.noteHtml,
-                    "parts": self._loadParts(row.parts),
-                    "counter": row.counter,
-                    "counterUsed": row.counterUsed,
-                    "secondsUsed": row.secondsUsed,
-                    "recurring": row.recurring,
-                    "counters": json.loads(row.counters or "{}"),
-                    "partSwap": self._loadSwap(row.partSwap),
-                }
-                for row in rows
+            if not needle:
+                total = rows.count()
+                page = rows.offset(offset or None)
+                if limit is not None:
+                    page = page.limit(limit)
+                return [self._logDict(row) for row in page], total
+            # Parts are JSON with escaped characters: match them once loaded.
+            entries = [
+                entry
+                for entry in (self._logDict(row) for row in rows)
+                if needle in self._logText(entry)
             ]
+        end = None if limit is None else offset + limit
+        return entries[offset:end], len(entries)
+
+    def logTaskOptions(self):
+        """One option per task in this instance's log, the newest name of each.
+
+        Returns [{"key", "name"}] like the task filter of searchLog takes, by name.
+        """
+        options = {}
+        with self._database.connection_context():
+            rows = (
+                MaintenanceLogModel.select(
+                    MaintenanceLogModel.taskId, MaintenanceLogModel.taskName
+                )
+                .where(MaintenanceLogModel.instanceName == self.instanceName)
+                .order_by(
+                    MaintenanceLogModel.doneAt.desc(),
+                    MaintenanceLogModel.databaseId.desc(),
+                )
+                .tuples()
+            )
+            for taskId, taskName in rows:
+                key = self.logTaskKey(taskId, taskName)
+                options.setdefault(key, taskName)
+        return sorted(
+            ({"key": key, "name": name} for key, name in options.items()),
+            key=lambda option: (option["name"].casefold(), option["key"]),
+        )
+
+    def logCounterKeys(self):
+        """The trigger counters of this instance's log entries, sorted."""
+        with self._database.connection_context():
+            rows = (
+                MaintenanceLogModel.select(MaintenanceLogModel.counter)
+                .where(
+                    (MaintenanceLogModel.instanceName == self.instanceName)
+                    & MaintenanceLogModel.counter.is_null(False)
+                )
+                .distinct()
+                .tuples()
+            )
+            return sorted(counter for (counter,) in rows if counter)
+
+    def newestLogIds(self, taskIds):
+        """The id of the newest log entry of each task in taskIds, by task id."""
+        newest = {}
+        if not taskIds:
+            return newest
+        with self._database.connection_context():
+            rows = (
+                MaintenanceLogModel.select(
+                    MaintenanceLogModel.databaseId, MaintenanceLogModel.taskId
+                )
+                .where(
+                    (MaintenanceLogModel.instanceName == self.instanceName)
+                    & MaintenanceLogModel.taskId.in_(list(taskIds))
+                )
+                .order_by(
+                    MaintenanceLogModel.doneAt.desc(),
+                    MaintenanceLogModel.databaseId.desc(),
+                )
+                .tuples()
+            )
+            for databaseId, taskId in rows:
+                newest.setdefault(taskId, databaseId)
+        return newest
+
+    @staticmethod
+    def logTaskKey(taskId, taskName):
+        """Key of a task in the log; entries without a task id go by name."""
+        if taskId is not None:
+            return "id:{}".format(taskId)
+        return "name:{}".format(taskName)
+
+    @staticmethod
+    def _logTaskCondition(taskKey):
+        if not taskKey:
+            return None
+        kind, _, value = str(taskKey).partition(":")
+        if kind == "id":
+            try:
+                return MaintenanceLogModel.taskId == int(value)
+            except ValueError:
+                raise ValueError("Unknown task key: {!r}".format(taskKey)) from None
+        if kind == "name":
+            return MaintenanceLogModel.taskId.is_null() & (
+                MaintenanceLogModel.taskName == value
+            )
+        raise ValueError("Unknown task key: {!r}".format(taskKey))
+
+    @staticmethod
+    def _logText(entry):
+        # Everything the history shows of an entry, folded for searching.
+        texts = [entry["taskName"], entry["note"], entry["user"]]
+        for part in entry["parts"]:
+            texts += [part.get("name"), part.get("ref")]
+        swap = entry["partSwap"] or {}
+        for side in ("out", "in"):
+            part = swap.get(side)
+            if isinstance(part, dict):
+                texts += ["#{}".format(part.get("id")), part.get("name")]
+        return "\n".join(str(text) for text in texts if text).casefold()
+
+    def _logDict(self, row):
+        return {
+            "id": row.databaseId,
+            "taskId": row.taskId,
+            "taskName": row.taskName,
+            "doneAt": row.doneAt,
+            "note": row.note,
+            "noteDelta": row.noteDelta,
+            "noteHtml": row.noteHtml,
+            "parts": self._loadParts(row.parts),
+            "counter": row.counter,
+            "counterUsed": row.counterUsed,
+            "secondsUsed": row.secondsUsed,
+            "recurring": row.recurring,
+            "counters": json.loads(row.counters or "{}"),
+            "partSwap": self._loadSwap(row.partSwap),
+            "user": row.user,
+        }
 
     def _ownTask(self, taskId):
         return (MaintenanceTaskModel.databaseId == taskId) & (
@@ -1066,6 +1198,7 @@ class DatabaseManager:
             15: self._upgradeFrom15To16,
             16: self._upgradeFrom16To17,
             17: self._upgradeFrom17To18,
+            18: self._upgradeFrom18To19,
         }
         version = fromVersion
         try:
@@ -1195,6 +1328,10 @@ class DatabaseManager:
     def _upgradeFrom17To18(self):
         # The purchase data and expected life of a part.
         self._addMissingColumns(PartModel, SCHEME_18_PART_COLUMNS)
+
+    def _upgradeFrom18To19(self):
+        # The user who marked a task done; older entries have none.
+        self._addMissingColumns(MaintenanceLogModel, SCHEME_19_LOG_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

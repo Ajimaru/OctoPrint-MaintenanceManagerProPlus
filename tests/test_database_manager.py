@@ -415,6 +415,7 @@ def test_done_sets_the_reference_and_logs_in_one_go(tmp_path):
             "recurring": True,
             "counters": {"heaterTime": {"tool0": 5000}},
             "partSwap": None,
+            "user": None,
         }
     ]
 
@@ -1654,7 +1655,7 @@ def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 18" in caplog.text
+    assert "Upgraded the counter database to scheme version 19" in caplog.text
     assert "guides" in task_columns(tmp_path)
     assert manager.loadTasks()[0]["guides"] == []
     assert manager.loadParts()[0]["guides"] == []
@@ -1696,10 +1697,201 @@ def test_a_scheme_17_database_gets_the_purchase_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 18" in caplog.text
+    assert "Upgraded the counter database to scheme version 19" in caplog.text
     assert set(PURCHASE_COLUMNS) <= part_columns(tmp_path)
     part = manager.loadParts()[0]
     assert part["vendor"] == ""
     assert part["price"] is None and part["lifetime"] is None
     assert part["purchasedAt"] is None and part["lifetimeMetric"] is None
     manager.close()
+
+
+def test_a_scheme_18_database_gets_the_log_user_column(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    taskId = manager.createTask(TASK)["id"]
+    manager.markTaskDone(taskId, {}, entry("old"), {})
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN user")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='18' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert "Upgraded the counter database to scheme version 19" in caplog.text
+    assert manager.loadLog()[0]["user"] is None
+    manager.markTaskDone(taskId, {}, entry("new", user="alice"), {})
+    assert [e["user"] for e in manager.loadLog()] == ["alice", None]
+    manager.close()
+
+
+# ~~ history search
+
+
+def logged_tasks(manager):
+    """Three tasks done on different days; returns their ids."""
+    nozzle = manager.createTask(TASK)["id"]
+    belts = manager.createTask({**TASK, "name": "Belts", "parts": []})["id"]
+    wiper = manager.createTask({**TASK, "name": "Düsenwischer", "parts": []})["id"]
+    manager.markTaskDone(
+        nozzle,
+        {},
+        entry(
+            "brass worn",
+            datetime(2026, 11, 1),
+            parts=[{"name": "Düse 0.4", "quantity": 1.0, "ref": "E3D-V6"}],
+            user="alice",
+        ),
+        {},
+    )
+    manager.markTaskDone(belts, {}, entry("tensioned", datetime(2026, 11, 5)), {})
+    manager.markTaskDone(
+        wiper,
+        {},
+        entry(
+            "",
+            datetime(2026, 11, 9),
+            partSwap={
+                "place": "tool0",
+                "outTo": "retired",
+                "out": {"id": 3, "name": "Silikon"},
+                "in": {"id": 4, "name": "Silikon"},
+            },
+            user="bob",
+        ),
+        {},
+    )
+    manager.markTaskDone(nozzle, {}, entry("again", datetime(2026, 11, 12)), {})
+    return nozzle, belts, wiper
+
+
+def notes(entries):
+    return [entry["note"] for entry in entries]
+
+
+def test_the_log_search_pages_newest_first_with_a_total(tmp_path):
+    manager = open_manager(tmp_path)
+    logged_tasks(manager)
+
+    entries, total = manager.searchLog(limit=2)
+    assert (notes(entries), total) == (["again", ""], 4)
+    entries, total = manager.searchLog(limit=2, offset=2)
+    assert (notes(entries), total) == (["tensioned", "brass worn"], 4)
+    entries, total = manager.searchLog(limit=None, offset=3)
+    assert (notes(entries), total) == (["brass worn"], 4)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("BRASS", ["brass worn"]),
+        ("düse", ["", "brass worn"]),  # wiper task name and a part name
+        ("DÜSE 0.4", ["brass worn"]),
+        ("e3d-v6", ["brass worn"]),
+        ("alice", ["brass worn"]),
+        ("#4", [""]),
+        ("silikon", [""]),
+        ("belts", ["tensioned"]),
+        ("nothing like it", []),
+        ("  ", ["again", "", "tensioned", "brass worn"]),
+    ],
+)
+def test_the_log_search_finds_task_note_user_and_parts(tmp_path, text, expected):
+    manager = open_manager(tmp_path)
+    logged_tasks(manager)
+
+    entries, total = manager.searchLog(limit=None, query=text)
+
+    assert notes(entries) == expected
+    assert total == len(expected)
+
+
+def test_the_log_search_pages_matches(tmp_path):
+    manager = open_manager(tmp_path)
+    logged_tasks(manager)
+
+    entries, total = manager.searchLog(limit=1, offset=1, query="e")
+
+    assert total == 4
+    assert notes(entries) == [""]
+
+
+def test_the_log_search_filters_by_task_and_span(tmp_path):
+    manager = open_manager(tmp_path)
+    nozzle, belts, _ = logged_tasks(manager)
+
+    entries, total = manager.searchLog(taskKey="id:%d" % nozzle)
+    assert (notes(entries), total) == (["again", "brass worn"], 2)
+    entries, total = manager.searchLog(
+        start=datetime(2026, 11, 2), end=datetime(2026, 11, 12)
+    )
+    assert (notes(entries), total) == (["", "tensioned"], 2)
+    entries, _ = manager.searchLog(taskKey="id:%d" % belts, query="brass")
+    assert entries == []
+
+
+def test_the_log_search_finds_entries_without_a_task_id_by_name(tmp_path):
+    manager = open_manager(tmp_path)
+    logged_tasks(manager)
+    with manager._database.connection_context():
+        manager._database.execute_sql(
+            "UPDATE mmpp_maintenancelogmodel SET taskId = NULL WHERE note = 'tensioned'"
+        )
+
+    entries, _ = manager.searchLog(taskKey="name:Belts")
+    assert notes(entries) == ["tensioned"]
+    assert {"key": "name:Belts", "name": "Belts"} in manager.logTaskOptions()
+
+
+@pytest.mark.parametrize("key", ["task:1", "id:x", "1"])
+def test_an_unknown_task_key_is_refused(tmp_path, key):
+    manager = open_manager(tmp_path)
+
+    with pytest.raises(ValueError):
+        manager.searchLog(taskKey=key)
+
+
+def test_the_log_task_options_carry_the_newest_name(tmp_path):
+    manager = open_manager(tmp_path)
+    nozzle, belts, wiper = logged_tasks(manager)
+    manager.updateTask(nozzle, {"name": "Nozzle 0.6"})
+    manager.markTaskDone(nozzle, {}, entry("renamed", datetime(2026, 11, 20)), {})
+
+    assert manager.logTaskOptions() == [
+        {"key": "id:%d" % belts, "name": "Belts"},
+        {"key": "id:%d" % wiper, "name": "Düsenwischer"},
+        {"key": "id:%d" % nozzle, "name": "Nozzle 0.6"},
+    ]
+    assert open_manager(tmp_path, "U1").logTaskOptions() == []
+
+
+def test_the_newest_log_entry_of_each_task_counts_by_done_date(tmp_path):
+    manager = open_manager(tmp_path)
+    nozzle, belts, _ = logged_tasks(manager)
+    # Logged last, but backdated before the other two.
+    manager.markTaskDone(belts, {}, entry("backdated", datetime(2026, 10, 1)), {})
+
+    newest = manager.newestLogIds([nozzle, belts, 99])
+    log = {entry["id"]: entry["note"] for entry in manager.loadLog()}
+
+    assert {taskId: log[logId] for taskId, logId in newest.items()} == {
+        nozzle: "again",
+        belts: "tensioned",
+    }
+    assert manager.newestLogIds([]) == {}
+
+
+def test_the_log_counter_keys_are_listed_once(tmp_path):
+    manager = open_manager(tmp_path)
+    logged_tasks(manager)
+    taskId = manager.createTask({**TASK, "counter": None, "interval": None})["id"]
+    manager.markTaskDone(taskId, {}, entry("days only", counter=None), {})
+    manager.markTaskDone(
+        taskId, {}, entry("print", counter="printTime", counterUsed=5.0), {}
+    )
+
+    assert manager.logCounterKeys() == ["printTime"]

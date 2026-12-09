@@ -1,4 +1,6 @@
 import math
+import re
+from datetime import datetime
 
 import flask
 import octoprint.plugin
@@ -34,12 +36,21 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     validateFilter,
 )
 from octoprint_MaintenanceManagerProPlus.utils.guides import KINDS
+from octoprint_MaintenanceManagerProPlus.utils.logexport import (
+    ExportValidationError,
+)
+from octoprint_MaintenanceManagerProPlus.utils.logexport import build as buildExport
+from octoprint_MaintenanceManagerProPlus.utils.logexport import validateExport
 from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 LOG_LIMIT_DEFAULT = 100
 LOG_LIMIT_MAX = 500
+# Entries one history export holds at most.
+LOG_EXPORT_MAX = 10000
+LOG_QUERY_MAX = 200
+LOG_TASK_KEY_MAX = 300
 # The schedule asks for one month view at a time: six weeks at most.
 SCHEDULE_MAX_SPAN = 62 * 86400
 
@@ -151,6 +162,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "secondsUsed": entry["secondsUsed"],
             "recurring": entry["recurring"],
             "partSwap": entry.get("partSwap"),
+            "user": entry.get("user"),
         }
 
     @staticmethod
@@ -504,7 +516,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         if swap is not None:
             return self._markDoneWithSwap(taskId, data, swap)
         try:
-            self.taskService.markDone(taskId, data, self.countersPayload)
+            self.taskService.markDone(
+                taskId, data, self.countersPayload, user=self._currentUserName()
+            )
         except TaskNotFound:
             return self._errors(["No such task"], 404)
         except TaskCompleted:
@@ -520,7 +534,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         try:
             with partService.writing():
                 _, result = self.taskService.markDoneWithSwap(
-                    taskId, data, self.countersPayload, partService, swap
+                    taskId,
+                    data,
+                    self.countersPayload,
+                    partService,
+                    swap,
+                    user=self._currentUserName(),
                 )
                 partService.applyResult(result)
         except TaskNotFound:
@@ -574,12 +593,105 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             }
         )
 
+    @staticmethod
+    def _historyFilter(values):
+        """The history filter of request values (q, task, from, to).
+
+        Returns the keyword arguments of TaskService.history; raises ValueError.
+        """
+        query = values.get("q") or ""
+        task = values.get("task") or ""
+        if not isinstance(query, str) or len(query) > LOG_QUERY_MAX:
+            raise ValueError("q must be text of at most %d characters" % LOG_QUERY_MAX)
+        if not isinstance(task, str) or len(task) > LOG_TASK_KEY_MAX:
+            raise ValueError("task must be a task key")
+        if task and not re.match(r"^(id:\d+|name:.+)$", task, re.S):
+            raise ValueError("task must be a task key")
+        span = {}
+        for name in ("from", "to"):
+            value = values.get(name)
+            if value in (None, ""):
+                continue
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                raise ValueError("from and to must be Unix timestamps") from None
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("from and to must be Unix timestamps")
+            span[name] = value
+        if "from" in span and "to" in span and span["to"] <= span["from"]:
+            raise ValueError("to must be after from")
+        return {
+            "query": query.strip() or None,
+            "task": task or None,
+            "start": span.get("from"),
+            "end": span.get("to"),
+        }
+
     @octoprint.plugin.BlueprintPlugin.route("/log", methods=["GET"])
     def getLog(self):
-        limit = flask.request.args.get("limit", LOG_LIMIT_DEFAULT, type=int)
+        args = flask.request.args
+        limit = args.get("limit", LOG_LIMIT_DEFAULT, type=int)
         limit = max(1, min(LOG_LIMIT_MAX, limit))
-        entries = self.taskService.log(limit)
-        return flask.jsonify({"log": [self.logPayload(entry) for entry in entries]})
+        offset = max(0, args.get("offset", 0, type=int))
+        try:
+            historyFilter = self._historyFilter(args)
+        except ValueError as error:
+            return self._errors([str(error)])
+        history = self.taskService.history(limit=limit, offset=offset, **historyFilter)
+        return flask.jsonify(
+            {
+                "log": [self.logPayload(entry) for entry in history["entries"]],
+                "total": history["total"],
+                "offset": offset,
+                "tasks": history["tasks"],
+                "repeatable": {
+                    str(taskId): logId for taskId, logId in history["repeatable"].items()
+                },
+                "counterKeys": history["counterKeys"],
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/log/export", methods=["POST"])
+    def exportLog(self):
+        """The filtered history as a file; the browser names columns and counters."""
+        data = flask.request.get_json(silent=True)
+        try:
+            fmt, texts, counters = validateExport(data)
+            historyFilter = self._historyFilter(data)
+        except ExportValidationError as error:
+            return self._errors(error.messages)
+        except ValueError as error:
+            return self._errors([str(error)])
+        history = self.taskService.history(limit=LOG_EXPORT_MAX, **historyFilter)
+        now = datetime.now()
+        instance = getattr(self, "_instanceName", None) or ""
+        subtitle = " · ".join(
+            text
+            for text in (
+                instance,
+                texts["filter"],
+                "%s %s" % (texts["generated"], now.strftime("%Y-%m-%d %H:%M")),
+            )
+            if text
+        )
+        payload, mediaType, extension = buildExport(
+            fmt, history["entries"], counters, texts, subtitle
+        )
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", instance).strip("_.")
+        fileName = "MaintenanceManagerProPlus-history-%s%s.%s" % (
+            name + "-" if name else "",
+            now.strftime("%Y%m%d-%H%M"),
+            extension,
+        )
+        return flask.Response(
+            payload,
+            mimetype=mediaType,
+            headers={
+                "Content-Disposition": 'attachment; filename="%s"' % fileName,
+                "Cache-Control": "no-store",
+            },
+        )
 
     # ~~ build plates
 

@@ -261,17 +261,49 @@
 
 .mmpp-history-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 8px 12px;
     margin-bottom: 8px;
 }
 
-.mmpp-history-toolbar label {
+.mmpp-history-filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mmpp-history-toolbar label,
+.mmpp-history-pager label {
     margin: 0;
 }
 
-.mmpp-history-toolbar select {
+.mmpp-history-toolbar select,
+.mmpp-history-toolbar input,
+.mmpp-history-pager select {
     margin: 0;
+}
+
+/* The export menu sits at the right end of the toolbar. */
+.mmpp-history-export {
+    margin-left: auto;
+}
+
+/* Who marked it done, under the date. */
+.mmpp-history-user {
+    display: block;
+    font-size: 90%;
+    white-space: nowrap;
+}
+
+.mmpp-history-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Schedule: a month grid with one chip per entry. */

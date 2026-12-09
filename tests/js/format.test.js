@@ -755,18 +755,10 @@ test("the history says what was used since the last time", () => {
     );
 });
 
-test("the history can be filtered by task, deleted tasks included", () => {
+test("history rows keep the page as given, with note and user", () => {
     const entries = [
         {
-            taskId: 1,
-            taskName: "Nozzle 0.6",
-            doneAt: 3,
-            note: "",
-            counter: null,
-            secondsUsed: 86400,
-            recurring: true
-        },
-        {
+            id: 3,
             taskId: 2,
             taskName: "Belts",
             doneAt: 2,
@@ -774,18 +766,11 @@ test("the history can be filtered by task, deleted tasks included", () => {
             noteHtml: "<p><strong>tight</strong></p>",
             counter: null,
             secondsUsed: 86400,
-            recurring: true
+            recurring: true,
+            user: "alice"
         },
         {
-            taskId: 1,
-            taskName: "Nozzle 0.4",
-            doneAt: 1,
-            note: "",
-            counter: null,
-            secondsUsed: 86400,
-            recurring: true
-        },
-        {
+            id: 1,
             taskId: 9,
             taskName: "PTFE",
             doneAt: 0,
@@ -795,41 +780,38 @@ test("the history can be filtered by task, deleted tasks included", () => {
             recurring: false
         }
     ];
-    const options = {labels: TASK_LABELS, locale: "en", counters: []};
-    assert.deepEqual(format.historyFilterOptions(entries), [
-        {value: "id:2", text: "Belts"},
-        {value: "id:1", text: "Nozzle 0.6"},
-        {value: "id:9", text: "PTFE"}
-    ]);
-    assert.equal(format.historyRows(entries, options).length, 4);
+    const rows = format.historyRows(entries, {
+        labels: TASK_LABELS,
+        locale: "en",
+        counters: []
+    });
     assert.deepEqual(
-        format.historyRows(entries, options, "id:1").map((row) => row.taskName),
-        ["Nozzle 0.6", "Nozzle 0.4"]
+        rows.map((row) => [row.id, row.taskName, row.user]),
+        [
+            [3, "Belts", "alice"],
+            [1, "PTFE", ""]
+        ]
     );
-    const belts = format.historyRows(entries, options, "id:2")[0];
-    assert.equal(belts.note, "tight");
-    assert.equal(belts.noteHtml, "<p><strong>tight</strong></p>");
-    const ptfe = format.historyRows(entries, options, "id:9")[0];
-    assert.equal(ptfe.recurring, false);
-    assert.equal(ptfe.used, "-");
-    assert.equal(format.historyKey({taskId: null, taskName: "Old"}), "name:Old");
+    assert.equal(rows[0].note, "tight");
+    assert.equal(rows[0].noteHtml, "<p><strong>tight</strong></p>");
+    assert.equal(rows[1].recurring, false);
+    assert.equal(rows[1].used, "-");
 });
 
-test("only the newest entry of a completed one-time task offers Repeat", () => {
+test("only the entry the server names repeats its one-time task", () => {
     const entries = [
-        {taskId: 5, taskName: "PTFE", doneAt: 4, recurring: false},
-        {taskId: 1, taskName: "Belts", doneAt: 3, recurring: true},
-        {taskId: 5, taskName: "PTFE", doneAt: 2, recurring: false},
-        {taskId: 6, taskName: "Fan", doneAt: 1, recurring: false},
-        {taskId: 7, taskName: "Gone", doneAt: 0, recurring: false}
+        {id: 5, taskId: 5, taskName: "PTFE", doneAt: 4, recurring: false},
+        {id: 4, taskId: 1, taskName: "Belts", doneAt: 3, recurring: true},
+        {id: 3, taskId: 5, taskName: "PTFE", doneAt: 2, recurring: false},
+        {id: 2, taskId: 6, taskName: "Fan", doneAt: 1, recurring: false}
     ];
-    const tasks = [
-        {id: 1, recurring: true, completed: null},
-        {id: 5, recurring: false, completed: 4},
-        // Repeated since, so open again.
-        {id: 6, recurring: false, completed: null}
-    ];
-    const options = {labels: TASK_LABELS, locale: "en", counters: [], tasks: tasks};
+    const options = {
+        labels: TASK_LABELS,
+        locale: "en",
+        counters: [],
+        // Task 1 is recurring: never repeated, whatever the server sends.
+        repeatable: {5: 5, 1: 4}
+    };
     assert.deepEqual(
         format
             .historyRows(entries, options)
@@ -838,19 +820,40 @@ test("only the newest entry of a completed one-time task offers Repeat", () => {
             ["PTFE", 4, true],
             ["Belts", 3, false],
             ["PTFE", 2, false],
-            ["Fan", 1, false],
-            ["Gone", 0, false]
+            ["Fan", 1, false]
         ]
     );
+    // A later page without the newest entry offers no Repeat.
     assert.deepEqual(
-        format.historyRows(entries, options, "id:5").map((row) => row.canRepeat),
-        [true, false]
+        format.historyRows(entries.slice(2), options).map((row) => row.canRepeat),
+        [false, false]
     );
     assert.equal(
         format.historyRows(entries, {labels: TASK_LABELS, locale: "en", counters: []})[0]
             .canRepeat,
         false
     );
+});
+
+test("the export names counters like the task list, in its units", () => {
+    const columns = format.exportCounters(
+        ["heater:tool0", "printTime", "axisX", "prints", "fan:gone"],
+        {
+            labels: Object.assign({}, TASK_LABELS, {prints: "Prints"}),
+            units: {distance: "m", extrusion: "auto", time: "h"},
+            counters: ["heater:tool0"]
+        }
+    );
+    assert.deepEqual(columns["heater:tool0"], {
+        label: TASK_LABELS.hotendHeater,
+        unit: "h",
+        factor: 3600
+    });
+    assert.equal(columns.printTime.unit, "h");
+    assert.deepEqual(columns.axisX, {label: TASK_LABELS.axisX, unit: "m", factor: 1000});
+    assert.deepEqual(columns.prints, {label: "Prints", unit: "", factor: 1});
+    assert.equal(typeof columns["fan:gone"].label, "string");
+    assert.deepEqual(format.exportCounters([], {labels: TASK_LABELS}), {});
 });
 
 // ~~ schedule

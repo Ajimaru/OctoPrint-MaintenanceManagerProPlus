@@ -1959,6 +1959,26 @@ test("an entry with several pieces shows them and its price per piece", () => {
     assert.equal(format.partQuantity({quantity: null}), 1);
 });
 
+test("an installed part names its unused spares in stock", () => {
+    const options = {labels: PART_LABELS, locale: "en", units: {}};
+    // The filter of the list does not hide the spares from the count.
+    const row = format.partRows(SPARES, {}, options, "installed")[0];
+    assert.equal(row.sparesText, "5 spares in stock");
+    const found = format.sparesOf(SPARES, SPARES[0]);
+    assert.deepEqual(
+        found.entries.map((part) => part.id),
+        [5, 7]
+    );
+    assert.equal(found.count, 5);
+
+    const texts = (parts) =>
+        format.partRows(parts, {}, options, "all").map((entry) => entry.sparesText);
+    assert.deepEqual(texts([SPARES[0], SPARES[3]]), ["1 spare in stock", ""]);
+    assert.deepEqual(texts([SPARES[0]]), [""]);
+    const plate = {...SPARES[0], bedTypes: ["Cool Plate"]};
+    assert.deepEqual(texts([plate, SPARES[3]]), ["", ""]);
+});
+
 test("pushed totals replace the loaded ones", () => {
     const rows = partRows("installed", {3: {printTime: 7200, extrusion: 2000}});
     assert.equal(rows[0].metrics[1].text, "2.000 m");
@@ -1982,6 +2002,9 @@ test("every part row has every field the template binds", () => {
         "placeText",
         "sinceText",
         "historyCount",
+        "purchaseText",
+        "wearText",
+        "sparesText",
         "metrics"
     ];
     partRows("all").forEach((row) => {
@@ -2250,4 +2273,11 @@ test("the expected life is entered in the units of its counter", () => {
         {share: 1, left: 0}
     );
     assert.equal(format.partWear({price: 10}, {}), null);
+});
+
+test("a date field typed in part or with a short year is no usable day", () => {
+    assert.equal(format.isBadDateInput("", true), true);
+    assert.equal(format.isBadDateInput("0026-05-14", false), true);
+    assert.equal(format.isBadDateInput("", false), false);
+    assert.equal(format.isBadDateInput("2026-05-14", false), false);
 });

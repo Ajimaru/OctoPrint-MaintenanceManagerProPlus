@@ -852,6 +852,15 @@
     margin: 2px 0;
 }
 
+/* The place of each further installed piece, one below the other. */
+.mmpp-part-more-place {
+    display: block;
+}
+
+.mmpp-part-more-place + .mmpp-part-more-place {
+    margin-top: 6px;
+}
+
 .mmpp-part-table .mmpp-part-quantity-badge {
     margin-right: 2px;
     font-variant-numeric: tabular-nums;
@@ -896,7 +905,8 @@
     font-size: 90%;
 }
 
-.mmpp-part-table .mmpp-part-wear {
+.mmpp-part-table .mmpp-part-wear,
+.mmpp-part-table .mmpp-part-spares {
     display: block;
     font-size: 90%;
 }

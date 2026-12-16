@@ -128,6 +128,11 @@ $(function () {
                 forPart: gettext("for %(part)s")
             },
             inStock: gettext("%(count)s in stock"),
+            // Unused spares of an installed part.
+            spares: {
+                one: gettext("1 spare in stock"),
+                many: gettext("%(count)s spares in stock")
+            },
             // Price and expected life of a part.
             cost: {
                 each: gettext("%(price)s each"),
@@ -921,6 +926,27 @@ $(function () {
 
         // ~~ tracked parts (sub-tab Parts)
 
+        /** Names the first shown date field of a dialog without a usable day, or "". */
+        self._dateError = function (dialog) {
+            var field = $(dialog)
+                .find('input[type="date"]:visible')
+                .filter(function () {
+                    return format.isBadDateInput(this.value, this.validity.badInput);
+                })[0];
+            return field
+                ? _.sprintf(
+                      gettext(
+                          "%(field)s: the date is not complete. Enter day, month and the year with four digits."
+                      ),
+                      {
+                          field: $('label[for="' + field.id + '"]')
+                              .text()
+                              .trim()
+                      }
+                  )
+                : "";
+        };
+
         var PART_DIALOGS = {
             editor: "#mmpp_part_dialog",
             install: "#mmpp_install_dialog",
@@ -961,6 +987,9 @@ $(function () {
             },
             dateInput: format.dateInputValue,
             dateToTimestamp: format.dateInputToTimestamp,
+            dateError: function (name) {
+                return self._dateError(PART_DIALOGS[name]);
+            },
             refForName: function (name) {
                 return self._refForName(name);
             },
@@ -1256,6 +1285,11 @@ $(function () {
         /** Validates the task dialog and creates or updates the task. */
         self.saveTask = function () {
             var editor = self.editor;
+            var dateError = self._dateError("#mmpp_task_dialog");
+            if (dateError) {
+                editor.errors([dateError]);
+                return;
+            }
             var counter = editor.counter() || null;
             var interval = null;
             var loaded = editor.loaded;
@@ -1466,6 +1500,11 @@ $(function () {
         /** Marks the task of the done dialog as done. */
         self.saveDone = function () {
             var done = self.done;
+            var dateError = self._dateError("#mmpp_done_dialog");
+            if (dateError) {
+                done.errors([dateError]);
+                return;
+            }
             var note = self._doneNotes
                 ? notes.read(self._doneNotes)
                 : {text: "", delta: "", html: ""};

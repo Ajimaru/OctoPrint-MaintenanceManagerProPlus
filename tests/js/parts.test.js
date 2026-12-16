@@ -244,6 +244,234 @@ test("a quantity goes with new spares and with a changed one", () => {
     assert.ok(calls.some((call) => call[0] === "remove" && call[1] === 5));
 });
 
+test("an installed part sets the number of its spares", () => {
+    const {parts} = make();
+    const installed = {
+        id: 1,
+        name: "Cutter",
+        ref: "",
+        status: "installed",
+        place: "tool0",
+        periods: [{place: "tool0"}]
+    };
+    const spares = {id: 2, name: "cutter", ref: "", status: "stock", quantity: 2};
+    const open = (part, all) => {
+        parts.apply({parts: all});
+        parts.showEditor(part);
+        return parts.editor;
+    };
+
+    let editor = open(installed, [installed]);
+    assert.equal(editor.takesSpares(), true);
+    assert.equal(editor.takesQuantity(), false);
+    assert.equal(editor.spares(), "0");
+    assert.ok(!("spares" in parts.editorRequest()));
+    editor.spares("3");
+    assert.equal(parts.editorRequest().spares, 3);
+    editor.spares("1.5");
+    assert.equal(parts.editorRequest().spares, "1.5");
+    editor.plate(true);
+    assert.equal(editor.takesSpares(), false);
+    assert.ok(!("spares" in parts.editorRequest()));
+
+    editor = open(installed, [installed, spares]);
+    assert.equal(editor.spares(), "2");
+    assert.equal(editor.sparesLocked(), false);
+    editor.spares("0");
+    assert.equal(parts.editorRequest().spares, 0);
+
+    // Several entries are changed one by one in the list.
+    editor = open(installed, [installed, spares, {...spares, id: 3, quantity: 1}]);
+    assert.equal(editor.spares(), "3");
+    assert.equal(editor.sparesLocked(), true);
+    editor.spares("9");
+    assert.ok(!("spares" in parts.editorRequest()));
+
+    editor = open(spares, [installed, spares]);
+    assert.equal(editor.takesSpares(), false);
+    parts.showCopy(installed);
+    assert.equal(editor.takesSpares(), false);
+    parts.showEditor(null);
+    assert.equal(editor.takesSpares(), false);
+    assert.ok(!("spares" in parts.editorRequest()));
+});
+
+test("a part added as installed takes the number of its spares", () => {
+    const {parts} = make();
+    const spares = {id: 2, name: "Cutter", ref: "", status: "stock", quantity: 2};
+    parts.apply({parts: [spares, {...spares, id: 3, name: "Cutter X"}]});
+    const editor = parts.editor;
+
+    parts.showEditor(null);
+    editor.installed(true);
+    assert.equal(editor.takesSpares(), true);
+    assert.equal(editor.takesQuantity(), false);
+    assert.equal(editor.spares(), "0");
+    editor.name("Sock");
+    editor.spares("3");
+    const data = parts.editorRequest();
+    assert.equal(data.spares, 3);
+    assert.ok(!("quantity" in data));
+    editor.plate(true);
+    assert.ok(!("spares" in parts.editorRequest()));
+
+    // The spares there are of the typed name show until a number is typed.
+    parts.showEditor(null);
+    editor.installed(true);
+    editor.name("cutter");
+    assert.equal(editor.spares(), "2");
+    assert.ok(!("spares" in parts.editorRequest()));
+    editor.ref("X1");
+    assert.equal(editor.spares(), "0");
+    editor.spares("2");
+    editor.ref("");
+    assert.equal(editor.spares(), "2");
+    editor.ref("X1");
+    assert.equal(parts.editorRequest().spares, 2);
+
+    // In several entries: locked, and the typed number is back with another name.
+    parts.apply({parts: [spares, {...spares, id: 3}]});
+    editor.ref("");
+    assert.equal(editor.spares(), "4");
+    assert.equal(editor.sparesLocked(), true);
+    assert.ok(!("spares" in parts.editorRequest()));
+    editor.name("Sock");
+    assert.equal(editor.spares(), "2");
+    assert.equal(editor.sparesLocked(), false);
+
+    // In stock it is a quantity instead.
+    editor.installed(false);
+    assert.equal(editor.takesSpares(), false);
+    assert.ok(!("spares" in parts.editorRequest()));
+});
+
+test("a further piece goes to the next free tool head", () => {
+    const places = ["printer", "tool0", "tool1", "tool2", "bed"].map((value) => ({
+        value
+    }));
+    const next = partsModule.nextPlace;
+    assert.equal(next("tool0", ["tool0"], places), "tool1");
+    assert.equal(next("tool1", ["tool1", "tool2"], places), "tool0");
+    assert.equal(next("tool0", ["tool0", "tool1", "tool2"], places), "tool0");
+    assert.equal(next("printer", ["printer"], places), "printer");
+    assert.equal(next("bed", ["bed"], []), "bed");
+});
+
+test("several pieces are added installed, each at its place", async () => {
+    const {parts, calls} = make();
+    const places = ["printer", "tool0", "tool1", "tool2", "bed"].map((key) => ({key}));
+    parts.apply({parts: [], places});
+    const editor = parts.editor;
+    const more = () => editor.morePlaces().map((row) => row.place());
+
+    parts.showEditor(null);
+    assert.equal(editor.takesPieces(), false);
+    editor.installed(true);
+    editor.name("Sock");
+    assert.equal(editor.takesPieces(), true);
+    assert.equal(editor.placesMore(), false);
+    assert.ok(!("morePlaces" in parts.editorRequest()));
+    editor.pieces("3");
+    assert.deepEqual(more(), ["printer", "printer"]);
+    editor.place("tool0");
+    assert.deepEqual(more(), ["tool1", "tool2"]);
+    // A picked place stays while the number changes.
+    editor.morePlaces()[0].place("bed");
+    editor.pieces("");
+    editor.pieces("4");
+    assert.deepEqual(more(), ["bed", "tool2", "tool1"]);
+    editor.pieces("2");
+    const data = parts.editorRequest();
+    assert.equal(data.place, "tool0");
+    assert.deepEqual(data.morePlaces, ["bed"]);
+
+    for (const value of ["0", "21", "1.5", ""]) {
+        editor.pieces(value);
+        assert.equal(parts.saveEditor(), null);
+        assert.equal(
+            editor.errors()[0],
+            "The installed pieces must be a whole number from 1 to 20."
+        );
+    }
+    assert.ok(!calls.some((call) => call[0] === "create"));
+    editor.plate(true);
+    assert.ok(!("morePlaces" in parts.editorRequest()));
+    await parts.saveEditor();
+    assert.ok(calls.some((call) => call[0] === "create"));
+});
+
+test("an installed part shows its pieces and takes further ones", () => {
+    const {parts} = make();
+    const places = ["tool0", "tool1", "tool2"].map((key) => ({key}));
+    const sock = {id: 1, name: "Sock", ref: "", status: "installed", place: "tool0"};
+    const other = {...sock, id: 2, name: "sock", place: "tool1"};
+    const stock = {id: 3, name: "Sock", ref: "", status: "stock"};
+    parts.apply({parts: [sock, other, stock], places});
+    const editor = parts.editor;
+
+    parts.showEditor(sock);
+    assert.equal(editor.pieces(), "2");
+    assert.equal(editor.leastPieces(), 2);
+    assert.equal(editor.takesMoreDate(), false);
+    let data = parts.editorRequest();
+    assert.ok(!("morePlaces" in data) && !("installedAt" in data) && !("place" in data));
+
+    editor.name("Silicone sock");
+    editor.pieces("3");
+    assert.equal(editor.takesMoreDate(), true);
+    editor.moreInstalledOn("2026-11-01");
+    data = parts.editorRequest();
+    assert.deepEqual(data.morePlaces, ["tool2"]);
+    assert.equal(data.moreInstalledAt, 1000);
+    assert.ok(!("installedAt" in data));
+    assert.ok(!("place" in data));
+    editor.pieces("1");
+    assert.equal(parts.saveEditor(), null);
+    assert.match(editor.errors()[0], /from 2 to 21/);
+
+    parts.showEditor(stock);
+    assert.equal(editor.takesPieces(), false);
+    parts.showCopy(sock);
+    assert.equal(editor.takesPieces(), false);
+    assert.equal(editor.pieces(), "1");
+});
+
+test("the installation day of an installed part is sent when changed", () => {
+    const {parts} = make({dateInput: format.dateInputValue});
+    const installedAt = new Date(2026, 4, 14, 15, 30).getTime() / 1000;
+    const sock = {id: 1, name: "Sock", status: "installed", place: "tool0", installedAt};
+    parts.apply({parts: [sock, {id: 2, name: "Belt", status: "stock"}]});
+
+    parts.showEditor(sock);
+    assert.equal(parts.editor.installedOn(), "2026-05-14");
+    assert.ok(!("installedAt" in parts.editorRequest()));
+    parts.editor.installedOn("2026-05-01");
+    assert.equal(
+        parts.editorRequest().installedAt,
+        new Date(2026, 4, 1).getTime() / 1000
+    );
+    parts.showEditor(parts.parts()[1]);
+    parts.editor.installedOn("2026-05-01");
+    assert.ok(!("installedAt" in parts.editorRequest()));
+});
+
+test("a date filled in part is not saved as empty", () => {
+    let message = "Purchased on: not complete";
+    const {parts, calls} = make({dateError: () => message});
+    parts.apply({parts: PARTS, places: PLACES});
+    parts.showEditor(null);
+    assert.equal(parts.saveEditor(), null);
+    assert.deepEqual(parts.editor.errors(), [message]);
+    parts.showInstall(PARTS[1]);
+    assert.equal(parts.saveInstall(), null);
+    assert.deepEqual(parts.install.errors(), [message]);
+    assert.ok(!calls.some((call) => call[0] === "create" || call[0] === "install"));
+    message = "";
+    parts.showEditor(null);
+    parts.saveEditor();
+    assert.ok(calls.some((call) => call[0] === "create"));
+});
+
 test("a copy is a new part with the data of the old one", async () => {
     const {parts, calls} = make();
     const source = {

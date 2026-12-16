@@ -1288,6 +1288,61 @@
         return part.status !== "installed" && !(part.periods || []).length;
     }
 
+    /** Names a part's kind: equal for the same name and part number, whatever the case. */
+    function partKind(part) {
+        return JSON.stringify(
+            [part.name, part.ref].map(function (text) {
+                return String(text || "")
+                    .trim()
+                    .toLowerCase();
+            })
+        );
+    }
+
+    /** A spare in stock that is like any other of its kind; a build plate never is. */
+    function isSpare(part) {
+        return (
+            part.status === "stock" && isUnusedPart(part) && !(part.bedTypes || []).length
+        );
+    }
+
+    /** The stock entries with unused spares of a part's kind: {entries, count}. */
+    function sparesOf(parts, part) {
+        var kind = partKind(part);
+        var entries = (parts || []).filter(function (spare) {
+            return isSpare(spare) && partKind(spare) === kind;
+        });
+        return {
+            entries: entries,
+            count: entries.reduce(function (sum, spare) {
+                return sum + partQuantity(spare);
+            }, 0)
+        };
+    }
+
+    /** The installed parts of a part's kind, itself included. */
+    function installedOf(parts, part) {
+        var kind = partKind(part);
+        return (parts || []).filter(function (other) {
+            return other.status === "installed" && partKind(other) === kind;
+        });
+    }
+
+    /** "3 spares in stock" for an installed part, empty without any. */
+    function sparesText(parts, part, labels) {
+        if (part.status !== "installed" || (part.bedTypes || []).length) {
+            return "";
+        }
+        var count = sparesOf(parts, part).count;
+        var texts = (labels && labels.spares) || {};
+        if (count === 0) {
+            return "";
+        }
+        return count === 1
+            ? texts.one || "1 spare in stock"
+            : fill(texts.many || "%(count)s spares in stock", {count: count});
+    }
+
     /** "#3 Nozzle 0.4 (5 in stock)"; the pieces only when there are several. */
     function stockTitle(part, labels) {
         var quantity = partQuantity(part);
@@ -1402,6 +1457,7 @@
                     sinceText: since && options.dateText ? options.dateText(since) : "",
                     historyCount: (part.periods || []).length,
                     purchaseText: purchaseText(part, options),
+                    sparesText: sparesText(parts, part, labels),
                     wearText: quantity > 1 ? "" : wearText(part, totals, options),
                     metrics: (part.metrics || []).map(function (metric) {
                         return {
@@ -1417,17 +1473,7 @@
 
     /** What unused spares of one kind share, or null for a row that stands alone. */
     function spareKey(row) {
-        var part = row.part;
-        if (!row.stocked || !isUnusedPart(part) || (part.bedTypes || []).length) {
-            return null;
-        }
-        return JSON.stringify(
-            [part.name, part.ref].map(function (text) {
-                return String(text || "")
-                    .trim()
-                    .toLowerCase();
-            })
-        );
+        return isSpare(row.part) ? partKind(row.part) : null;
     }
 
     /**
@@ -1755,6 +1801,14 @@
             "-" +
             pad(date.getDate())
         );
+    }
+
+    /**
+     * Whether a date field holds no usable day: typed in part (badInput, its value is
+     * empty then) or with a year such as 26, which browsers take as year 26.
+     */
+    function isBadDateInput(value, badInput) {
+        return Boolean(badInput) || Boolean(value && value < "1970-01-02");
     }
 
     /**
@@ -2176,6 +2230,7 @@
     var api = {
         dateInputValue: dateInputValue,
         dateInputToTimestamp: dateInputToTimestamp,
+        isBadDateInput: isBadDateInput,
         formatDistance: formatDistance,
         formatPrintTime: formatPrintTime,
         formatShortTime: formatShortTime,
@@ -2222,6 +2277,8 @@
         metricText: metricText,
         partTitle: partTitle,
         partQuantity: partQuantity,
+        sparesOf: sparesOf,
+        installedOf: installedOf,
         isUnusedPart: isUnusedPart,
         stockTitle: stockTitle,
         groupPartRows: groupPartRows,

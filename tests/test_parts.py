@@ -309,6 +309,76 @@ def test_only_unused_parts_that_are_no_plates_take_a_quantity():
     assert parts.quantityErrors(used) == []
 
 
+@pytest.mark.parametrize("value", [-1, 1000, 1.5, True, "3", ""])
+def test_the_number_of_spares_is_a_whole_number(value):
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart({"name": "x", "spares": value})
+    assert error.value.messages == [
+        "The number of spares must be a whole number from 0 to 999"
+    ]
+
+
+def test_spares_are_only_there_when_sent():
+    assert parts.validatePart({"name": "x", "spares": 0})["spares"] == 0
+    assert "spares" not in parts.validatePart({"name": "x"})
+    assert "spares" not in parts.validatePart({"name": "x", "spares": None})
+    assert parts.validatePart({"name": "x", "spares": 3}, isNew=True)["spares"] == 3
+
+
+def test_spares_are_unused_parts_in_stock_with_the_same_name_and_number():
+    part = {"name": "Nozzle", "ref": "E3D", "status": "installed", "periods": [{}]}
+    spare = {"name": " nozzle", "ref": "e3d ", "status": "stock", "periods": []}
+    others = [
+        {**spare, "ref": ""},
+        {**spare, "name": "Belt"},
+        {**spare, "status": "retired"},
+        {**spare, "periods": [{}]},
+        {**spare, "bedTypes": ["Cool Plate"]},
+    ]
+    assert parts.sparesOf(part, [part, spare, *others]) == [spare]
+    assert parts.sparesErrors(part, [spare]) == []
+    assert parts.sparesErrors(part, [spare, spare])
+    assert parts.sparesErrors(spare, [])
+    assert parts.sparesErrors({**part, "bedTypes": ["Cool Plate"]}, [])
+
+
+def test_further_pieces_go_to_known_places():
+    places = ["tool0", "tool1"]
+    part = {"name": "x", "morePlaces": ["tool1", "tool1"], "installedAt": 100.0}
+    for isNew in (True, False):
+        fields = parts.validatePart(
+            {**part, "place": "tool0", "moreInstalledAt": 150.0},
+            places,
+            now=200.0,
+            isNew=isNew,
+        )
+        assert fields["morePlaces"] == ["tool1", "tool1"]
+        assert fields["installedAt"] == 100.0
+        assert fields.get("moreInstalledAt") == (None if isNew else 150.0)
+        assert ("place" in fields) is isNew
+    assert "installedAt" not in parts.validatePart({"name": "x"})
+    for value in (None, []):
+        assert "morePlaces" not in parts.validatePart({"name": "x", "morePlaces": value})
+
+    for value in ("tool0", ["tool0"] * 20):
+        with pytest.raises(PartValidationError) as error:
+            parts.validatePart({"name": "x", "morePlaces": value}, places)
+        assert error.value.messages == ["The further places must be a list of at most 19"]
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart({"name": "x", "morePlaces": ["tool0", "tool7", 3]}, places)
+    assert error.value.messages == ["Unknown place: tool7", "Unknown place: 3"]
+    for field in ("installedAt", "moreInstalledAt"):
+        with pytest.raises(PartValidationError) as error:
+            parts.validatePart({**part, field: 5000.0}, places, now=200.0)
+        assert error.value.messages == ["The installation date lies in the future"]
+
+
+def test_only_an_installed_part_that_is_no_plate_takes_further_pieces():
+    assert parts.morePlacesErrors({"status": "installed"}) == []
+    assert parts.morePlacesErrors({"status": "stock"})
+    assert parts.morePlacesErrors({"status": "installed", "bedTypes": ["Cool Plate"]})
+
+
 def test_an_edit_takes_no_place():
     fields = parts.validatePart({"name": "Belt", "place": "axisX"})
     assert "place" not in fields

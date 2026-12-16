@@ -1319,6 +1319,33 @@ def test_counters_load_once_the_database_becomes_usable(tmp_path, clock, timers)
     assert stored(service)["printTime"] == 500
 
 
+def test_counters_not_loaded_yet_are_not_published(tmp_path, clock, timers):
+    # Home Assistant would take totals starting at zero for a reset.
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    first = TrackingService(FakePlugin())
+    first.initialize(database)
+    first.startTracking()
+    clock.advance(500)
+    first.stopTracking()
+    tick(timers)
+    database._status = "upgradeNeeded"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+    service.republish()
+    tick(timers)
+    assert service.maintenance_manager.published == []
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+    tick(timers)
+
+    assert published(service) == [500]
+
+
 def test_a_reload_while_still_unusable_changes_nothing(tmp_path, timers):
     database = DatabaseManager(str(tmp_path), "test")
     database.initialize()

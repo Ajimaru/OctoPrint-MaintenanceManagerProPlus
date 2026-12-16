@@ -645,7 +645,11 @@ class TrackingService:
         """Publishes changed counters; without force at most once per publishInterval."""
         with self._publishLock:
             force = force or self._forcedPublishPending
-            values, trips = self.getCountersAndTrips()
+            with self._lock:
+                # Totals from zero would look like a reset; a reload publishes again.
+                if self._readOnly:
+                    return
+                values, trips = self.getCountersAndTrips()
             if (values, trips) == self._lastPublishedValues:
                 self._forcedPublishPending = False
                 return

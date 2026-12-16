@@ -255,8 +255,10 @@ shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtende
 - **Not reachable**: when the database cannot be reached at the start (for example a
   MariaDB on the same Raspberry Pi that starts later), the plugin tries again every
   30 seconds and loads its data once it can. What was counted meanwhile is dropped; it is
-  usually only the seconds after a boot. Later outages lose nothing: the counters stay in
-  memory and are saved once the database answers again.
+  usually only the seconds after a boot. Until then, and while a scheme upgrade waits, no
+  counters and tasks go out over MQTT, so Home Assistant keeps the last values (with *Retain
+  state messages*) instead of seeing a reset to zero. Later outages lose nothing: the
+  counters stay in memory and are saved once the database answers again.
 - **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
   server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
   dump* (administrators).

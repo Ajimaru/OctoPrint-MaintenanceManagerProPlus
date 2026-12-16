@@ -232,11 +232,12 @@ every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
 
-![Parts sub-tab: installed parts with what they counted, their purchase and how far they are used up, spares and a build plate in stock](../assets/img/parts.png)
+![Parts sub-tab with all parts: installed ones with what they counted, their purchase and how far they are used up, spares and a build plate in stock, a retired nozzle](../assets/img/parts.png)
 
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
-at a place, or retired. While it is installed it counts what its place counts:
+at a place, or retired. *Show* lists all parts or only those installed, in stock or
+retired. While a part is installed it counts what its place counts:
 
 | Place | Counts |
 | --- | --- |
@@ -480,29 +481,46 @@ start warning, but it still shows when it is due.
 
 ![Bar above the Maintenance tab with the maintenance mode on](../assets/img/maintenance-tab.png)
 
-While the printer is being serviced, the maintenance mode blocks every print start from
-OctoPrint, so nobody starts a print by mistake or from afar. It is switched in the navbar
+While the printer is being serviced, the maintenance mode blocks loading files and every
+print start from OctoPrint, so nobody starts a print by mistake or from afar. It is switched in the navbar
 menu, in the bar above the Maintenance tab, through the API and, with MQTT, as a switch in
 Home Assistant. Switching it needs the permission *Manage maintenance*; it stays on across
 restarts.
 
 ![Navbar menu with the maintenance mode on](../assets/img/maintenance-navbar.png)
 
+It only goes on while no job is in the way. OctoPrint keeps a file loaded after its print
+has ended and has no button to unload it, so the plugin does that:
+
+| When switched on | In OctoPrint | Through MQTT or Home Assistant |
+| --- | --- | --- |
+| nothing is loaded | goes on | goes on |
+| a file is loaded, nothing prints | a dialog names the file and offers **Unload and turn on** | the file is unloaded and the mode goes on |
+| a print is running or paused | stays off, a dialog says why | stays off; open browsers get a notice |
+
+![Dialog that offers to unload the file and turn the maintenance mode on](../assets/img/maintenance-unload-dialog.png)
+
+Unloading from OctoPrint also needs the permission to select files. A file that cannot be
+unloaded, such as while Klipper reports an error, goes when the printer is disconnected.
+The mode can be switched off at any time.
+
 What it blocks:
 
-- **Print** and **Load and Print** in OctoPrint's UI are greyed out; the tooltip of
-  **Print** says why. Should a print start from the browser some other way, a dialog says
-  the mode is on; with *Manage maintenance* it offers **Turn off and print**.
-- Starts through OctoPrint's API, such as from apps, slicers or Home Assistant's OctoPrint
-  integration: job start and restart, select or slice with print and upload with print get
-  `409 Conflict` with the message "Maintenance mode is on: print starts are blocked". An
-  upload with print is refused as a whole.
-- Starts from other plugins, which go through OctoPrint's printer: they don't start, and
-  open browsers get a notice.
+- **Load**, **Print** and **Load and Print** in OctoPrint's UI are greyed out; the tooltip
+  of **Print** says why. Should a file load or a print start from the browser some other
+  way, a dialog says the mode is on; with *Manage maintenance* it offers to turn it off.
+- Requests to OctoPrint's API, such as from apps, slicers or Home Assistant's OctoPrint
+  integration: job start and restart, select, and slice or upload with select or print get
+  `409 Conflict` with the message "Maintenance mode is on: print starts are blocked" or
+  "Maintenance mode is on: loading files is blocked". An upload with select or print is
+  refused as a whole; a plain upload works.
+- Files loaded and prints started by other plugins, which go through OctoPrint's printer:
+  nothing happens, and open browsers get a notice.
 
 A print started on the printer itself (its display, Klipper's interface, the SD menu) is
 allowed: whoever stands at the printer may print a test. Open browsers get a notice once it
-runs. A print that is running when the mode is switched on goes on. The counters keep
+runs. A file the printer itself reports, such as a Bambu printer's last one after
+connecting, may show as loaded; its print start stays blocked. The counters keep
 counting in maintenance mode, as heating or moving the printer wears it all the same.
 
 Every switch fires the OctoPrint event `plugin_MaintenanceManagerProPlus_maintenance_mode_changed`

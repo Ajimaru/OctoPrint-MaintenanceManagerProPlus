@@ -24,7 +24,7 @@ without the instance name:
 | `<t>/alert` | never | a task became due soon or due (with *Maintenance alerts* on) |
 | `<t>/status` | always | `online` while OctoPrint runs, `offline` after it stopped |
 | `<t>/filter/<id>/set` | never | subscribed: `ON` or `OFF` switches the air filter `<id>` if it is switched by hand |
-| `<t>/maintenance_mode/set` | never | subscribed: `ON` or `OFF` switches the maintenance mode |
+| `<t>/maintenance_mode/set` | never | subscribed: `ON` or `OFF` switches the maintenance mode; `ON` unloads a loaded file and is refused while a print runs or is paused |
 
 A switch command is taken on the next second, only while *Publish via MQTT* is on;
 retained commands are ignored. Anyone who can publish on the broker can switch these
@@ -85,7 +85,7 @@ single nozzle in `filament_changes`. `motor_travel` (millimetres per motor) is t
 CoreXY, CoreXZ and hybrid kinematics only. `filter_on_time` is there once an air filter
 is counted, also in the job and the trips; `filter_switch` (top level only) holds the
 switch of every counted air filter run by hand, `maintenance_mode` (top level only) is
-`ON` while print starts are blocked. Counters that are switched off are left out. The
+`ON` while loading files and print starts are blocked. Counters that are switched off are left out. The
 values stay in seconds and millimetres whatever units the UI shows.
 
 `parts` (top level only) holds every installed part by its number: its name, its place
@@ -161,7 +161,8 @@ Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
   tool head, the travel at an axis or motor, the run time at a fan, the filament changes at
   a filament changer, else the heater time or the print time; the other values as
   attributes. A part that is removed or retired loses its sensor
-- the switch *Maintenance mode*, which blocks print starts while it is on
+- the switch *Maintenance mode*, which blocks loading files and print starts while it is on;
+  it stays off while a print runs or is paused
 - *Due tasks*: how many tasks are due, with the due-soon and open counts and the task names
   as attributes
 - one sensor per task, `ok`, `soon`, `due` or `completed`, with its progress and due date

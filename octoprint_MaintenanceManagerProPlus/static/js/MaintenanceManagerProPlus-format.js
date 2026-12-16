@@ -1332,7 +1332,7 @@
     /**
      * The rows of the parts table: installed first, then stocked, then retired.
      * live holds totals pushed since the parts were loaded, by part id; filter is
-     * "active" (installed and in stock), "retired" or "all". options holds labels,
+     * a status ("installed", "stock", "retired") or "all". options holds labels,
      * locale, units, tools and dateText (Unix timestamp -> text).
      */
     function partRows(parts, live, options, filter) {
@@ -1340,10 +1340,7 @@
         var statuses = labels.statuses || {};
         return (parts || [])
             .filter(function (part) {
-                if (filter === "retired") {
-                    return part.status === "retired";
-                }
-                return filter === "all" || part.status !== "retired";
+                return filter === "all" || part.status === filter;
             })
             .slice()
             .sort(function (a, b) {

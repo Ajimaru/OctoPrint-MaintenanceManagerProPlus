@@ -10,8 +10,8 @@
          data-bind="visible: maintenanceActive() !== false || canManage(), css: {'mmpp-maintenance-on': maintenanceActive}">
         <i class="fas fa-screwdriver-wrench"></i>
         <span class="mmpp-maintenance-text">
-            <strong data-bind="visible: maintenanceActive">{{ _("Maintenance mode is on: print starts are blocked.") }}</strong>
-            <strong data-bind="visible: maintenanceActive() === null">{{ _("Print start blocked: maintenance mode status is unavailable.") }}</strong>
+            <strong data-bind="visible: maintenanceActive">{{ _("Maintenance mode is on: loading files and print starts are blocked.") }}</strong>
+            <strong data-bind="visible: maintenanceActive() === null">{{ _("Loading files and print starts are blocked: maintenance mode status is unavailable.") }}</strong>
             <span data-bind="visible: maintenanceActive() === false">{{ _("Maintenance mode is off.") }}</span>
             <span class="mmpp-maintenance-since"
                   data-bind="text: maintenanceSince"></span>

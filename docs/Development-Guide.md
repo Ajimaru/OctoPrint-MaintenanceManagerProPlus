@@ -46,7 +46,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/GuideService.py`, `utils/guides.py` | Guides: links to manuals and support documents, linked from tasks and parts. |
 | `services/BuildPlateService.py`, `utils/buildplate.py`, `utils/slicerplate.py` | Build plate check: which plate a print file asks for (slicer plate type, `mmpp_plate` mark), compared with the installed plates; warning or swap (`<data>/buildplate.json`). |
 | `services/MqttService.py` | Publishing through OctoPrint-MQTT, Home Assistant discovery. |
-| `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests start a print. |
+| `services/MaintenanceModeService.py`, `utils/printstart.py` | Maintenance mode: its state and which API requests load a file or start a print. |
 | `utils/odometer.py` | Axis and extruder travel from `G0`–`G3`, tool and filament changes from `T<n>` (derived from OctoPrint's G-code interpreter). |
 | `utils/gcodefile.py` | Follows a print file (or a 3mf plate) up to a byte offset or layer. |
 | `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
@@ -164,14 +164,19 @@ flowchart LR
   stored as JSON with escaped characters.
 - **Maintenance mode:** `mmpp_maintenancemodemodel` (database scheme 12) holds one row
   per instance: `active`, `since` (the last switch) and `user`. OctoPrint has no hook to
-  refuse a print start, so the plugin blocks three ways: a `before_request` handler answers
-  `409` to the API requests `utils/printstart.py` names, `on_after_startup` wraps
-  `printer.start_print` (every start from OctoPrint, print after select included, ends
-  there), and in the browser the view model wraps `enablePrint` and `titlePrintButton` of
-  `printerStateViewModel` and `enablePrint`/`enableSelectAndPrint` of `filesViewModel`
-  before binding, so the print buttons grey out; `onBeforePrintStart` shows a dialog as a
-  fallback (another plugin's dialog returning `false` first would hide it). Starts on the printer
-  itself never reach OctoPrint first and are allowed.
+  refuse a file or a print start, so the plugin blocks three ways: a `before_request`
+  handler answers `409` to the API requests `utils/printstart.py` names, `on_after_startup`
+  wraps `printer.set_job` and `printer.start_print` (every load and start from OctoPrint,
+  print after select included, ends there; `set_job(None)` passes), and in the browser the
+  view model wraps `enablePrint` and `titlePrintButton` of `printerStateViewModel` and
+  `enableSelect`/`enablePrint`/`enableSelectAndPrint` of `filesViewModel` before binding, so
+  the buttons grey out; `onBeforeFileLoad` and `onBeforePrintStart` show a dialog as a
+  fallback (another plugin's dialog returning `false` first would hide it). What the printer
+  itself loads or starts stays inside its connector and is allowed.
+  The other way round, `MaintenanceModeService.set` calls `beforeOn` before the mode goes
+  on: it raises `JobLoaded` while a print runs or a file is loaded, or unloads the file when
+  asked to. A running print is checked before unloading, as `is_ready()` of the Moonraker
+  connector is true while it prints.
 - **Display units:** the server only ever sends seconds, millimetres and counts.
   `MaintenanceManagerProPlus-format.js` formats them in the units of the settings
   `distanceUnit`, `extrusionUnit` and `timeUnit` (`fixedUnit`, `formatFixed`,
@@ -190,7 +195,7 @@ flowchart LR
 | `octoprint.filemanager.preprocessor` | copy of G-code uploads while the printer's storage cannot hand files back (serial SD card) |
 | `octoprint.access.permissions` | the permission *Manage maintenance* (`MANAGE`, admins by default) |
 | `octoprint.plugin.softwareupdate.check_config` | update check against the GitHub releases |
-| `octoprint.server.api.before_request` | `409` for print starts through the API in maintenance mode |
+| `octoprint.server.api.before_request` | `409` for file loads and print starts through the API in maintenance mode |
 | `octoprint.events.register_custom_events` | the events `plugin_MaintenanceManagerProPlus_maintenance_mode_changed` and `plugin_MaintenanceManagerProPlus_job_maintenance_report` |
 | `Connected`, `Disconnected`, `PrinterProfileModified` | printer detection, fan polling, air filter sources |
 | Plugin messages of other plugins (`register_message_receiver`) | OctoPrint-PandaBreath's status for the air filters and the chamber heater |
@@ -453,8 +458,12 @@ Maintenance mode: `GET /maintenancemode` (logged-in users) answers `maintenanceM
 (`active`, `since` as a Unix timestamp of the last switch, `user`) and `canManage`; the
 same `maintenanceMode` is part of `GET /counters`. `POST /maintenancemode` with
 `{"on": true}` switches it (*Manage maintenance*, else `403`; anything but a boolean gives
-`400`) and answers with `maintenanceMode`. While it is on, print starts through OctoPrint's
-API answer `409` with `{"error": "Maintenance mode is on: print starts are blocked"}`.
+`400`) and answers with `maintenanceMode`. While a print runs or a file is loaded it answers
+`409` with `errors` and `job` (`printing`, `file`) and the mode stays off; `"unload": true`
+(also needs `FILES_SELECT`, else `403`) takes a loaded file out first, never that of a
+running print. While the mode is on, print starts through OctoPrint's API answer `409` with
+`{"error": "Maintenance mode is on: print starts are blocked"}`, file loads with
+`{"error": "Maintenance mode is on: loading files is blocked"}`.
 
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
@@ -504,6 +513,8 @@ The server pushes to the browsers with `send_plugin_message`:
 | `printStartWarning` | a print started elsewhere while tasks are due | `tasks` with `id` and `name` |
 | `maintenanceMode` | the maintenance mode was switched (also sent with the counters) | as in `GET /maintenancemode` |
 | `printStartBlocked` | the maintenance mode blocked a print start from the API or a plugin | `user` (or `null`) |
+| `jobLoadBlocked` | the maintenance mode blocked loading a file from the API or a plugin | `user` (or `null`) |
+| `maintenanceModeRefused` | the mode was switched on through MQTT while a job was in the way | `printing`, `file` |
 | `maintenancePrintStarted` | a print started on the printer itself in maintenance mode | `true` |
 | `buildPlate` | a print file was checked, or a build plate warning was solved or dismissed | as in `GET /buildplate` |
 | `buildPlateSwapped` | the plate a print asked for was installed for it | `in` (`id`, `name`), `out` (the plates taken to stock) |

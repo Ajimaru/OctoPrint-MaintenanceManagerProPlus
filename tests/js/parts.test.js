@@ -135,6 +135,23 @@ test("loaded parts give rows, places and the names for the counter labels", () =
     assert.equal(parts.rows()[0].metrics[1].text, "2.000 m");
 });
 
+test("the list shows all parts, or those of one status", () => {
+    const {parts} = make();
+    assert.equal(parts.filter(), "all");
+    assert.deepEqual(
+        parts.filterOptions.map((option) => option.text),
+        ["Installed", "In stock", "Retired", "All parts"]
+    );
+    const count = (filter) => {
+        parts.filter(filter);
+        return parts.rows().length;
+    };
+    assert.deepEqual(
+        parts.filterOptions.map((option) => count(option.value)),
+        [2, 2, 0, 4]
+    );
+});
+
 test("the install history opens per part and stays open over a reload", () => {
     const {parts} = make();
     const nozzle = parts.rows()[0];

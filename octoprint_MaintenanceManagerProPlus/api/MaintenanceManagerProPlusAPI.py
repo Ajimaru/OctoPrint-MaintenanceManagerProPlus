@@ -20,6 +20,9 @@ from octoprint_MaintenanceManagerProPlus.services.GuideService import (
     GuideNotFound,
     GuideValidationError,
 )
+from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
+    JobLoaded,
+)
 from octoprint_MaintenanceManagerProPlus.services.PartService import (
     PartNotFound,
     PartsReadOnly,
@@ -181,6 +184,11 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "user": state["user"],
         }
 
+    @staticmethod
+    def jobPayload(error):
+        """The job that keeps the maintenance mode off (a JobLoaded)."""
+        return {"printing": error.printing, "file": error.file}
+
     def tasksPayload(self, states):
         return [self.taskPayload(task) for task in states]
 
@@ -195,6 +203,10 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     def _canManage(self):
         return Permissions.PLUGIN_MAINTENANCEMANAGERPROPLUS_MANAGE.can()
+
+    @staticmethod
+    def _canUnload():
+        return Permissions.FILES_SELECT.can()
 
     @staticmethod
     def _currentUserName():
@@ -389,8 +401,18 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         on = data.get("on") if isinstance(data, dict) else None
         if not isinstance(on, bool):
             return self._errors(["on must be true or false"])
+        unload = data.get("unload", False)
+        if not isinstance(unload, bool):
+            return self._errors(["unload must be true or false"])
+        if on and unload and not self._canUnload():
+            return self._errors(["You are not allowed to unload files"], 403)
         try:
-            service.set(on, user=self._currentUserName())
+            service.set(on, user=self._currentUserName(), unload=unload)
+        except JobLoaded as error:
+            return flask.make_response(
+                flask.jsonify({"errors": [str(error)], "job": self.jobPayload(error)}),
+                409,
+            )
         except Exception:
             self._logger.exception("Switching the maintenance mode failed")
             return self._errors(["The maintenance mode could not be saved"], 500)

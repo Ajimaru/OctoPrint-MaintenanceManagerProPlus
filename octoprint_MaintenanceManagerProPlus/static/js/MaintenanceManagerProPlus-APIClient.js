@@ -63,11 +63,15 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
     /**
      * Switches the maintenance mode; answers with its new state.
      *
-     * @param {boolean} on - Whether print starts are blocked.
+     * @param {boolean} on - Whether loading files and print starts are blocked.
+     * @param {boolean} [unload] - Take a loaded file out first.
      * @returns {Promise} Request.
      */
-    this.setMaintenanceMode = function (on) {
-        return OctoPrint.postJson(url("maintenancemode"), {on: Boolean(on)});
+    this.setMaintenanceMode = function (on, unload) {
+        return OctoPrint.postJson(url("maintenancemode"), {
+            on: Boolean(on),
+            unload: Boolean(unload)
+        });
     };
 
     // ~~ build plate check

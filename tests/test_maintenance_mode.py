@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 import flask
@@ -13,6 +14,7 @@ from octoprint_MaintenanceManagerProPlus import (
 )
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
 from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
+    JobLoaded,
     MaintenanceModeService,
 )
 from octoprint_MaintenanceManagerProPlus.utils import printstart
@@ -138,32 +140,84 @@ def test_only_posts_start_a_print():
     assert not printstart.startsPrint("api.controlJob", "GET", {"command": "start"})
 
 
+@pytest.mark.parametrize(
+    "endpoint, data, values, expected",
+    [
+        ("api.gcodeFileCommand", {"command": "select"}, None, True),
+        ("api.gcodeFileCommand", {"command": "select", "print": True}, None, True),
+        ("api.gcodeFileCommand", {"command": "unselect"}, None, False),
+        ("api.gcodeFileCommand", {"command": "slice"}, None, False),
+        ("api.gcodeFileCommand", {"command": "slice", "select": True}, None, True),
+        ("api.gcodeFileCommand", {"command": "slice", "print": True}, None, True),
+        ("api.gcodeFileCommand", {"command": "copy", "select": True}, None, False),
+        ("api.gcodeFileCommand", None, None, False),
+        ("api.uploadGcodeFile", None, {"select": "true"}, True),
+        ("api.uploadGcodeFile", None, {"print": "true"}, True),
+        ("api.uploadGcodeFile", None, {"select": "false"}, False),
+        ("api.uploadGcodeFile", None, None, False),
+        ("api.controlJob", {"command": "start"}, None, False),
+    ],
+)
+def test_requests_that_load_a_file(endpoint, data, values, expected):
+    assert printstart.loadsJob(endpoint, "POST", data, values) is expected
+
+
+def test_only_posts_load_a_file():
+    assert not printstart.loadsJob("api.gcodeFileCommand", "GET", {"command": "select"})
+
+
 # ~~ plugin
 
 
+JOB = SimpleNamespace(display="Benchy.gcode", path="benchy.gcode", owner="anna")
+
+
 class FakePrinter:
-    def __init__(self):
+    """Like Moonraker's connector, it would unload the job of a running print."""
+
+    def __init__(self, job=None, printing=False, paused=False, stuck=False):
         self.started = []
+        self.current_job = job
+        self.jobs = []
+        self._printing = printing
+        self._paused = paused
+        # OctoPrint ignores set_job while the printer is not ready.
+        self._stuck = stuck
+
+    def is_printing(self):
+        return self._printing
+
+    def is_paused(self):
+        return self._paused
+
+    def set_job(self, job, print_after_select=False, pos=None, tags=None, user=None):
+        self.jobs.append((job, print_after_select))
+        if not self._stuck:
+            self.current_job = job
 
     def start_print(self, pos=None, user=None, tags=None, *args, **kwargs):
         self.started.append(user)
         return "started"
 
 
-def make_plugin(tmp_path=None, active=False):
+def make_plugin(tmp_path=None, active=False, printer=None):
     plugin = MaintenanceManagerProPlusPlugin()
     plugin._identifier = "MaintenanceManagerProPlus"
     plugin._logger = logging.getLogger("test.mmpp")
     plugin._plugin_manager = mock.Mock()
     plugin._event_bus = mock.Mock()
     plugin.trackingService = mock.Mock()
+    plugin._printer = printer or FakePrinter()
     if tmp_path is not None:
         database = DatabaseManager(str(tmp_path), "test")
         database.initialize()
     else:
         database = FakeDatabase()
     plugin.maintenanceModeService = MaintenanceModeService(
-        database, plugin._logger, onChange=plugin._maintenanceModeChanged
+        database,
+        plugin._logger,
+        onChange=plugin._maintenanceModeChanged,
+        beforeOn=plugin._clearJobForMaintenance,
     )
     plugin.maintenanceModeService.initialize()
     if active:
@@ -203,7 +257,7 @@ def test_the_custom_event_is_registered():
 def test_the_wrapper_lets_prints_start_while_the_mode_is_off():
     plugin = make_plugin()
     plugin._printer = printer = FakePrinter()
-    plugin._guardPrintStart()
+    plugin._guardJobs()
 
     assert printer.start_print(user="robby") == "started"
     assert printer.started == ["robby"]
@@ -214,7 +268,7 @@ def test_the_wrapper_blocks_every_start_from_octoprint_in_maintenance_mode():
     plugin = make_plugin(active=True)
     plugin._printer = printer = FakePrinter()
     original = printer.start_print
-    plugin._guardPrintStart()
+    plugin._guardJobs()
 
     assert printer.start_print(pos=None, user="anna", tags={"source:plugin"}) is None
     assert printer.started == []
@@ -223,6 +277,30 @@ def test_the_wrapper_blocks_every_start_from_octoprint_in_maintenance_mode():
 
     plugin.maintenanceModeService.set(False)
     assert printer.start_print() == "started"
+
+
+def test_the_wrapper_loads_no_file_in_maintenance_mode():
+    plugin = make_plugin(active=True)
+    printer = plugin._printer
+    original = printer.set_job
+    plugin._guardJobs()
+
+    printer.set_job(JOB)
+    printer.set_job(JOB, print_after_select=True, user="robby")
+    printer.set_job(JOB, True)
+
+    assert printer.jobs == []
+    assert messages(plugin) == [
+        {"jobLoadBlocked": {"user": "anna"}},
+        {"printStartBlocked": {"user": "robby"}},
+        {"printStartBlocked": {"user": "anna"}},
+    ]
+    assert printer.set_job.__wrapped__ == original
+
+    printer.set_job(None)
+    plugin.maintenanceModeService.set(False)
+    printer.set_job(job=JOB, print_after_select=True)
+    assert printer.jobs == [(None, False), (JOB, True)]
 
 
 def test_other_wrappers_stay_in_the_chain():
@@ -236,7 +314,7 @@ def test_other_wrappers_stay_in_the_chain():
         return first(*args, **kwargs)
 
     printer.start_print = other
-    plugin._guardPrintStart()
+    plugin._guardJobs()
     printer.start_print(user="robby")
 
     assert seen == ["other"]
@@ -278,12 +356,25 @@ def test_api_print_starts_get_409_in_maintenance_mode():
     assert refuse(plugin, "/api/files/local", data={"print": "true"}).status_code == 409
 
 
+def test_api_file_loads_get_409_in_maintenance_mode():
+    plugin = make_plugin(active=True)
+
+    response = refuse(plugin, "/api/files/local/a.gcode", json={"command": "select"})
+
+    assert response.status_code == 409
+    assert response.get_json() == {"error": printstart.LOAD_MESSAGE}
+    assert messages(plugin) == [{"jobLoadBlocked": {"user": None}}]
+    assert refuse(plugin, "/api/files/local", data={"select": "true"}).status_code == 409
+
+
 def test_other_requests_pass_in_maintenance_mode():
     plugin = make_plugin(active=True)
 
     assert refuse(plugin, "/api/job", json={"command": "cancel"}) is None
-    assert refuse(plugin, "/api/files/local/a.gcode", json={"command": "select"}) is None
-    assert refuse(plugin, "/api/files/local", data={"select": "true"}) is None
+    assert (
+        refuse(plugin, "/api/files/local/a.gcode", json={"command": "unselect"}) is None
+    )
+    assert refuse(plugin, "/api/files/local", data={"select": "false"}) is None
     assert refuse(plugin, "/api/printer/command", json={"command": "start"}) is None
     assert refuse(plugin, "/api/job", method="GET") is None
 
@@ -347,6 +438,113 @@ def test_the_api_shows_and_switches_the_mode(tmp_path):
     assert plugin.maintenanceModeService.active is True
 
 
+def switch(plugin, **data):
+    plugin._canManage = lambda: True
+    return call(plugin, "switchMaintenanceMode", "POST", data)
+
+
+def test_a_loaded_file_keeps_the_mode_off_until_it_is_unloaded():
+    plugin = make_plugin(printer=FakePrinter(JOB))
+    plugin._canUnload = lambda: True
+
+    response = switch(plugin, on=True)
+
+    assert response.status_code == 409
+    assert response.get_json()["job"] == {"printing": False, "file": "Benchy.gcode"}
+    assert response.get_json()["errors"]
+    assert plugin._printer.current_job is JOB
+    assert plugin.maintenanceModeService.active is False
+    assert plugin.maintenanceModeService._database.saved == []
+
+    assert switch(plugin, on=True, unload=True).status_code == 200
+    assert plugin._printer.current_job is None
+    assert plugin.maintenanceModeService.active is True
+
+
+@pytest.mark.parametrize("state", [{"printing": True}, {"paused": True}])
+def test_a_running_print_keeps_the_mode_off_and_its_job(state):
+    plugin = make_plugin(printer=FakePrinter(JOB, **state))
+    plugin._canUnload = lambda: True
+
+    for unload in (False, True):
+        response = switch(plugin, on=True, unload=unload)
+        assert response.status_code == 409
+        assert response.get_json()["job"]["printing"] is True
+    assert plugin.set_maintenance_mode(True) is False
+
+    assert plugin._printer.jobs == []
+    assert plugin._printer.current_job is JOB
+    assert plugin.maintenanceModeService.active is False
+
+
+def test_a_file_that_cannot_be_unloaded_keeps_the_mode_off():
+    plugin = make_plugin(printer=FakePrinter(JOB, stuck=True))
+    plugin._canUnload = lambda: True
+
+    response = switch(plugin, on=True, unload=True)
+
+    assert response.status_code == 409
+    assert response.get_json()["job"]["printing"] is False
+    assert plugin.maintenanceModeService.active is False
+
+
+def test_the_mode_goes_off_whatever_is_loaded():
+    plugin = make_plugin(active=True)
+    plugin._printer = FakePrinter(JOB, printing=True)
+
+    assert switch(plugin, on=False).status_code == 200
+    assert plugin.maintenanceModeService.active is False
+    assert plugin._printer.current_job is JOB
+
+
+def test_unloading_needs_the_select_permission_and_a_boolean():
+    plugin = make_plugin(printer=FakePrinter(JOB))
+    plugin._canUnload = lambda: False
+
+    assert switch(plugin, on=True, unload=True).status_code == 403
+    assert switch(plugin, on=True, unload="yes").status_code == 400
+    assert plugin._printer.current_job is JOB
+
+
+def test_mqtt_unloads_an_idle_file():
+    plugin = make_plugin(printer=FakePrinter(JOB))
+
+    assert plugin.set_maintenance_mode(True) is True
+    assert plugin._printer.current_job is None
+    assert plugin.maintenanceModeService.active is True
+
+
+def test_mqtt_is_told_when_a_print_keeps_the_mode_off():
+    plugin = make_plugin(printer=FakePrinter(JOB, printing=True))
+
+    assert plugin.set_maintenance_mode(True) is False
+    assert messages(plugin) == [
+        {"maintenanceModeRefused": {"printing": True, "file": "Benchy.gcode"}}
+    ]
+    plugin.trackingService.republish.assert_called_once_with()
+    plugin._event_bus.fire.assert_not_called()
+
+
+def test_the_service_passes_unload_on_only_when_switching_on():
+    asked = []
+
+    def beforeOn(unload):
+        asked.append(unload)
+        if not unload:
+            raise JobLoaded(False, "a.gcode")
+
+    service = MaintenanceModeService(FakeDatabase(), beforeOn=beforeOn)
+    service.initialize()
+
+    with pytest.raises(JobLoaded):
+        service.set(True)
+    assert service.active is False
+    service.set(True, unload=True)
+    service.set(True)
+    service.set(False)
+    assert asked == [False, True]
+
+
 def test_switching_needs_manage_and_a_boolean():
     plugin = make_plugin()
     plugin._canManage = lambda: False
@@ -384,7 +582,7 @@ def test_unverified_mode_blocks_api_and_printer_until_recovered():
     database = FakeDatabase(fail=True)
     plugin.maintenanceModeService = make_service(database)
     plugin._printer = FakePrinter()
-    plugin._guardPrintStart()
+    plugin._guardJobs()
     response = refuse(plugin, "/api/job", json={"command": "start"})
     assert response.status_code == 503
     assert "unavailable" in response.get_json()["error"]

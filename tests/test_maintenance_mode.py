@@ -264,6 +264,48 @@ def test_the_wrapper_lets_prints_start_while_the_mode_is_off():
     assert messages(plugin) == []
 
 
+def test_the_wrapper_adds_no_tags_of_the_plugin():
+    class TaggingProxy:
+        """Tags every call, like the printer OctoPrint injects into a plugin."""
+
+        def __init__(self, wrapped):
+            object.__setattr__(self, "__wrapped__", wrapped)
+
+        def __getattr__(self, name):
+            item = getattr(self.__wrapped__, name)
+
+            def tagged(*args, **kwargs):
+                kwargs["tags"] = (kwargs.get("tags") or set()) | {"source:plugin"}
+                return item(*args, **kwargs)
+
+            return tagged
+
+        def __setattr__(self, name, value):
+            setattr(self.__wrapped__, name, value)
+
+    class TagRecorder(FakePrinter):
+        def __init__(self):
+            super().__init__()
+            self.tags = []
+
+        def set_job(self, job, *args, tags=None, **kwargs):
+            self.tags.append(tags)
+
+        def start_print(self, *args, tags=None, **kwargs):
+            self.tags.append(tags)
+
+    plugin = make_plugin()
+    printer = TagRecorder()
+    plugin._printer = TaggingProxy(printer)
+    plugin._guardJobs()
+
+    printer.set_job(JOB, tags={"source:api"})
+    printer.start_print(user="robby", tags={"source:api"})
+    plugin._printer.start_print(user="robby")
+
+    assert printer.tags == [{"source:api"}, {"source:api"}, {"source:plugin"}]
+
+
 def test_the_wrapper_blocks_every_start_from_octoprint_in_maintenance_mode():
     plugin = make_plugin(active=True)
     plugin._printer = printer = FakePrinter()

@@ -1884,11 +1884,11 @@ function partRows(filter, live) {
     );
 }
 
-test("the parts table lists installed parts, then spares; retired ones on request", () => {
-    const rows = partRows("active");
+test("the parts table lists installed parts, then spares, then retired ones", () => {
+    const rows = partRows("all");
     assert.deepEqual(
         rows.map((row) => row.number),
-        ["#3", "#2"]
+        ["#3", "#2", "#1"]
     );
     const nozzle = rows[0];
     assert.equal(nozzle.statusText, "Installed");
@@ -1904,11 +1904,13 @@ test("the parts table lists installed parts, then spares; retired ones on reques
         retired.map((row) => [row.number, row.placeText, row.sinceText]),
         [["#1", "X axis", ""]]
     );
-    assert.equal(partRows("all").length, 3);
+    const numbers = (filter) => partRows(filter).map((row) => row.number);
+    assert.deepEqual(numbers("installed"), ["#3"]);
+    assert.deepEqual(numbers("stock"), ["#2"]);
 });
 
 test("pushed totals replace the loaded ones", () => {
-    const rows = partRows("active", {3: {printTime: 7200, extrusion: 2000}});
+    const rows = partRows("installed", {3: {printTime: 7200, extrusion: 2000}});
     assert.equal(rows[0].metrics[1].text, "2.000 m");
 });
 

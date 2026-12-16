@@ -41,7 +41,7 @@
 - 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first; with the parts they use, kept in the history when done
 - 🗂️ **Task history** – who did what and when, searchable by task, note, part and user, by date; export as CSV, Excel or PDF
 - 📖 **Guides** – links to manuals, maintenance guides, videos and support pages, linked to tasks and parts and shown where the work is done
-- 🛠️ **Maintenance mode** – blocks print starts while the printer is serviced; navbar, tab, API and a Home Assistant switch
+- 🛠️ **Maintenance mode** – blocks loading files and print starts while the printer is serviced, and stays off while a job is loaded; navbar, tab, API and a Home Assistant switch
 - 📏 **Display units** – automatic, or fixed units for distances, extrusion and times
 - 📅 **Schedule** – a month view with done tasks and projected due dates
 - 🔔 **Alerts** – browser notices, MQTT messages and a warning at print start

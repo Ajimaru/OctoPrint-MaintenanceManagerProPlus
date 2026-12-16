@@ -36,6 +36,7 @@ from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
 )
 from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
     SOURCE_MQTT,
+    JobLoaded,
     MaintenanceModeService,
 )
 from octoprint_MaintenanceManagerProPlus.services.MqttService import (
@@ -160,7 +161,10 @@ class MaintenanceManagerProPlusPlugin(
         # Before anything is loaded, so every service starts on the copied data.
         self._copyLocalDataIfAsked()
         self.maintenanceModeService = MaintenanceModeService(
-            self.databaseManager, self._logger, onChange=self._maintenanceModeChanged
+            self.databaseManager,
+            self._logger,
+            onChange=self._maintenanceModeChanged,
+            beforeOn=self._clearJobForMaintenance,
         )
         self._loadService("maintenanceModeService")
         # Subscribed here: OctoPrint-MQTT connects later and subscribes then.
@@ -596,16 +600,49 @@ class MaintenanceManagerProPlusPlugin(
         return service is not None and service.active
 
     def set_maintenance_mode(self, on, user=None, source=SOURCE_MQTT):
-        """Switches the maintenance mode, as asked via MQTT; False if it cannot be."""
+        """Switches the maintenance mode, as asked via MQTT; False if it cannot be.
+
+        Nobody can be asked here, so a loaded file that is not printing is unloaded.
+        """
         service = getattr(self, "maintenanceModeService", None)
         if service is None:
             return False
         try:
-            service.set(on, user=user, source=source)
+            service.set(on, user=user, source=source, unload=True)
+        except JobLoaded as error:
+            self._logger.info("The maintenance mode stays off: %s", error)
+            self._plugin_manager.send_plugin_message(
+                self._identifier, {"maintenanceModeRefused": self.jobPayload(error)}
+            )
+            # Puts the switch in Home Assistant back.
+            trackingService = getattr(self, "trackingService", None)
+            if trackingService is not None:
+                trackingService.republish()
+            return False
         except Exception:
             self._logger.exception("Could not switch the maintenance mode")
             return False
         return True
+
+    def _clearJobForMaintenance(self, unload):
+        """Raises JobLoaded while a job keeps the maintenance mode from going on.
+
+        unload takes out a loaded file. A running print is checked first: some
+        connectors would let its job be unloaded.
+        """
+        printer = self._printer
+        job = printer.current_job
+        name = (job.display or job.path) if job is not None else None
+        if printer.is_printing() or printer.is_paused():
+            raise JobLoaded(True, name)
+        if job is None:
+            return
+        if unload:
+            printer.set_job(None)
+            if printer.current_job is None:
+                self._logger.info("Unloaded %s for the maintenance mode", name)
+                return
+        raise JobLoaded(False, name)
 
     def _maintenanceModeChanged(self, state, source):
         payload = self.maintenanceModePayload(state)
@@ -620,53 +657,68 @@ class MaintenanceManagerProPlusPlugin(
             trackingService.requestPush()
             trackingService.republish()
 
-    def _printStartBlocked(self, user=None):
-        """True while the maintenance mode blocks print starts; tells the browsers."""
+    def _jobBlocked(self, user=None, loading=False):
+        """True while the maintenance mode blocks jobs; tells the browsers.
+
+        loading: a file was to be loaded only, not printed.
+        """
         active = self.maintenanceModeActive()
+        if active is False:
+            return False
+        what = "file load" if loading else "print start"
+        message = {"user": user}
         if active is None:
             self._logger.warning(
-                "Print start blocked: maintenance mode status is unavailable"
+                "Blocked a %s: maintenance mode status is unavailable", what
             )
-            self._plugin_manager.send_plugin_message(
-                self._identifier,
-                {"printStartBlocked": {"user": user, "unavailable": True}},
+            message["unavailable"] = True
+        else:
+            self._logger.info(
+                "Blocked a %s%s: maintenance mode is on",
+                what,
+                " by %s" % user if user else "",
             )
-            return True
-        if not active:
-            return False
-        self._logger.info(
-            "Blocked a print start%s: maintenance mode is on",
-            " by %s" % user if user else "",
-        )
         self._plugin_manager.send_plugin_message(
-            self._identifier, {"printStartBlocked": {"user": user}}
+            self._identifier,
+            {"jobLoadBlocked" if loading else "printStartBlocked": message},
         )
         return True
 
-    def _guardPrintStart(self):
-        """Wraps printer.start_print, which every start from OctoPrint goes through.
+    def _guardJobs(self):
+        """Wraps printer.set_job and start_print, which OctoPrint and plugins call.
 
-        OctoPrint has no hook to refuse a print start. Print after select calls
-        start_print on the printer object too, so the wrapper covers it; the
-        previous binding is kept, so wrappers of other plugins stay in the chain.
+        OctoPrint has no hook to refuse a file or a print start. Print after select
+        calls start_print on the printer object too; the previous bindings are kept,
+        so wrappers of other plugins stay in the chain. What the printer itself loads
+        stays inside its connector and is allowed.
         """
         printer = self._printer
-        original = printer.start_print
+        originalStart = printer.start_print
+        originalSetJob = printer.set_job
         plugin = self
 
         def start_print(*args, **kwargs):
-            if plugin._printStartBlocked(kwargs.get("user")):
+            if plugin._jobBlocked(kwargs.get("user")):
                 return None
-            return original(*args, **kwargs)
+            return originalStart(*args, **kwargs)
 
-        start_print.__wrapped__ = original
+        def set_job(job, print_after_select=False, *args, **kwargs):
+            if job is not None:
+                user = kwargs.get("user") or getattr(job, "owner", None)
+                if plugin._jobBlocked(user, loading=not print_after_select):
+                    return None
+            return originalSetJob(job, print_after_select, *args, **kwargs)
+
+        start_print.__wrapped__ = originalStart
+        set_job.__wrapped__ = originalSetJob
         printer.start_print = start_print
+        printer.set_job = set_job
 
     def get_before_request_handlers(self, *args, **kwargs):
-        """Refuses print starts via the API with 409 while in maintenance mode."""
-        return [self._refusePrintStartRequest]
+        """Refuses file loads and print starts via the API in maintenance mode."""
+        return [self._refuseJobRequest]
 
-    def _refusePrintStartRequest(self):
+    def _refuseJobRequest(self):
         # Runs before every API request: only a cheap check while the mode is off.
         if self.maintenanceModeActive() is False:
             return None
@@ -680,14 +732,16 @@ class MaintenanceManagerProPlusPlugin(
             values = request.values
         else:
             data = request.get_json(silent=True)
-        if not printstart.startsPrint(endpoint, request.method, data, values):
+        starts = printstart.startsPrint(endpoint, request.method, data, values)
+        if not starts and not printstart.loadsJob(endpoint, request.method, data, values):
             return None
-        self._printStartBlocked(self._currentUserName())
+        self._jobBlocked(self._currentUserName(), loading=not starts)
         if self.maintenanceModeActive() is None:
             return flask.make_response(
                 flask.jsonify({"error": "Maintenance mode status is unavailable"}), 503
             )
-        return flask.make_response(flask.jsonify({"error": printstart.MESSAGE}), 409)
+        message = printstart.MESSAGE if starts else printstart.LOAD_MESSAGE
+        return flask.make_response(flask.jsonify({"error": message}), 409)
 
     def get_custom_events(self, *args, **kwargs):
         return [MAINTENANCE_MODE_EVENT, JOB_REPORT_EVENT]
@@ -778,7 +832,7 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
-        self._guardPrintStart()
+        self._guardJobs()
         if self.airFilterService is not None:
             self.airFilterService.start()
         if self.chamberHeaterService is not None:

@@ -359,22 +359,80 @@ $(function () {
         /**
          * Switches the maintenance mode (permission Manage maintenance).
          *
-         * @param {boolean} on - Block print starts.
+         * @param {boolean} on - Block loading files and print starts.
+         * @param {boolean} [unload] - Take a loaded file out first.
          * @returns {Promise} Request, resolved once the new state is applied.
          */
-        self.setMaintenanceMode = function (on) {
+        self.setMaintenanceMode = function (on, unload) {
             self.maintenanceSwitching(true);
             return self.apiClient
-                .setMaintenanceMode(on)
+                .setMaintenanceMode(on, unload)
                 .done(function (data) {
                     self._applyMaintenanceMode(data && data.maintenanceMode);
                 })
                 .fail(function (jqXHR) {
-                    self._notifyError(jqXHR, gettext("Maintenance mode"));
+                    var job =
+                        jqXHR.status === 409 &&
+                        jqXHR.responseJSON &&
+                        jqXHR.responseJSON.job;
+                    if (job) {
+                        self._showJobLoadedDialog(job, unload);
+                    } else {
+                        self._notifyError(jqXHR, gettext("Maintenance mode"));
+                    }
                 })
                 .always(function () {
                     self.maintenanceSwitching(false);
                 });
+        };
+
+        /** Why a job keeps the maintenance mode off; escaped. */
+        self._jobLoadedText = function (job) {
+            return job.printing
+                ? _.escape(
+                      gettext(
+                          "A print is running or paused. Finish or cancel it before turning the maintenance mode on."
+                      )
+                  )
+                : _.sprintf(
+                      _.escape(gettext('The file "%(file)s" is loaded for printing.')),
+                      {file: _.escape(job.file || "?")}
+                  );
+        };
+
+        // A loaded file can be taken out right here, as OctoPrint has no button for it.
+        self._showJobLoadedDialog = function (job, unloadTried) {
+            var title = gettext("Maintenance mode stays off");
+            var text = self._jobLoadedText(job);
+            if (job.printing || unloadTried) {
+                if (!job.printing) {
+                    text +=
+                        " " +
+                        _.escape(
+                            gettext(
+                                "It could not be unloaded. Disconnect the printer, then turn the maintenance mode on."
+                            )
+                        );
+                }
+                showMessageDialog({title: title, message: text, nofade: true});
+                return;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    text +
+                    "</p><p>" +
+                    _.escape(gettext("Unload it and turn the maintenance mode on?")) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Unload and turn on"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(true, true);
+                }
+            });
         };
 
         self.toggleMaintenanceMode = function () {
@@ -385,7 +443,7 @@ $(function () {
         };
 
         /**
-         * Greys out OctoPrint's print buttons while the maintenance mode is on.
+         * Greys out OctoPrint's load and print buttons while the maintenance mode is on.
          * Wrapped before binding, so the buttons bind the wrappers; another plugin's
          * onBeforePrintStart dialog could otherwise come first and hide ours.
          *
@@ -406,27 +464,31 @@ $(function () {
                     read: function () {
                         if (self.maintenanceActive() === null) {
                             return gettext(
-                                "Print start blocked: maintenance mode status is unavailable."
+                                "Loading files and print starts are blocked: maintenance mode status is unavailable."
                             );
                         }
                         return self.maintenanceActive()
-                            ? gettext("Maintenance mode is on: print starts are blocked.")
+                            ? gettext(
+                                  "Maintenance mode is on: loading files and print starts are blocked."
+                              )
                             : title();
                     },
                     write: title
                 });
             }
-            ["enablePrint", "enableSelectAndPrint"].forEach(function (name) {
-                if (files && typeof files[name] === "function") {
-                    var enable = files[name];
-                    files[name] = function () {
-                        return (
-                            self.maintenanceActive() === false &&
-                            enable.apply(files, arguments)
-                        );
-                    };
+            ["enableSelect", "enablePrint", "enableSelectAndPrint"].forEach(
+                function (name) {
+                    if (files && typeof files[name] === "function") {
+                        var enable = files[name];
+                        files[name] = function () {
+                            return (
+                                self.maintenanceActive() === false &&
+                                enable.apply(files, arguments)
+                            );
+                        };
+                    }
                 }
-            });
+            );
         };
         self._guardPrintButtons(parameters[2], parameters[3]);
 
@@ -2264,6 +2326,48 @@ $(function () {
             return self._askAboutDueTasks(callback);
         };
 
+        /**
+         * Called by OctoPrint before it loads a file from its UI, also to print it;
+         * false holds it. Turning the mode off does not go on loading, so the checks
+         * before a print start are not skipped.
+         *
+         * @returns {(boolean|undefined)} false while the maintenance mode is on.
+         */
+        self.onBeforeFileLoad = function () {
+            if (!self.maintenanceActive()) {
+                return undefined;
+            }
+            var title = gettext("Maintenance mode is on");
+            var text = _.escape(
+                gettext("The printer is being serviced, so no file can be loaded.")
+            );
+            if (!self.canManage()) {
+                showMessageDialog({title: title, message: text, nofade: true});
+                return false;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    text +
+                    "</p><p>" +
+                    _.escape(
+                        gettext(
+                            "Turn the maintenance mode off? Then load the file again."
+                        )
+                    ) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Turn off"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(false);
+                }
+            });
+            return false;
+        };
+
         // Users who may switch the mode can turn it off and print in one go.
         self._showMaintenanceStartDialog = function (callback) {
             var title = gettext("Maintenance mode is on");
@@ -2576,12 +2680,35 @@ $(function () {
                     text: _.escape(
                         data.printStartBlocked.unavailable
                             ? gettext(
-                                  "Print start blocked: maintenance mode status is unavailable."
+                                  "Loading files and print starts are blocked: maintenance mode status is unavailable."
                               )
                             : gettext(
                                   "A print was not started: the maintenance mode is on."
                               )
                     ),
+                    type: "error"
+                });
+            }
+            if (data.jobLoadBlocked && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("File not loaded"),
+                    text: _.escape(
+                        data.jobLoadBlocked.unavailable
+                            ? gettext(
+                                  "Loading files and print starts are blocked: maintenance mode status is unavailable."
+                              )
+                            : gettext(
+                                  "A file was not loaded: the maintenance mode is on."
+                              )
+                    ),
+                    type: "error"
+                });
+            }
+            // Switched on through MQTT while a job was in the way.
+            if (data.maintenanceModeRefused && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Maintenance mode stays off"),
+                    text: self._jobLoadedText(data.maintenanceModeRefused),
                     type: "error"
                 });
             }

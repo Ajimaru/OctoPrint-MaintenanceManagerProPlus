@@ -1,4 +1,4 @@
-"""Maintenance mode: while it is on, OctoPrint starts no print on this printer."""
+"""Maintenance mode: while it is on, OctoPrint loads no file and starts no print."""
 
 import logging
 import threading
@@ -11,13 +11,30 @@ SOURCE_API = "api"
 SOURCE_MQTT = "mqtt"
 
 
+class JobLoaded(Exception):
+    """The mode stays off: a print runs (printing) or a file is still loaded."""
+
+    def __init__(self, printing, file=None):
+        self.printing = printing
+        self.file = file
+        super().__init__(
+            "A print is running or paused: finish or cancel it first"
+            if printing
+            else "A file is loaded for printing: unload it first"
+        )
+
+
 class MaintenanceModeService:
-    def __init__(self, database, logger=None, onChange=None, clock=datetime.now):
+    def __init__(
+        self, database, logger=None, onChange=None, clock=datetime.now, beforeOn=None
+    ):
         self._database = database
         self._logger = logger or logging.getLogger(__name__)
         # Called with the new state and the source after every switch.
         self._onChange = onChange
         self._clock = clock
+        # Called with unload before the mode goes on; raises JobLoaded to refuse it.
+        self._beforeOn = beforeOn
         self._lock = threading.Lock()
         self._state = {"active": None, "since": None, "user": None}
 
@@ -34,7 +51,9 @@ class MaintenanceModeService:
                 return
             self._state = dict(state)
             if state["active"]:
-                self._logger.info("Maintenance mode is on: print starts are blocked")
+                self._logger.info(
+                    "Maintenance mode is on: loading files and print starts are blocked"
+                )
             return True
 
     @property
@@ -47,9 +66,16 @@ class MaintenanceModeService:
         with self._lock:
             return dict(self._state)
 
-    def set(self, on, user=None, source=SOURCE_API):
-        """Switches the mode; returns whether it changed. Raises if it cannot be stored."""
+    def set(self, on, user=None, source=SOURCE_API, unload=False):
+        """Switches the mode; returns whether it changed.
+
+        unload takes a loaded file out first. Raises JobLoaded while a job is in the
+        way, and if the state cannot be stored.
+        """
         on = bool(on)
+        # Outside the lock: unloading calls into the printer.
+        if on and not self._state["active"] and self._beforeOn is not None:
+            self._beforeOn(unload)
         with self._lock:
             if self._state["active"] == on:
                 return False
@@ -57,7 +83,7 @@ class MaintenanceModeService:
             self._database.saveMaintenanceMode(**state)
             self._state = state
         self._logger.info(
-            "Maintenance mode switched %s by %s via %s: print starts %s",
+            "Maintenance mode switched %s by %s via %s: loading files and print starts %s",
             "on" if on else "off",
             user or "unknown",
             source,
@@ -71,4 +97,4 @@ class MaintenanceModeService:
         return True
 
 
-__all__ = ["MaintenanceModeService", "SOURCE_API", "SOURCE_MQTT"]
+__all__ = ["JobLoaded", "MaintenanceModeService", "SOURCE_API", "SOURCE_MQTT"]

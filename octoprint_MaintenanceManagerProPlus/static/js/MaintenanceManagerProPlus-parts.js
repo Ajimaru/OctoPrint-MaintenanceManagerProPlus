@@ -10,6 +10,7 @@
 (function (root) {
     "use strict";
 
+    var INSTALLED = "installed";
     var STOCK = "stock";
     var RETIRED = "retired";
     var NEW_PART = "new";
@@ -199,10 +200,11 @@
         self.places = ko.observableArray([]);
         // Totals pushed with the counters, by part id; newer than parts().
         self.live = ko.observable({});
-        self.filter = ko.observable("active");
+        self.filter = ko.observable("all");
         self.filterOptions = [
-            {value: "active", text: t("Installed and in stock")},
-            {value: "retired", text: t("Retired")},
+            {value: INSTALLED, text: t("Installed")},
+            {value: STOCK, text: t("In stock")},
+            {value: RETIRED, text: t("Retired")},
             {value: "all", text: t("All parts")}
         ];
         self.loaded = ko.observable(false);

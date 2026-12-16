@@ -39,7 +39,7 @@ plugin_requires = [
     "openpyxl>=3.1,<4",
     "reportlab>=4,!=5.1.0,<6",
     # External MySQL/MariaDB database; pure Python, so no compiler on a Raspberry Pi.
-    "pymysql>=1.1.1",
+    "pymysql>=1.2.4",
     # Needed by PyMySQL for the default authentication of MySQL 8.
     "cryptography>=44",
 ]

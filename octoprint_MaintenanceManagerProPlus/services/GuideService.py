@@ -27,17 +27,18 @@ class GuideService:
         self.loaded = False
 
     def initialize(self):
-        try:
-            guides = self._database.loadGuides()
-        except DatabaseUnavailable as error:
-            self._logger.warning("The guides are not loaded yet: %s", error)
-            return
-        except Exception:
-            self._logger.exception("Could not read the guides")
-            return
         with self._lock:
+            try:
+                guides = self._database.loadGuides()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The guides are not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not read the guides")
+                return
             self._guides = {guide["id"]: guide for guide in guides}
-        self.loaded = True
+            self.loaded = True
+            return True
 
     # ~~ reading
 

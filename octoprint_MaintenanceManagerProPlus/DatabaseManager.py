@@ -7,10 +7,13 @@ several OctoPrint instances share, each with its own rows.
 import json
 import logging
 import os
+import sqlite3
+import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from pathlib import Path
 from datetime import datetime, timedelta
 
 from peewee import DatabaseError, IntegrityError, OperationalError, SqliteDatabase
@@ -216,6 +219,7 @@ class DatabaseManager:
         pluginVersion="",
         host="",
         onStatusChange=None,
+        onReadableTick=None,
     ):
         self.dataFolder = dataFolder
         self.fileLocation = os.path.join(dataFolder, DATABASE_FILE_NAME)
@@ -229,6 +233,8 @@ class DatabaseManager:
         # Builds the external database; tests put a second SQLite file in its place.
         self._buildExternal = dbbackend.buildMySQL
         self._onStatusChange = onStatusChange
+        self._onReadableTick = onReadableTick
+        self._reconnect = False
         self._status = STATUS_CONNECTING
         # User-facing reason why the external database is not usable.
         self._lastError = None
@@ -288,8 +294,36 @@ class DatabaseManager:
             not write and self._status not in READABLE_STATES
         ):
             raise DatabaseUnavailable(self._status)
-        with self._database.connection_context():
-            yield
+        try:
+            with self._database.connection_context():
+                if not (write and self.external):
+                    yield
+                    return
+                with self._database.atomic():
+                    # A conditional UPDATE locks the registry row until commit, so
+                    # takeover cannot race the following writes (CLIENT.FOUND_ROWS).
+                    owned = (
+                        InstanceModel.update(lastSeen=self._serverNow())
+                        .where(
+                            (InstanceModel.instanceName == self.instanceName)
+                            & (InstanceModel.instanceId == self.instanceId)
+                            & InstanceModel.lastSeen.is_null(False)
+                        )
+                        .execute()
+                    )
+                    if not owned:
+                        self._setStatus(STATUS_NAME_IN_USE)
+                        raise DatabaseUnavailable(self._status)
+                    yield
+        except Exception as error:
+            if self.external and dbbackend.isConnectionError(error):
+                self._connectionLost(error)
+            raise
+
+    def _connectionLost(self, error):
+        self._lastAttempt = time.monotonic()
+        self._reconnect = True
+        self._setStatus(STATUS_CONNECTING, dbbackend.classifyConnectionError(error))
 
     # ~~ open and close
 
@@ -300,6 +334,7 @@ class DatabaseManager:
             self._schemeVersion = CURRENT_DATABASE_SCHEME_VERSION
             self._status = STATUS_OK
             return
+        dbbackend.validateInstanceName(self.instanceName)
         self._startedAt = datetime.now()
         self._logger.info("Using the external database %r", self.settings)
         if self._buildDatabase():
@@ -520,6 +555,10 @@ class DatabaseManager:
         try:
             now = time.monotonic()
             if self._status in READABLE_STATES:
+                if self._onReadableTick is not None:
+                    self._onReadableTick()
+                if self._status not in READABLE_STATES:
+                    return
                 if (
                     self._lastHeartbeat is not None
                     and now - self._lastHeartbeat < HEARTBEAT_INTERVAL
@@ -529,6 +568,11 @@ class DatabaseManager:
                 return
             if self._lastAttempt is not None and now - self._lastAttempt < RETRY_INTERVAL:
                 return
+            if self._reconnect:
+                if hasattr(self._database, "close_idle"):
+                    self._database.close_idle()
+                self._database = None
+                self._reconnect = False
             if self._database is None and not self._buildDatabase():
                 return
             self._openExternal()
@@ -550,7 +594,6 @@ class DatabaseManager:
                             version,
                         )
                         self._setStatus(STATUS_NEWER)
-                    return
                 holder = self._claimInstance()
                 if holder is not None:
                     self._logger.error(
@@ -558,7 +601,7 @@ class DatabaseManager:
                     )
                     self._setStatus(STATUS_NAME_IN_USE, holder)
         except Exception as error:
-            # Writes fail meanwhile and are tried again; the state stays.
+            self._connectionLost(error)
             self._logger.warning("The database heartbeat failed: %s", error)
 
     def close(self):
@@ -1721,7 +1764,12 @@ class DatabaseManager:
             raise ValueError("A dump is made of an external MySQL database only")
         if self._database is None or self._status == STATUS_CONNECTING:
             raise DatabaseUnavailable(STATUS_CONNECTING)
-        with self._database.connection_context():
+        with (
+            self._database.connection_context(),
+            self._schemeLock(SCHEME_LOCK_WAIT),
+            self._database.atomic("REPEATABLE READ"),
+        ):
+            # The first InnoDB read establishes the snapshot for all following tables.
             return "\n".join(
                 dbbackend.dumpLines(
                     self._database,
@@ -1731,7 +1779,15 @@ class DatabaseManager:
                 )
             )
 
-    def copyFromLocal(self):
+    def copyCommitted(self, token):
+        with self._session():
+            return (
+                PluginMetaDataModel.select()
+                .where(PluginMetaDataModel.key == "copy:" + token)
+                .exists()
+            )
+
+    def copyFromLocal(self, sourceName=None, checkpoint=None):
         """Copies this instance's rows from the local SQLite file into the external database.
 
         Runs at start, before anything is loaded. Returns (maps, counts), see
@@ -1743,20 +1799,36 @@ class DatabaseManager:
         if not os.path.exists(self.fileLocation):
             raise ValueError("There is no local database to copy")
         external = self._database
-        # Brings the local file to this plugin's scheme first; the models go back after.
-        local = DatabaseManager(self.dataFolder, self.instanceName, self._logger)
-        try:
-            local.initialize()
-        finally:
-            external.bind(MODELS)
-        try:
-            with local._database.connection_context():
-                with external.connection_context():
-                    maps, counts = dbcopy.copyInstance(
-                        local._database, external, self.instanceName
+        # Upgrade a disposable snapshot. Never replace or modify the source file.
+        with tempfile.TemporaryDirectory() as folder:
+            local = DatabaseManager(folder, sourceName or self.instanceName, self._logger)
+            with (
+                closing(
+                    sqlite3.connect(
+                        Path(self.fileLocation).resolve().as_uri() + "?mode=ro", uri=True
                     )
-        finally:
-            local.close()
+                ) as source,
+                closing(sqlite3.connect(local.fileLocation)) as snapshot,
+            ):
+                source.backup(snapshot)
+                if snapshot.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                    raise ValueError("The local database is damaged")
+            try:
+                local._initializeLocal()
+                with local._database.connection_context():
+                    if local._readSchemeVersion() != CURRENT_DATABASE_SCHEME_VERSION:
+                        raise ValueError("The local database could not be upgraded")
+            finally:
+                external.bind(MODELS)
+            with local._database.connection_context(), self._session(write=True):
+                maps, counts = dbcopy.copyInstance(
+                    local._database, external, self.instanceName, sourceName
+                )
+                if checkpoint:
+                    token = checkpoint(maps, counts)
+                    PluginMetaDataModel.create(
+                        key="copy:" + token, value=self.instanceName
+                    )
         self._logger.info(
             "Copied the local data of %s into the external database: %s",
             self.instanceName,

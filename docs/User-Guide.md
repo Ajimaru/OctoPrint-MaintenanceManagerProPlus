@@ -546,6 +546,10 @@ Reports and per-part tracking, planned in the original project, are not implemen
 
 ## Troubleshooting
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ed5057ebb917ca3951bf47a033f81d8df26dfbabb4d7f91ba7f05dcd8fef233f -->
+
 | Symptom | Cause and fix |
 | --- | --- |
 | Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched; an SD print counts only files uploaded through OctoPrint |
@@ -560,4 +564,6 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Database* tab |
 | *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
 | *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Database* tab and restart |
-| Empty counters and tasks after switching the database | the data is still in the other database; copy it at the next start, see [Configuration](Configuration.md#copying-the-local-data) |
+| Empty counters and tasks after switching the database | If you switched from local SQLite to an external database, [copy the local data](Configuration.md#copying-the-local-data) at the next start. If you switched from another external database, reconnect to the original one. The copy reads only local SQLite data. |
+
+<!-- /coderabbit-ai-generated:v1 -->

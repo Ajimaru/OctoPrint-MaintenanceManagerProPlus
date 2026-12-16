@@ -19,22 +19,23 @@ class MaintenanceModeService:
         self._onChange = onChange
         self._clock = clock
         self._lock = threading.Lock()
-        self._state = {"active": False, "since": None, "user": None}
+        self._state = {"active": None, "since": None, "user": None}
 
     def initialize(self):
-        """Loads the stored state; an unreadable one counts as off."""
-        try:
-            state = self._database.loadMaintenanceMode()
-        except DatabaseUnavailable as error:
-            self._logger.warning("The maintenance mode is not loaded yet: %s", error)
-            return
-        except Exception:
-            self._logger.exception("Could not load the maintenance mode, it is off")
-            return
+        """Loads the stored state; None means the state has not been verified."""
         with self._lock:
+            try:
+                state = self._database.loadMaintenanceMode()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The maintenance mode is not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not load the maintenance mode")
+                return
             self._state = dict(state)
-        if state["active"]:
-            self._logger.info("Maintenance mode is on: print starts are blocked")
+            if state["active"]:
+                self._logger.info("Maintenance mode is on: print starts are blocked")
+            return True
 
     @property
     def active(self):

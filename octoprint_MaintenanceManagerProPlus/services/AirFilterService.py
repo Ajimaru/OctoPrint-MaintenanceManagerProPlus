@@ -60,16 +60,17 @@ class AirFilterService:
         self._closed = False
 
     def initialize(self):
-        try:
-            filters = self._database.loadFilters()
-        except DatabaseUnavailable as error:
-            self._logger.warning("The air filters are not loaded yet: %s", error)
-            filters = []
-        except Exception:
-            self._logger.exception("Could not read the air filters")
-            filters = []
         with self._lock:
+            try:
+                filters = self._database.loadFilters()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The air filters are not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not read the air filters")
+                return
             self._filters = {airFilter["id"]: airFilter for airFilter in filters}
+            return True
 
     def start(self):
         """Listens to the Panda Breath plugin's status messages."""

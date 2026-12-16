@@ -165,3 +165,15 @@ def test_a_dump_escapes_the_values_and_skips_missing_tables():
         "(1, 'It\\'s \\\"quoted\\\"\\n');"
     ) in lines
     assert not any("mmpp_partmodel" in line for line in lines)
+
+
+def test_remote_connections_require_verified_tls_but_loopback_keeps_defaults():
+    import ssl
+
+    for host in ("db.local", "192.0.2.1"):
+        context = dbbackend.mysqlConnectParams(DatabaseSettings(True, host))["ssl"]
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname
+    for host in ("localhost", "127.0.0.1", "::1"):
+        assert "ssl" not in dbbackend.mysqlConnectParams(DatabaseSettings(True, host))
+    assert DatabaseSettings(port=float("inf")).port == dbbackend.DEFAULT_PORT

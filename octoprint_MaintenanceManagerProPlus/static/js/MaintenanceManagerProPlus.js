@@ -329,11 +329,11 @@ $(function () {
         self.maintenanceMode = ko.observable({active: false, since: null, user: null});
         self.maintenanceSwitching = ko.observable(false);
         self.maintenanceActive = ko.pureComputed(function () {
-            return Boolean(self.maintenanceMode().active);
+            return self.maintenanceMode().active;
         });
 
         self._applyMaintenanceMode = function (mode) {
-            if (mode && typeof mode.active === "boolean") {
+            if (mode && (mode.active === null || typeof mode.active === "boolean")) {
                 self.maintenanceMode(mode);
             }
         };
@@ -396,7 +396,7 @@ $(function () {
             if (printerState && ko.isObservable(printerState.enablePrint)) {
                 var enablePrint = printerState.enablePrint;
                 printerState.enablePrint = ko.pureComputed(function () {
-                    return enablePrint() && !self.maintenanceActive();
+                    return enablePrint() && self.maintenanceActive() === false;
                 });
             }
             if (printerState && ko.isObservable(printerState.titlePrintButton)) {
@@ -404,6 +404,9 @@ $(function () {
                 var title = printerState.titlePrintButton;
                 printerState.titlePrintButton = ko.pureComputed({
                     read: function () {
+                        if (self.maintenanceActive() === null) {
+                            return gettext("Print start blocked: maintenance mode status is unavailable.");
+                        }
                         return self.maintenanceActive()
                             ? gettext("Maintenance mode is on: print starts are blocked.")
                             : title();
@@ -416,7 +419,7 @@ $(function () {
                     var enable = files[name];
                     files[name] = function () {
                         return (
-                            !self.maintenanceActive() && enable.apply(files, arguments)
+                            self.maintenanceActive() === false && enable.apply(files, arguments)
                         );
                     };
                 }
@@ -2568,7 +2571,9 @@ $(function () {
                 new PNotify({
                     title: gettext("Print start blocked"),
                     text: _.escape(
-                        gettext("A print was not started: the maintenance mode is on.")
+                        data.printStartBlocked.unavailable
+                            ? gettext("Print start blocked: maintenance mode status is unavailable.")
+                            : gettext("A print was not started: the maintenance mode is on.")
                     ),
                     type: "error"
                 });
@@ -2845,6 +2850,12 @@ $(function () {
             },
             gettext: gettext
         });
+
+        self.onDataUpdaterPluginMessage = function (plugin, data) {
+            if (plugin === PLUGIN_ID && data && data.database !== undefined) {
+                self.database.applyStatus(data.database);
+            }
+        };
 
         /** Binds the plugin's settings once they are loaded. */
         self.onBeforeBinding = function () {

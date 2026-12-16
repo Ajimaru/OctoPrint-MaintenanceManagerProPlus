@@ -432,12 +432,22 @@
             return !!(result && result.success);
         });
 
+        var statusRevision = 0;
+        self.applyStatus = function (database) {
+            statusRevision += 1;
+            self.data(Object.assign({}, self.data(), {database: database}));
+        };
+
         /** Loads the state of the database and the instances sharing it. */
         self.refresh = function () {
+            var revision = statusRevision;
             self.loading(true);
             self.error("");
             return Promise.resolve(options.fetch())
                 .then(function (data) {
+                    if (revision !== statusRevision) {
+                        data = Object.assign({}, data, {database: self.database()});
+                    }
                     self.data(data || null);
                 })
                 .catch(function () {

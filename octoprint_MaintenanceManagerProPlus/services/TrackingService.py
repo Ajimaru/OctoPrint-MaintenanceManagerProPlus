@@ -122,6 +122,7 @@ class TrackingService:
         self._saveValues(force=True)
         self._initStorageTimer()
         self._isInitiallized = True
+        return not self._readOnly
 
     def shutdown(self):
         if self._storageTimer is not None:
@@ -146,12 +147,23 @@ class TrackingService:
             loaded = self._loadInitialValues()
             if self._readOnly:
                 return False
+            running = self.trips.get(JOB)
             if loaded:
                 self._applyLoadedTotals()
-            self.trips = {}
+                if self.startTime is not None:
+                    self.startTime = now()
+            self._loadTrips()
+            if self._readOnly:
+                return False
+            if running and running["final"] is None:
+                if loaded:
+                    running["baseline"] = core(self._snapshot())
+                    if self.counts(PRINTS):
+                        self.prints += 1
+                self.trips[JOB] = running
+                self._writeTrip(JOB)
             self._lastSavedValues = None
             self._lastSaveTime = None
-        self._loadTrips()
         self._saveValues(force=True)
         self._pushPending = True
         self.republish()
@@ -705,6 +717,7 @@ class TrackingService:
         try:
             self.trips = self.database.loadTrips()
         except Exception:
+            self._readOnly = True
             self._logger.exception("Could not read the job and trip counters")
             return
         job = self.trips.get(JOB)

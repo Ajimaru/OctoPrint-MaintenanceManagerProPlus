@@ -62,7 +62,7 @@
     </li>
     <li class="divider"></li>
     <li class="mmpp-navbar-since">{{ _("Tracking since") }} <span data-bind="text: trackingSince"></span></li>
-    <li data-bind="visible: !maintenanceActive() && canManage()">
+    <li data-bind="visible: maintenanceActive() === false && canManage()">
         <a href="javascript:void(0)"
            data-bind="click: toggleMaintenanceMode">{{ _("Turn on maintenance mode") }}</a>
     </li>

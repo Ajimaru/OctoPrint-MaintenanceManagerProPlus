@@ -438,3 +438,99 @@ def test_the_upgrade_by_hand_is_for_the_external_database_only(tmp_path):
     with pytest.raises(ValueError):
         manager.upgradeExternalScheme()
     assert json.loads(json.dumps(manager.info()))["external"] is False
+
+
+def test_takeover_fences_old_counter_writes(tmp_path, server):
+    first = external_manager(tmp_path, server)
+    first.initialize()
+    with first._database.connection_context():
+        InstanceModel.update(lastSeen=datetime.now() - timedelta(hours=1)).execute()
+    second = external_manager(tmp_path, server, instanceId="other")
+    second.initialize()
+    second.saveCounters(VALUES)
+    with pytest.raises(DatabaseUnavailable):
+        first.saveCounters({**VALUES, "printTime": 0})
+    assert first.status == STATUS_NAME_IN_USE
+    assert second.loadCounters()["printTime"] == VALUES["printTime"]
+
+
+def test_newer_heartbeat_renews_and_detects_takeover(tmp_path, server):
+    first = external_manager(tmp_path, server)
+    first.initialize()
+    set_scheme_version(server, CURRENT_DATABASE_SCHEME_VERSION + 1)
+    with first._database.connection_context():
+        InstanceModel.update(lastSeen=datetime.now() - timedelta(hours=1)).execute()
+    first._heartbeat()
+    assert first.status == STATUS_NEWER
+    second = external_manager(tmp_path, server, instanceId="other")
+    second.initialize()
+    assert second.status == STATUS_NAME_IN_USE
+    with second._database.connection_context():
+        InstanceModel.update(instanceId="other").execute()
+    first._heartbeat()
+    assert first.status == STATUS_NAME_IN_USE
+
+
+@pytest.mark.parametrize("heartbeat", [True, False])
+def test_runtime_loss_rebuilds_and_reclaims(tmp_path, server, heartbeat):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    old = manager._database
+    failure = OperationalError(2013, "Lost connection")
+    if heartbeat:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                manager, "_readSchemeVersion", lambda: (_ for _ in ()).throw(failure)
+            )
+            manager._heartbeat()
+    else:
+        with pytest.raises(OperationalError), manager._session():
+            raise failure
+    assert manager.status == STATUS_CONNECTING
+    manager._lastAttempt = None
+    manager.tick()
+    assert manager.status == STATUS_OK
+    assert manager._database is not old
+
+
+def test_copy_rejects_damaged_source_without_replacing_counters(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.saveCounters(VALUES)
+    path = tmp_path / "data-id-k9" / database_module.DATABASE_FILE_NAME
+    path.write_bytes(b"broken")
+    with pytest.raises(database_module.sqlite3.DatabaseError):
+        manager.copyFromLocal()
+    assert path.read_bytes() == b"broken"
+    assert manager.loadCounters()["printTime"] == VALUES["printTime"]
+
+
+def test_long_sqlite_identity_can_be_mapped_explicitly(tmp_path, server):
+    target = external_manager(tmp_path, server)
+    name = "a" * 192
+    local = DatabaseManager(target.dataFolder, name)
+    local.initialize()
+    local.saveCounters(VALUES)
+    local.createTask(TASK)
+    target.initialize()
+    target.copyFromLocal(name)
+    assert target.loadCounters()["printTime"] == VALUES["printTime"]
+    assert len(target.loadTasks()) == 1
+
+
+def test_failed_source_upgrade_does_not_touch_target(tmp_path, server, monkeypatch):
+    make_local_data(tmp_path)
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.saveCounters({**VALUES, "printTime": 777})
+    with SqliteDatabase(manager.fileLocation) as local:
+        PluginMetaDataModel.update(value="19").bind(local).execute()
+
+    def fail(self):
+        raise RuntimeError("migration failed")
+
+    monkeypatch.setattr(DatabaseManager, "_upgradeFrom19To20", fail)
+    with pytest.raises(ValueError, match="upgraded"):
+        manager.copyFromLocal()
+    assert manager.loadCounters()["printTime"] == 777
+    assert manager.loadTasks() == []

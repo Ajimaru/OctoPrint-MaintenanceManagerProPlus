@@ -69,18 +69,19 @@ class TaskService:
 
     def initialize(self):
         """Loads the tasks; on failure the list stays empty until loaded again."""
-        try:
-            tasks = self.database.loadTasks()
-        except DatabaseUnavailable as error:
-            self._logger.warning("The tasks are not loaded yet: %s", error)
-            return
-        except Exception:
-            self._logger.exception("Could not read the maintenance tasks")
-            return
         with self._lock:
+            try:
+                tasks = self.database.loadTasks()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The tasks are not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not read the maintenance tasks")
+                return
             self._tasks = {task["id"]: task for task in tasks}
             self._lastStates = None
-        self.loaded = True
+            self.loaded = True
+            return True
 
     # ~~ reading
 

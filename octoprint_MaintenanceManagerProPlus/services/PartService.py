@@ -79,17 +79,18 @@ class PartService:
         self.loaded = False
 
     def initialize(self):
-        try:
-            parts = self._database.loadParts()
-        except DatabaseUnavailable as error:
-            self._logger.warning("The tracked parts are not loaded yet: %s", error)
-            return
-        except Exception:
-            self._logger.exception("Could not read the tracked parts")
-            return
         with self._lock:
+            try:
+                parts = self._database.loadParts()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The tracked parts are not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not read the tracked parts")
+                return
             self._parts = {part["id"]: part for part in parts}
-        self.loaded = True
+            self.loaded = True
+            return True
 
     # ~~ reading
 

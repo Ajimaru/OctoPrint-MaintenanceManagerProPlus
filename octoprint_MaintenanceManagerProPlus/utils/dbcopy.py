@@ -191,6 +191,8 @@ def remapBuildPlate(state, maps):
         mismatch = dict(mismatch)
         if mismatch.get("partId") is not None:
             mismatch["partId"] = _mapId(maps, PART, mismatch["partId"])
+        if isinstance(mismatch.get("installedIds"), list):
+            mismatch["installedIds"] = remapIdList(mismatch["installedIds"], maps, PART)
         if isinstance(mismatch.get("expected"), dict):
             mismatch["expected"] = _remapSwapPart(mismatch["expected"], maps)
         if isinstance(mismatch.get("installed"), list):
@@ -279,13 +281,17 @@ def existingUserTables(database, instanceName):
     ]
 
 
-def copyInstance(source, target, instanceName):
+def copyInstance(source, target, instanceName, sourceName=None):
     """Copies the rows of instanceName; returns (maps, row counts by table).
 
     Both databases must be connected. Everything is written in one transaction of
     the target; CopyRefused when it already holds rows the user made.
     """
-    rows = {model: ownRows(model, source, instanceName) for model in COPY_ORDER}
+    rows = {
+        model: ownRows(model, source, sourceName or instanceName) for model in COPY_ORDER
+    }
+    if not any(rows.values()):
+        raise ValueError("No local data for the selected instance name")
     existing = existingUserTables(target, instanceName)
     if existing:
         raise CopyRefused(existing)
@@ -299,6 +305,7 @@ def copyInstance(source, target, instanceName):
         for model in COPY_ORDER:
             kind = ID_MAPS.get(model)
             for row in rows[model]:
+                row["instanceName"] = instanceName
                 newId = model.insert(**remapRow(model, row, maps)).bind(target).execute()
                 if kind is not None:
                     maps[kind][int(row["databaseId"])] = int(newId)

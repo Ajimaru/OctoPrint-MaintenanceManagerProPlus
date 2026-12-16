@@ -183,3 +183,45 @@ def test_the_connection_test_reads_the_server(tmp_path, settings):
     assert result["scheme"] == CURRENT_DATABASE_SCHEME_VERSION
     assert result["instances"] == ["K9"]
     k9.close()
+
+
+@pytest.mark.parametrize("mode", ["", "NO_BACKSLASH_ESCAPES"])
+def test_restore_preserves_text_and_session_mode(tmp_path, settings, mode):
+    k9 = manager(tmp_path, settings)
+    notes = "printer's \\path\0尾"
+    k9.createTask({**TASK, "notes": notes})
+    dump = k9.dump()
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        database.execute_sql("SET SESSION sql_mode = %s", (mode,))
+        for statement in dump.split(";\n"):
+            if statement.strip():
+                database.execute_sql(statement)
+        assert database.execute_sql("SELECT @@SESSION.sql_mode").fetchone()[0] == mode
+    assert k9.loadTasks()[0]["notes"] == notes
+    k9.close()
+
+
+def test_dump_reads_task_and_log_in_one_snapshot(tmp_path, settings, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tests.test_database_manager import entry
+
+    k9 = manager(tmp_path, settings)
+    task = k9.createTask(TASK)
+    lines = dbbackend.dumpLines
+
+    def concurrent_dump(*args):
+        for line in lines(*args):
+            yield line
+            if line.startswith("INSERT INTO `mmpp_maintenancetaskmodel`"):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(
+                        k9.markTaskDone, task["id"], {}, entry("during dump"), {}
+                    ).result()
+
+    monkeypatch.setattr(dbbackend, "dumpLines", concurrent_dump)
+    dump = k9.dump()
+    assert k9.loadLog()[0]["note"] == "during dump"
+    assert "during dump" not in dump
+    k9.close()

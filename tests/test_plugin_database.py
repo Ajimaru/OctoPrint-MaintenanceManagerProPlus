@@ -162,6 +162,11 @@ def test_the_services_load_again_once_the_database_is_usable(tmp_path):
         "setupService",
     ):
         setattr(plugin, name, mock.Mock())
+    plugin.maintenanceModeService.state.return_value = {
+        "active": False,
+        "since": None,
+        "user": None,
+    }
     plugin.taskService.changedStates.return_value = []
     plugin.partService.info.return_value = []
     plugin.guideService.info.return_value = []
@@ -206,7 +211,14 @@ def test_the_database_state_needs_the_settings_permission(tmp_path, monkeypatch,
 def test_a_connection_test_uses_the_stored_password_when_none_is_sent(
     tmp_path, monkeypatch
 ):
-    plugin = make_plugin(tmp_path, databasePassword="stored")
+    plugin = make_plugin(
+        tmp_path,
+        databasePassword="stored",
+        databaseHost="h",
+        databaseUser="u",
+        databaseName="maintenancemanager",
+        databasePort=3306,
+    )
     manager = mock.Mock()
     manager.testConnection.return_value = {"success": True}
     plugin.databaseManager = manager
@@ -243,3 +255,86 @@ def test_an_unusable_database_answers_503(tmp_path):
 
     assert response.status_code == 503
     assert response.get_json()["database"] == "newer"
+
+
+@pytest.mark.parametrize(
+    "key", ["databaseHost", "databaseName", "databasePort", "databaseUser"]
+)
+def test_a_changed_destination_requires_an_explicit_password(tmp_path, monkeypatch, key):
+    plugin = make_plugin(tmp_path, **EXTERNAL)
+    permissions(monkeypatch)
+    plugin.databaseManager = mock.Mock()
+    plugin.databaseManager.testConnection.return_value = {"success": True}
+    data = dict(EXTERNAL)
+    del data["databasePassword"]
+    data[key] = 3307 if key == "databasePort" else "other"
+    assert call(plugin, "testDatabase", "POST", data).status_code == 400
+    plugin.databaseManager.testConnection.assert_not_called()
+    data["databasePassword"] = "explicit"
+    assert call(plugin, "testDatabase", "POST", data).status_code == 200
+    assert plugin.databaseManager.testConnection.call_args[0][0].password == "explicit"
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_overlong_external_names_are_rejected_before_registration(tmp_path, saved):
+    name = "a" * 192
+    plugin = make_plugin(tmp_path, instanceName=name if saved else "", **EXTERNAL)
+    plugin._settings.globals = {("appearance", "name"): name}
+    with pytest.raises(ValueError, match="191"):
+        plugin._resolveInstanceName()
+    assert plugin._settings.values["instanceName"] == (name if saved else "")
+
+
+def test_copy_resumes_after_settings_save_without_recopying(tmp_path, server):
+    old = make_local_data(tmp_path)
+    plugin = make_plugin(tmp_path, databaseCopyOnStart=True, **EXTERNAL)
+    manager = plugin.databaseManager = external_manager(tmp_path, server)
+    manager.initialize()
+    plate = tmp_path / "data-id-k9" / "buildplate.json"
+    plate.write_text(json.dumps({"lastDetected": {"partId": old["part"]}}))
+
+    def interrupt(path, data):
+        if path == str(plate):
+            raise OSError("interrupted")
+        MaintenanceManagerProPlusPlugin._writeCopyFile(path, data)
+
+    with mock.patch.object(plugin, "_writeCopyFile", side_effect=interrupt):
+        plugin._copyLocalDataIfAsked()
+    assert not plugin._databaseCopyResult["success"]
+    assert not plugin._settings.values["databaseCopyOnStart"]
+    restarted = make_plugin(tmp_path, **plugin._settings.values)
+    restarted.databaseManager = manager
+    with mock.patch.object(manager, "copyFromLocal") as copy:
+        restarted._copyLocalDataIfAsked()
+        copy.assert_not_called()
+    assert restarted._databaseCopyResult["success"]
+    assert (
+        json.loads(plate.read_text())["lastDetected"]["partId"]
+        == manager.loadParts()[0]["id"]
+    )
+    assert not (plate.parent / "database-copy.json").exists()
+
+
+def test_only_failed_service_loads_retry_after_backoff(tmp_path):
+    plugin = make_plugin(tmp_path)
+    for name in (*plugin._pendingLoads, "setupService"):
+        setattr(plugin, name, mock.Mock())
+    plugin.maintenanceModeService.state.return_value = {
+        "active": False,
+        "since": None,
+        "user": None,
+    }
+    plugin.push_parts = plugin.push_tasks = plugin.push_guides = mock.Mock()
+    plugin.trackingService.reloadFromDatabase.side_effect = [False, True]
+    plugin.taskService.initialize.side_effect = [None, True]
+    plugin.guideService.initialize.side_effect = [RuntimeError(), True]
+    plugin._reloadFromDatabase()
+    plugin._retryServiceLoads()
+    assert plugin.taskService.initialize.call_count == 1
+    plugin._retryAt = 0
+    plugin._retryServiceLoads()
+    plugin._reloadFromDatabase()
+    assert plugin.trackingService.reloadFromDatabase.call_count == 2
+    assert plugin.guideService.initialize.call_count == 2
+    assert plugin.taskService.initialize.call_count == 2
+    assert plugin.partService.initialize.call_count == 1

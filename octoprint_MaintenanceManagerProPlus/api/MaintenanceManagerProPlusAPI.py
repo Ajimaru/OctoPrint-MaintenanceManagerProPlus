@@ -176,7 +176,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         if not state:
             return {"active": False, "since": None, "user": None}
         return {
-            "active": bool(state["active"]),
+            "active": state["active"],
             "since": timestamp(state["since"]),
             "user": state["user"],
         }
@@ -302,10 +302,15 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         if not isinstance(data, dict):
             return self._errors(["The connection settings must be a JSON object"])
         data = dict(data, databaseUseExternal=True)
-        # A dialog without the password (no admin) tests with the stored one.
-        if not isinstance(data.get("databasePassword"), str):
-            data["databasePassword"] = self._settings.get(["databasePassword"]) or ""
         settings = DatabaseSettings.fromDict(data)
+        if not isinstance(data.get("databasePassword"), str):
+            saved = DatabaseSettings.fromDict(self._databaseSettings())
+            if any(
+                getattr(settings, key) != getattr(saved, key)
+                for key in ("host", "port", "name", "user")
+            ):
+                return self._errors(["Enter the password for this database connection"])
+            settings.password = saved.password
         return flask.jsonify(self._databaseManager().testConnection(settings))
 
     @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])

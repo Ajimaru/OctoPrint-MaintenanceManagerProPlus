@@ -222,3 +222,17 @@ test("known server reasons are translated, others shown as they are", () => {
         /OctoPrint \(pi:\/k7\) uses the instance name K9/
     );
 });
+
+test("an upgrade push updates open settings even during a refresh", async () => {
+    const view = make({}, {
+        fetch: () => Promise.resolve({canAdmin: true, database: {status: "connecting"}})
+    });
+    await view.refresh();
+    assert.equal(view.upgradeAvailable(), false);
+    const pending = view.refresh();
+    view.applyStatus({external: true, status: "upgradeNeeded"});
+    assert.equal(view.upgradeAvailable(), true);
+    await pending;
+    assert.equal(view.upgradeAvailable(), true);
+    assert.equal(view.canAdmin(), true);
+});

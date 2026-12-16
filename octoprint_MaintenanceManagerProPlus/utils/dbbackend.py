@@ -5,7 +5,9 @@ driver never stops the plugin on the local SQLite database.
 """
 
 import datetime
+import ipaddress
 import re
+import ssl
 
 DEFAULT_PORT = 3306
 DEFAULT_NAME = "maintenancemanager"
@@ -35,6 +37,17 @@ CONNECTION_ERROR_CODES = (2002, 2003, 2005, 2006, 2013, 2055)
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]+$")
 
 
+INSTANCE_NAME_LIMIT = 191
+
+
+def validateInstanceName(name):
+    if len(name) > INSTANCE_NAME_LIMIT:
+        raise ValueError(
+            "External database instance names must be at most 191 characters. "
+            "Set a shorter instanceName and use databaseCopySourceName for the original SQLite name."
+        )
+
+
 class DatabaseSettings:
     """Where the data is kept: the local SQLite file or an external MySQL/MariaDB."""
 
@@ -51,7 +64,7 @@ class DatabaseSettings:
         self.host = str(host or "").strip()
         try:
             self.port = int(port)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             self.port = DEFAULT_PORT
         self.name = str(name or "").strip()
         self.user = str(user or "").strip()
@@ -111,7 +124,12 @@ def mysqlConnectParams(settings):
     """The driver arguments; FOUND_ROWS makes an UPDATE count matched rows like SQLite."""
     from pymysql.constants import CLIENT
 
+    try:
+        local = ipaddress.ip_address(settings.host).is_loopback
+    except ValueError:
+        local = settings.host.lower() == "localhost"
     return {
+        **({} if local else {"ssl": ssl.create_default_context()}),
         "host": settings.host,
         "port": settings.port,
         "user": settings.user,
@@ -164,7 +182,17 @@ def isConnectionError(exception):
     if errorCode(exception) in CONNECTION_ERROR_CODES:
         return True
     text = str(exception).lower()
-    return "can't connect" in text or "connection refused" in text
+    return any(
+        marker in text
+        for marker in (
+            "can't connect",
+            "connection refused",
+            "lost connection",
+            "server has gone away",
+            "connection reset",
+            "broken pipe",
+        )
+    )
 
 
 # (markers, message): the first entry whose markers all appear in the error text.
@@ -225,6 +253,8 @@ def dumpLines(database, models, schemeVersion, pluginVersion, now=None):
     yield "-- exportDate: %s" % now.strftime("%Y-%m-%d %H:%M:%S")
     yield ""
     yield "SET NAMES utf8mb4;"
+    yield "SET @mmpp_saved_mode = @@SESSION.sql_mode;"
+    yield "SET SESSION sql_mode = '';"
     yield ""
     existing = set(database.get_tables())
     for model in models:
@@ -246,3 +276,4 @@ def dumpLines(database, models, schemeVersion, pluginVersion, now=None):
             values = ", ".join(escape_item(value, "utf8mb4") for value in row)
             yield "INSERT INTO `%s` (%s) VALUES (%s);" % (table, columnList, values)
         yield ""
+    yield "SET SESSION sql_mode = @mmpp_saved_mode;"

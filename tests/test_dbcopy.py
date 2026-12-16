@@ -70,6 +70,7 @@ def test_the_build_plate_state_gets_the_new_part_ids():
         "lastDetected": {"partId": 4, "installedIds": [4, 5], "bedType": "PEI"},
         "mismatch": {
             "partId": 5,
+            "installedIds": [4, 5],
             "expected": {"id": 5, "name": "Smooth"},
             "installed": [{"id": 4, "name": "Textured"}],
         },
@@ -79,6 +80,7 @@ def test_the_build_plate_state_gets_the_new_part_ids():
         "lastDetected": {"partId": 44, "installedIds": [44, 55], "bedType": "PEI"},
         "mismatch": {
             "partId": 55,
+            "installedIds": [44, 55],
             "expected": {"id": 55, "name": "Smooth"},
             "installed": [{"id": 44, "name": "Textured"}],
         },

@@ -1362,3 +1362,26 @@ def test_a_reload_on_an_empty_database_keeps_what_was_counted(tmp_path, clock, t
     assert values["axisX"] == 0.0
     assert stored(service)["printTime"] == 30
     service._storageTimerFunction()
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_recovery_keeps_running_job_and_rebases_only_stored_totals(
+    tmp_path, clock, timers, populated
+):
+    from tests.test_database_manager import VALUES
+
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    if populated:
+        database.saveCounters({**VALUES, "printTime": 500})
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+    clock.advance(10)
+    job = service.stopTracking()
+    assert job["baseline"]["printTime"] == (500 if populated else 0)
+    assert job["final"]["printTime"] == (510 if populated else 40)

@@ -83,8 +83,8 @@ def test_the_stored_state_is_loaded():
     assert make_service(database).active is True
 
 
-def test_an_unreadable_state_counts_as_off():
-    assert make_service(FakeDatabase(fail=True)).active is False
+def test_an_unreadable_state_is_unknown():
+    assert make_service(FakeDatabase(fail=True)).active is None
 
 
 def test_a_state_that_cannot_be_stored_is_not_switched():
@@ -92,7 +92,7 @@ def test_a_state_that_cannot_be_stored_is_not_switched():
 
     with pytest.raises(RuntimeError):
         service.set(True)
-    assert service.active is False
+    assert service.active is None
 
 
 def test_a_failing_listener_does_not_undo_the_switch():
@@ -377,3 +377,19 @@ def test_mqtt_switches_go_through_the_service():
     plugin.maintenanceModeService = None
     assert plugin.set_maintenance_mode(False) is False
     assert plugin.maintenanceModeActive() is False
+
+
+def test_unverified_mode_blocks_api_and_printer_until_recovered():
+    plugin = make_plugin()
+    database = FakeDatabase(fail=True)
+    plugin.maintenanceModeService = make_service(database)
+    plugin._printer = FakePrinter()
+    plugin._guardPrintStart()
+    response = refuse(plugin, "/api/job", json={"command": "start"})
+    assert response.status_code == 503
+    assert "unavailable" in response.get_json()["error"]
+    assert plugin._printer.start_print() is None
+    assert messages(plugin)[-1]["printStartBlocked"]["unavailable"]
+    database.fail = False
+    plugin.maintenanceModeService.initialize()
+    assert plugin._printer.start_print() == "started"

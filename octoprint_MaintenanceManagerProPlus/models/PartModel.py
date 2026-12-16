@@ -1,6 +1,6 @@
 import datetime
 
-from peewee import CharField, DateTimeField, DoubleField, TextField
+from peewee import CharField, DateTimeField, DoubleField, IntegerField, TextField
 
 from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 
@@ -23,6 +23,8 @@ class PartModel(BaseModel):
     # utils/parts.py STATUSES; place is set while installed.
     status = CharField(default="stock")
     place = CharField(null=True)
+    # Pieces of an unused part kept as one entry; a part in use is always one piece.
+    quantity = IntegerField(default=1)
     # Install periods as JSON (utils/parts.py): place, from, to, out, baseline, delta,
     # metrics.
     periods = TextField(default="[]")

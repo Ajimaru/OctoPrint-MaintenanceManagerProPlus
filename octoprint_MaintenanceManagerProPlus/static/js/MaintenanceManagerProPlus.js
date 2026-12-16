@@ -127,8 +127,10 @@ $(function () {
                 moved: gettext("→ moved"),
                 forPart: gettext("for %(part)s")
             },
+            inStock: gettext("%(count)s in stock"),
             // Price and expected life of a part.
             cost: {
+                each: gettext("%(price)s each"),
                 wear: gettext("%(used)s used · %(left)s left")
             }
         };
@@ -1403,7 +1405,8 @@ $(function () {
                 self.parts.parts(),
                 self.parts.find(self.done.swapOut()),
                 format,
-                gettext
+                gettext,
+                self.labels
             );
         });
         self.done.swapOutToOptions = [

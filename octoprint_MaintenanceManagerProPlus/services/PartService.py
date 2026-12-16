@@ -22,11 +22,14 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     flatPeriodMetrics,
     lastPlace,
     openPeriod,
+    partQuantity,
     partValues,
     periodHistory,
     periodMetrics,
     placesFrom,
+    quantityErrors,
     shownMetrics,
+    splitPart,
     validateInstall,
     validatePart,
     validateRemove,
@@ -159,6 +162,7 @@ class PartService:
                     "notesHtml": part["notesHtml"],
                     "status": part["status"],
                     "place": part["place"],
+                    "quantity": partQuantity(part),
                     "bedTypes": list(part.get("bedTypes") or []),
                     "guides": list(part.get("guides") or []),
                     "vendor": part.get("vendor") or "",
@@ -226,6 +230,9 @@ class PartService:
         )
         place = fields.pop("place")
         installedAt = fields.pop("installedAt")
+        errors = quantityErrors({**fields, "status": INSTALLED if place else STOCK})
+        if errors:
+            raise PartStateError(errors)
         with self._writeLock:
             if place is None:
                 part = self._database.createPart(
@@ -264,11 +271,14 @@ class PartService:
         return part
 
     def update(self, partId, data):
-        """Changes a part's name, part number, notes and purchase data."""
+        """Changes a part's name, part number, notes, quantity and purchase data."""
         self._requireWritable()
         fields = validatePart(data, now=self._clock(), guides=self._guideIds())
         with self._writeLock:
-            self._require(partId)
+            current = self._require(partId)
+            errors = quantityErrors({**current, **fields})
+            if errors:
+                raise PartStateError(errors)
             part = self._database.updatePart(partId, fields)
             if part is None:
                 self._forget(partId)
@@ -298,7 +308,8 @@ class PartService:
         """Installs a stocked part (or moves an installed one) at a place.
 
         It may replace a part installed there, which goes to stock or is retired;
-        moveTasks hands the tasks on that part's counters to this one.
+        moveTasks hands the tasks on that part's counters to this one. From an entry
+        with several pieces one is split off as a new part.
         """
         self._requireWritable()
         counters = self._tracking.getCounters()
@@ -383,13 +394,14 @@ class PartService:
                 entered = self._enterAt(part, fields["place"], past, installedAt)
             else:
                 entered = self._enter(part, fields["place"], counters, now)
-            plan["update"].append((part["id"], entered))
+            self._planEnter(plan, part, entered)
             result = self._database.changeParts(plan)
             self._store(result["parts"])
             self._storeTasks(result["tasks"])
         self._logger.info(
-            "Part #%s %r installed at %s%s%s",
-            part["id"],
+            "Part #%s%s %r installed at %s%s%s",
+            result["createdId"] or part["id"],
+            " (from #%s)" % part["id"] if result["createdId"] else "",
             part["name"],
             fields["place"],
             " instead of #%s" % fields["replaces"] if fields["replaces"] else "",
@@ -481,11 +493,12 @@ class PartService:
                 raise PartNotFound(fields["in"])
             if inPart["status"] != STOCK:
                 raise PartStateError(["The new part is not in stock"])
-            plan["update"].append(
-                (inPart["id"], self._enter(inPart, place, counters, now))
-            )
             plan["retarget"] = (out["id"], inPart["id"])
-            inInfo = {"id": inPart["id"], "name": inPart["name"]}
+            split = self._planEnter(
+                plan, inPart, self._enter(inPart, place, counters, now)
+            )
+            # The id of a piece split off is known once it is stored.
+            inInfo = {"id": None if split else inPart["id"], "name": inPart["name"]}
         swap = {
             "place": place,
             "outTo": fields["outTo"],
@@ -505,6 +518,9 @@ class PartService:
             inPart = self._require(inId)
             if inPart["status"] != STOCK:
                 raise PartStateError(["The plate is not in stock"])
+            if partQuantity(inPart) > 1:
+                # Each print would take another piece.
+                raise PartStateError(["An entry with several pieces is no build plate"])
             out = [
                 part
                 for part in installedPlates(self.records())
@@ -539,6 +555,20 @@ class PartService:
         self._changed()
 
     # ~~ helpers
+
+    @staticmethod
+    def _planEnter(plan, part, entered):
+        """Adds installing part (entered: its fields there) to plan; True when one piece
+        is split off an entry with several, which stays in stock with the others."""
+        quantity = partQuantity(part)
+        if quantity == 1:
+            plan["update"].append((part["id"], entered))
+            return False
+        plan["update"].append((part["id"], {"quantity": quantity - 1}))
+        plan["create"] = {**splitPart(part), **entered}
+        if plan.get("retarget") is not None:
+            plan["retarget"] = (plan["retarget"][0], None)
+        return True
 
     def _enter(self, part, place, counters, now):
         # A part moved from another place closes its period there first.

@@ -63,13 +63,13 @@
     }
 
     /** What replaces it: a part in stock, or a new part named like the old one. */
-    function swapInOptions(parts, out, format, t) {
+    function swapInOptions(parts, out, format, t, labels) {
         var options = (parts || [])
             .filter(function (part) {
                 return part.status === STOCK;
             })
             .map(function (part) {
-                return {value: part.id, text: format.partTitle(part)};
+                return {value: part.id, text: format.stockTitle(part, labels)};
             });
         if (out) {
             options.push({
@@ -250,6 +250,28 @@
             );
         });
 
+        // Groups of equal spares that show their entries; kept while the parts reload.
+        self.openGroups = ko.observable({});
+
+        self.groupedRows = ko.pureComputed(function () {
+            return format.groupPartRows(self.rows(), self.openGroups());
+        });
+
+        self.toggleGroup = function (row) {
+            var next = Object.assign({}, self.openGroups());
+            if (next[row.key]) {
+                delete next[row.key];
+            } else {
+                next[row.key] = true;
+            }
+            self.openGroups(next);
+        };
+
+        /** Installs a piece of the oldest entry of a group. */
+        self.installFromGroup = function (row) {
+            self.showInstall(row.first);
+        };
+
         // Part ids whose install history is open; kept while the parts reload.
         self.expanded = ko.observable({});
 
@@ -368,7 +390,12 @@
         self.EDITOR = "editor";
         self.editor = {
             partId: ko.observable(null),
+            // The part this new one is a copy of, by title; empty for an empty dialog.
+            copyOf: ko.observable(""),
             name: ko.observable(""),
+            // Pieces in stock; only unused parts take more than one.
+            quantity: ko.observable("1"),
+            unused: ko.observable(true),
             ref: ko.observable(""),
             // A build plate: the slicer plate types it stands for.
             plate: ko.observable(false),
@@ -393,7 +420,18 @@
             return self.editor.partId() === null;
         });
         self.editor.title = ko.pureComputed(function () {
+            if (self.editor.copyOf()) {
+                return fill(t("Copy %(part)s"), {part: self.editor.copyOf()});
+            }
             return self.editor.isNew() ? t("Add part") : t("Edit part");
+        });
+        // A build plate is one piece; an entry with more shows them, to be lowered.
+        self.editor.takesQuantity = ko.pureComputed(function () {
+            var editor = self.editor;
+            if (editor.isNew()) {
+                return !editor.installed() && !editor.plate();
+            }
+            return editor.unused() && (!editor.plate() || loadedQuantity() !== "1");
         });
         // A new build plate goes on the bed.
         self.editor.plate.subscribe(function (plate) {
@@ -408,6 +446,10 @@
         // The life as loaded, kept when saved unchanged, so converting units does not
         // drift it.
         var loadedLife = null;
+
+        // The quantity as loaded: sent only when changed, so an install in another
+        // browser meanwhile is not undone.
+        var loadedQuantity = ko.observable("1");
 
         self.editor.lifetimeOptions = ko.pureComputed(function () {
             var metrics = (labels() || {}).metrics || {};
@@ -427,10 +469,23 @@
         });
 
         self.showEditor = function (row) {
-            var part = row ? row.part || row : null;
+            openEditor(row ? row.part || row : null, false);
+        };
+
+        /** A new part that starts with the data of another one; what that one counted
+         * and when it was bought stay behind. */
+        self.showCopy = function (row) {
+            openEditor(row.part || row, true);
+        };
+
+        function openEditor(part, copy) {
             var editor = self.editor;
             var today = options.dateInput(new Date());
-            editor.partId(part ? part.id : null);
+            editor.partId(part && !copy ? part.id : null);
+            editor.copyOf(copy ? format.partTitle(part) : "");
+            loadedQuantity(part && !copy ? String(format.partQuantity(part)) : "1");
+            editor.quantity(loadedQuantity());
+            editor.unused(!part || copy || format.isUnusedPart(part));
             editor.name(part ? part.name : "");
             editor.ref(part ? part.ref || "" : "");
             var plateTypes = splitBedTypes(
@@ -443,7 +498,7 @@
             editor.guides(((part && part.guides) || []).slice());
             editor.vendor(part ? part.vendor || "" : "");
             editor.purchasedOn(
-                part && typeof part.purchasedAt === "number"
+                part && !copy && typeof part.purchasedAt === "number"
                     ? options.dateInput(new Date(part.purchasedAt * 1000))
                     : ""
             );
@@ -462,7 +517,7 @@
                 options.notes.load(part ? part.notes : "", part ? part.notesDelta : "");
             }
             options.modal(self.EDITOR, "show");
-        };
+        }
 
         // The part's expected life, else the interval of a task on it as a suggestion,
         // else empty on the metric that wears the part most.
@@ -530,6 +585,11 @@
                 purchasedAt: format.dayInputToTimestamp(editor.purchasedOn()),
                 price: moneyRequest(editor.price())
             };
+            var quantity = String(editor.quantity()).trim();
+            if (editor.takesQuantity() && quantity !== loadedQuantity()) {
+                // Not a whole number: sent as typed, the server names the error.
+                data.quantity = /^\d+$/.test(quantity) ? Number(quantity) : quantity;
+            }
             Object.assign(data, lifeRequest());
             if (editor.isNew() && editor.installed()) {
                 data.place = editor.place();
@@ -596,7 +656,7 @@
                     return part.status === STOCK;
                 })
                 .map(function (part) {
-                    return {value: part.id, text: format.partTitle(part)};
+                    return {value: part.id, text: format.stockTitle(part, labels())};
                 });
         });
         self.install.replaceOptions = ko.pureComputed(function () {
@@ -774,7 +834,7 @@
                     t(
                         "%(part)s will be deleted with what it counted. Its number is not given again; tasks on its counters stop."
                     ),
-                    {part: escapeHtml(format.partTitle(part))}
+                    {part: escapeHtml(format.stockTitle(part, labels()))}
                 ),
                 proceed: t("Delete"),
                 onproceed: function () {

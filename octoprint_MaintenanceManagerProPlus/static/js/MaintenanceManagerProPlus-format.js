@@ -1277,6 +1277,31 @@
         return ("#" + part.id + " " + String(part.name || "")).trim();
     }
 
+    /** The pieces of a part entry, at least one. */
+    function partQuantity(part) {
+        var quantity = part ? Number(part.quantity) : 1;
+        return quantity > 1 ? Math.floor(quantity) : 1;
+    }
+
+    /** Never installed: such parts are alike and can share an entry. */
+    function isUnusedPart(part) {
+        return part.status !== "installed" && !(part.periods || []).length;
+    }
+
+    /** "#3 Nozzle 0.4 (5 in stock)"; the pieces only when there are several. */
+    function stockTitle(part, labels) {
+        var quantity = partQuantity(part);
+        if (quantity === 1) {
+            return partTitle(part);
+        }
+        return (
+            partTitle(part) +
+            " (" +
+            fill((labels && labels.inStock) || "%(count)s in stock", {count: quantity}) +
+            ")"
+        );
+    }
+
     function metricLabel(metric, labels) {
         var metrics = (labels && labels.metrics) || {};
         return metrics[metric] || metric;
@@ -1354,8 +1379,13 @@
                 var installed = part.status === "installed";
                 var place = installed ? part.place : part.lastPlace;
                 var since = installed ? part.installedAt : null;
+                var quantity = partQuantity(part);
                 return {
+                    group: false,
+                    member: false,
                     id: part.id,
+                    quantity: quantity,
+                    quantityText: quantity > 1 ? quantity + "×" : "",
                     number: "#" + part.id,
                     title: partTitle(part),
                     name: part.name,
@@ -1372,7 +1402,7 @@
                     sinceText: since && options.dateText ? options.dateText(since) : "",
                     historyCount: (part.periods || []).length,
                     purchaseText: purchaseText(part, options),
-                    wearText: wearText(part, totals, options),
+                    wearText: quantity > 1 ? "" : wearText(part, totals, options),
                     metrics: (part.metrics || []).map(function (metric) {
                         return {
                             metric: metric,
@@ -1385,6 +1415,75 @@
             });
     }
 
+    /** What unused spares of one kind share, or null for a row that stands alone. */
+    function spareKey(row) {
+        var part = row.part;
+        if (!row.stocked || !isUnusedPart(part) || (part.bedTypes || []).length) {
+            return null;
+        }
+        return JSON.stringify(
+            [part.name, part.ref].map(function (text) {
+                return String(text || "")
+                    .trim()
+                    .toLowerCase();
+            })
+        );
+    }
+
+    /**
+     * partRows with several entries of one spare (same name and part number) under a
+     * group row {group: true, key, name, ref, quantityText, numbers, open, first};
+     * open says by key which groups show their entries.
+     */
+    function groupPartRows(rows, open) {
+        var members = {};
+        (rows || []).forEach(function (row) {
+            var key = spareKey(row);
+            if (key !== null) {
+                (members[key] = members[key] || []).push(row);
+            }
+        });
+        var result = [];
+        (rows || []).forEach(function (row) {
+            var key = spareKey(row);
+            var same = key === null ? [row] : members[key];
+            if (same.length === 1) {
+                result.push(row);
+                return;
+            }
+            if (same[0] !== row) {
+                return;
+            }
+            var isOpen = Boolean(open && open[key]);
+            var total = same.reduce(function (sum, entry) {
+                return sum + entry.quantity;
+            }, 0);
+            result.push({
+                group: true,
+                key: key,
+                name: row.name,
+                ref: row.ref,
+                link: row.link,
+                statusText: row.statusText,
+                quantity: total,
+                quantityText: total + "×",
+                numbers: same
+                    .map(function (entry) {
+                        return entry.number;
+                    })
+                    .join(", "),
+                open: isOpen,
+                first: row
+            });
+            if (isOpen) {
+                same.forEach(function (entry) {
+                    result.push(Object.assign({}, entry, {member: true}));
+                });
+            }
+        });
+        return result;
+    }
+
     /** "Vendor · 12.03.2026 · 24.90 €": what is known of a part's purchase. */
     function purchaseText(part, options) {
         var items = [];
@@ -1395,7 +1494,13 @@
             items.push(options.dateText(part.purchasedAt));
         }
         if (isNumber(part.price)) {
-            items.push(moneyText(part.price, options.currency, options.locale));
+            var price = moneyText(part.price, options.currency, options.locale);
+            var texts = (options.labels && options.labels.cost) || {};
+            items.push(
+                partQuantity(part) > 1
+                    ? fill(texts.each || "%(price)s each", {price: price})
+                    : price
+            );
         }
         return items.join(" · ");
     }
@@ -2116,6 +2221,10 @@
         metricLabel: metricLabel,
         metricText: metricText,
         partTitle: partTitle,
+        partQuantity: partQuantity,
+        isUnusedPart: isUnusedPart,
+        stockTitle: stockTitle,
+        groupPartRows: groupPartRows,
         placeLabel: placeLabel,
         placeToolCount: placeToolCount,
         partRows: partRows,

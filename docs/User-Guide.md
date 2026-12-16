@@ -232,12 +232,13 @@ every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
 
-![Parts sub-tab with all parts: installed ones with what they counted, their purchase and how far they are used up, spares and a build plate in stock, a retired nozzle](../assets/img/parts.png)
+![Parts sub-tab with all parts: installed ones with what they counted, their purchase and how far they are used up, equal spares in a group that shows its entries, a build plate in stock, a retired nozzle](../assets/img/parts.png)
 
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
 at a place, or retired. *Show* lists all parts or only those installed, in stock or
-retired. While a part is installed it counts what its place counts:
+retired; equal spares can share one entry (see [Spares in stock](#spares-in-stock)). While a
+part is installed it counts what its place counts:
 
 | Place | Counts |
 | --- | --- |
@@ -275,9 +276,10 @@ followed.
 | Build plate | marks the part as a build plate, with the slicer plate types it stands for (see [Build plates](#build-plates)) |
 | Where | new parts only: in stock as a spare, or installed at a place |
 | Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
+| Quantity | parts in stock only: how many equal, unused spares the entry holds (1 to 999) |
 | Vendor | optional, where the part was bought; vendors of other parts are offered while typing |
 | Purchased on | optional purchase date |
-| Price | optional, in the currency symbol of the [display settings](Configuration.md#display) |
+| Price | optional, per piece, in the currency symbol of the [display settings](Configuration.md#display) |
 | Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. Without a value it suggests the interval of a task on the part |
 | Guides | the [guides](#guides) for the part, such as its data sheet; they show in the list |
 | Notes | formatted like the task notes |
@@ -303,6 +305,9 @@ The buttons of a row (their names show on hover):
 - *Replace it with a spare part* picks a spare that takes an installed part's place.
 - *Remove it* takes an installed part out, to stock or retired; a spare can be retired, a
   retired part brought back to stock.
+- *Copy to a new part* opens the part dialog with the data of the part: name, part number,
+  plate types, guides, vendor, price, expected life and notes. The purchase date stays
+  empty, and what the part counted is not copied.
 - *Delete* removes a part with what it counted; its tasks stop.
 
 ![Install dialog: a spare replaces the installed nozzle, installed on a past day](../assets/img/install-dialog.png)
@@ -316,6 +321,25 @@ stock or installed counts, such as `#1 Nozzle 0.4: Extrusion`. Such a task count
 the part's installation, so "replace the nozzle after 2 km of filament" also counts what
 the nozzle extruded before the task was added. The schedule projects it from the use of
 the part's place. A task on a retired or deleted part stops counting.
+
+### Spares in stock
+
+Several equal spares, such as a pack of five nozzles, are one entry with a *Quantity*; the
+list shows it as `5×` before the name. Installing from it, here or with *Done* on a task,
+takes one piece out: it becomes a part with its own number, its own counters and the same
+data, and the entry stays in stock with the others. The last piece keeps the number of the
+entry.
+
+![Copy of a nozzle entry: a new part in stock with the same data, quantity 5 and its own purchase date](../assets/img/part-copy-dialog.png)
+
+- Only parts never installed share an entry. A part that goes back to stock has counted
+  something, so it stays an entry of its own.
+- New spares of the same kind: raise the quantity, or copy the entry when they were bought at
+  another date or price. Entries with the same name and part number show as one row with
+  their sum; click it to see them. Its install button takes from the oldest entry.
+- *Retire it* and *Delete* act on the whole entry. If one piece is lost, lower the quantity.
+- A build plate is always one piece, since prints find it by its number: copy it for another
+  one of the same type.
 
 ### Build plates
 

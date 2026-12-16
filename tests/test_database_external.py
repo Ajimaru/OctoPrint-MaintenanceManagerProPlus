@@ -268,6 +268,7 @@ def make_local_data(tmp_path, instanceId="id-k9"):
     guide = local.createGuide(GUIDE)
     airFilter = local.createFilter(FILTER)
     part = local.createPart({**PART, "guides": [guide["id"]]})
+    local.createPart({"name": "Wiper", "status": "stock", "periods": [], "quantity": 5})
     task = local.createTask(
         {
             **TASK,
@@ -336,6 +337,7 @@ def test_the_local_data_is_copied_with_every_reference_rewritten(tmp_path, serve
     )
 
     tasks = {row["id"]: row for row in manager.loadTasks()}
+    assert [row["quantity"] for row in manager.loadParts()] == [1, 5]
     assert tasks[task]["counter"] == "part:%s:printTime" % part
     assert tasks[task]["guides"] == [guide]
     assert (

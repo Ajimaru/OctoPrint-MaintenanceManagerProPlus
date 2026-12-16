@@ -274,11 +274,47 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <!-- ko foreach: rows -->
-                    <tr data-bind="css: 'mmpp-part-' + status">
+                    <!-- ko foreach: groupedRows -->
+                    <!-- ko if: group -->
+                    <tr class="mmpp-part-stock mmpp-part-group">
+                        <td class="mmpp-part-name">
+                            <button type="button"
+                                    class="btn btn-link mmpp-part-group-toggle"
+                                    title="{{ _('Show the single entries') }}"
+                                    data-bind="click: $parent.toggleGroup, attr: {'aria-expanded': open ? 'true' : 'false'}">
+                                <i class="fas"
+                                   data-bind="css: open ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
+                                <span class="badge mmpp-part-quantity-badge"
+                                      data-bind="text: quantityText"></span>
+                                <span class="mmpp-part-title"
+                                      data-bind="text: name"></span>
+                            </button>
+                            <span class="mmpp-part-ref muted"
+                                  data-bind="visible: ref, text: ref, attr: {title: ref}"></span>
+                            <span class="mmpp-part-where">
+                                <span class="label label-info mmpp-part-status"
+                                      data-bind="text: statusText"></span>
+                                <span class="muted" data-bind="text: numbers"></span>
+                            </span>
+                        </td>
+                        <td></td>
+                        <td class="mmpp-task-actions"
+                            data-bind="visible: $root.canManage">
+                            <button class="btn btn-mini btn-primary"
+                                    data-bind="click: $parent.installFromGroup"
+                                    title="{{ _('Install one at a place, from the oldest entry') }}">
+                                <i class="fas fa-right-to-bracket"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    <!-- /ko -->
+                    <!-- ko ifnot: group -->
+                    <tr data-bind="css: 'mmpp-part-' + status + (member ? ' mmpp-part-member' : '')">
                         <td class="mmpp-part-name">
                             <span class="mmpp-part-number"
                                   data-bind="text: number"></span>
+                            <span class="badge mmpp-part-quantity-badge"
+                                  data-bind="visible: quantityText, text: quantityText"></span>
                             <span class="mmpp-part-title" data-bind="text: name"></span>
                             <i class="fas fa-circle-info muted"
                                data-bind="visible: notes, attr: {title: notes}"></i>
@@ -364,6 +400,11 @@
                                     title="{{ _('Edit') }}">
                                 <i class="fas fa-pencil"></i>
                             </button>
+                            <button class="btn btn-mini"
+                                    data-bind="click: $parent.showCopy"
+                                    title="{{ _('Copy to a new part') }}">
+                                <i class="fas fa-copy"></i>
+                            </button>
                             <button class="btn btn-mini btn-danger"
                                     data-bind="click: $parent.deletePart"
                                     title="{{ _('Delete') }}">
@@ -432,6 +473,7 @@
                             </div>
                         </td>
                     </tr>
+                    <!-- /ko -->
                     <!-- /ko -->
                     <!-- /ko -->
                 </tbody>
@@ -1225,6 +1267,20 @@
                     </div>
                 </div>
                 <!-- /ko -->
+                <div class="control-group" data-bind="visible: takesQuantity">
+                    <label class="control-label"
+                           for="mmpp_part_quantity">{{ _("Quantity") }}</label>
+                    <div class="controls">
+                        <input type="number"
+                               id="mmpp_part_quantity"
+                               class="input-mini"
+                               min="1"
+                               max="999"
+                               step="1"
+                               data-bind="textInput: quantity">
+                        <span class="help-block">{{ _("Equal spares in stock. Installing takes one out as a part with its own number; price and expected life are per piece.") }}</span>
+                    </div>
+                </div>
                 <div class="control-group">
                     <label class="control-label"
                            for="mmpp_part_vendor">{{ _("Vendor") }}</label>

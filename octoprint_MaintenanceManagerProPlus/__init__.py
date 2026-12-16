@@ -908,7 +908,8 @@ class MaintenanceManagerProPlusPlugin(
             self._identifier, {"tasks": self.tasksPayload(states)}
         )
         mqttService = getattr(self, "mqttService", None)
-        if mqttService is not None:
+        # Tasks not loaded yet are no empty list: MQTT keeps the last one until then.
+        if mqttService is not None and self.taskService.loaded:
             mqttService.noteTasks(states, immediate)
 
     def push_changed_tasks(self, values):

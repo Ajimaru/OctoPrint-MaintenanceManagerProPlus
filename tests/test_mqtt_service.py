@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 from test_mqtt_core import Clock, FakeManager, FakeMqtt
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.services import MqttService as service_module
 from octoprint_MaintenanceManagerProPlus.services.MqttService import MqttService
 from octoprint_MaintenanceManagerProPlus.utils import mqttcore
@@ -216,6 +217,24 @@ def test_discovery_waits_for_the_task_states(mqtt, clock):
     message = sentTo(mqtt, BASE + "/tasks")[-1]
     assert message["tasks"]["1"]["name"] == "Nozzle"
     assert mqtt.retained[BASE + "/status"] == "online"
+
+
+def test_an_unusable_database_costs_the_due_dates_only(mqtt, clock, caplog):
+    plugin, service = make(mqtt, clock)
+    settle(service, clock)
+
+    def forecasts(states):
+        raise DatabaseUnavailable("connecting")
+
+    plugin.taskService.forecasts = forecasts
+    service.noteTasks([task(1, "Nozzle")])
+    with caplog.at_level(logging.INFO):
+        service.tick()
+
+    message = sentTo(mqtt, BASE + "/tasks")[-1]
+    assert message["tasks"]["1"]["due_at"] is None
+    # Expected in that state, so no error with a traceback.
+    assert caplog.records == []
 
 
 def test_heater_entities_follow_the_counters(mqtt, clock):

@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import fantime, hadiscovery, mqttpayloads
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import (
     DEFAULT_PREFIX,
@@ -324,6 +325,10 @@ class MqttService:
                 return
         try:
             forecasts = self._plugin.taskService.forecasts(states)
+        except DatabaseUnavailable as error:
+            # The database manager has logged its state; the due dates come back with it.
+            self._logger.debug("No due dates for the tasks: %s", error)
+            forecasts = {}
         except Exception:
             self._logger.exception("Working out when the tasks fall due failed")
             forecasts = {}

@@ -778,6 +778,28 @@ NOZZLE = {
 }
 
 
+def test_tasks_not_loaded_yet_do_not_reach_mqtt(tmp_path):
+    mqtt = mock.Mock()
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt)
+    plugin.taskService.create({"name": "Nozzle", "intervalDays": 30})
+    database = plugin.taskService.database
+    database._status = "upgradeNeeded"
+    plugin.taskService = type(plugin.taskService)(database, plugin.trackingService)
+    plugin.taskService.initialize()
+
+    plugin.push_changed_tasks(plugin.trackingService.getCounters())
+
+    # An empty list would blank the task sensors in Home Assistant.
+    mqtt.noteTasks.assert_not_called()
+
+    database._status = "ok"
+    plugin.taskService.initialize()
+    plugin.push_changed_tasks(plugin.trackingService.getCounters())
+
+    states = mqtt.noteTasks.call_args.args[0]
+    assert [state["name"] for state in states] == ["Nozzle"]
+
+
 def test_a_task_is_added_listed_and_pushed(tmp_path):
     plugin = make_task_plugin(tmp_path)
 

@@ -842,6 +842,43 @@
     font-weight: bold;
 }
 
+/* Two rows of buttons, so long counters keep the table inside the tab. */
+.mmpp-part-table .mmpp-task-actions {
+    width: 92px;
+    white-space: normal;
+}
+
+.mmpp-part-table .mmpp-task-actions .btn {
+    margin: 2px 0;
+}
+
+.mmpp-part-table .mmpp-part-quantity-badge {
+    margin-right: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* A group of equal spares: its name opens the entries, set in below it. */
+.mmpp-part-table .mmpp-part-group-toggle {
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    text-decoration: none;
+}
+
+.mmpp-part-table .mmpp-part-group-toggle:hover .mmpp-part-title,
+.mmpp-part-table .mmpp-part-group-toggle:focus .mmpp-part-title {
+    text-decoration: underline;
+}
+
+.mmpp-part-table .mmpp-part-group-toggle .fas {
+    width: 1em;
+    font-size: 80%;
+}
+
+.mmpp-part-table tr.mmpp-part-member > td.mmpp-part-name {
+    padding-left: 24px;
+}
+
 /* One line; the full part number or link and the plate types show on hover. */
 .mmpp-part-table .mmpp-part-plate,
 .mmpp-part-table .mmpp-part-ref,

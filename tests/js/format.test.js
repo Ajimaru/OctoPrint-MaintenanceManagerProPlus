@@ -1909,6 +1909,56 @@ test("the parts table lists installed parts, then spares, then retired ones", ()
     assert.deepEqual(numbers("stock"), ["#2"]);
 });
 
+const SPARES = [
+    {id: 4, name: "Nozzle 0.4", ref: "E3D", status: "installed", place: "tool0"},
+    {id: 5, name: "Nozzle 0.4", ref: "E3D", status: "stock", quantity: 4, price: 12.9},
+    {id: 6, name: "Belt", ref: "", status: "stock", quantity: 2},
+    {id: 7, name: "nozzle 0.4 ", ref: "e3d", status: "stock"},
+    // Used, another part number, a plate and a retired one: rows of their own.
+    {id: 8, name: "Nozzle 0.4", ref: "E3D", status: "stock", periods: [{to: 1}]},
+    {id: 9, name: "Nozzle 0.4", ref: "CHT", status: "stock"},
+    {id: 10, name: "Belt", ref: "", status: "stock", bedTypes: ["Cool Plate"]},
+    {id: 11, name: "Belt", ref: "", status: "retired"}
+];
+
+function spareRows(open) {
+    const options = {labels: PART_LABELS, locale: "en", units: {}, currency: "€"};
+    return format.groupPartRows(format.partRows(SPARES, {}, options, "all"), open);
+}
+
+test("equal unused spares share a group row that opens", () => {
+    const rows = spareRows({});
+    assert.deepEqual(
+        rows.map((row) => (row.group ? row.numbers : row.number)),
+        ["#4", "#5, #7", "#6", "#8", "#9", "#10", "#11"]
+    );
+    const group = rows[1];
+    assert.equal(group.quantityText, "5×");
+    assert.equal(group.first.id, 5);
+    assert.equal(group.open, false);
+
+    const open = spareRows({[group.key]: true});
+    assert.equal(open[1].open, true);
+    assert.deepEqual(
+        open.slice(2, 4).map((row) => [row.number, row.member, row.quantityText]),
+        [
+            ["#5", true, "4×"],
+            ["#7", true, ""]
+        ]
+    );
+    assert.deepEqual(format.groupPartRows([], {}), []);
+});
+
+test("an entry with several pieces shows them and its price per piece", () => {
+    const options = {labels: PART_LABELS, locale: "en", units: {}, currency: "€"};
+    const row = format.partRows([SPARES[1]], {}, options, "all")[0];
+    assert.equal(row.quantityText, "4×");
+    assert.match(row.purchaseText, /12\.90.* each$/);
+    assert.equal(format.stockTitle(SPARES[1], {}), "#5 Nozzle 0.4 (4 in stock)");
+    assert.equal(format.stockTitle(SPARES[0], {}), "#4 Nozzle 0.4");
+    assert.equal(format.partQuantity({quantity: null}), 1);
+});
+
 test("pushed totals replace the loaded ones", () => {
     const rows = partRows("installed", {3: {printTime: 7200, extrusion: 2000}});
     assert.equal(rows[0].metrics[1].text, "2.000 m");
@@ -1916,6 +1966,9 @@ test("pushed totals replace the loaded ones", () => {
 
 test("every part row has every field the template binds", () => {
     const fields = [
+        "group",
+        "member",
+        "quantityText",
         "number",
         "name",
         "notes",

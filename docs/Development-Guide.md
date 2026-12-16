@@ -139,6 +139,11 @@ flowchart LR
   (`deleted` set), so its number is never given again. A swap writes both parts, moves the
   tasks on the old part (`reference` 0) and, from *Done*, the task and its history entry
   (`partSwap` column of `mmpp_maintenancelogmodel`) in one transaction.
+- **Part quantity** (database scheme 21): `quantity` in `mmpp_partmodel`, above 1 only for a
+  part never installed that is no build plate (`utils/parts.quantityErrors`). Installing from
+  such an entry, also with a *Done* swap, lowers it by one and creates the installed piece as
+  a new part (`PartService._planEnter`) in one transaction. MQTT, the print report and the
+  task counters only know installed or used parts, so they are always one piece.
 - **Part prices** (database scheme 18): `vendor`, `purchasedAt` (Unix time), `price`,
   `lifetime` and `lifetimeMetric` in `mmpp_partmodel`. The expected life is stored in the
   metric's raw unit (seconds, millimetres, count). `utils/parts.wearCost` spreads the
@@ -431,7 +436,10 @@ dropped) and `POST /parts/<id>/remove` with
 the old one's name, `ref`, vendor, price and expected life) and `outTo`; the history entry keeps it as `partSwap`
 (`place`, `outTo`, `out` and `in` with `id` and `name`). Each part change answers with
 the parts as `GET /parts`; invalid input or a state that does not allow it gives `400`, an
-unknown part `404`, unreadable stored counters `409`. Parts carry `bedTypes`, the slicer
+unknown part `404`, unreadable stored counters `409`. Parts carry `quantity`, the pieces of
+an unused entry: `POST` and `PUT /parts` take a whole number from 1 to 999 (a `PUT` without it
+keeps it); `install` and a *done* `swap` take one piece from an entry with several, which gets
+a new `id`. Parts carry `bedTypes`, the slicer
 plate types of a build plate; `POST` and `PUT /parts` take them (a `PUT` without them keeps
 them), and `GET /parts` adds `knownBedTypes`, the plate types of OrcaSlicer and Bambu Studio.
 Parts also carry `guides`, guide ids like a task's; `POST` and `PUT /parts` take them (a

@@ -285,6 +285,30 @@ def test_a_new_part_is_checked():
     assert error.value.messages == ["The installation date lies in the future"]
 
 
+@pytest.mark.parametrize("value", [0, 1000, -1, 1.5, True, "3", ""])
+def test_a_quantity_is_a_whole_number(value):
+    with pytest.raises(PartValidationError) as error:
+        parts.validatePart({"name": "x", "quantity": value})
+    assert error.value.messages == ["The quantity must be a whole number from 1 to 999"]
+
+
+def test_a_quantity_is_one_for_a_new_part_and_kept_by_an_edit_without_it():
+    assert parts.validatePart({"name": "x"}, isNew=True)["quantity"] == 1
+    assert parts.validatePart({"name": "x", "quantity": 5})["quantity"] == 5
+    assert "quantity" not in parts.validatePart({"name": "x"})
+
+
+def test_only_unused_parts_that_are_no_plates_take_a_quantity():
+    spare = {"status": "stock", "quantity": 3, "periods": [], "bedTypes": []}
+    assert parts.quantityErrors(spare) == []
+    assert parts.quantityErrors({**spare, "status": "retired"}) == []
+    assert parts.quantityErrors({**spare, "status": "installed"})
+    assert parts.quantityErrors({**spare, "periods": [{"place": "bed"}]})
+    assert parts.quantityErrors({**spare, "bedTypes": ["Cool Plate"]})
+    used = {"status": "installed", "quantity": 1, "periods": [{}], "bedTypes": ["x"]}
+    assert parts.quantityErrors(used) == []
+
+
 def test_an_edit_takes_no_place():
     fields = parts.validatePart({"name": "Belt", "place": "axisX"})
     assert "place" not in fields

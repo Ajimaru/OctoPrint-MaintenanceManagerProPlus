@@ -209,6 +209,109 @@ test("a new part goes to stock or is installed since a date", async () => {
     assert.ok(calls.some((call) => call[0] === "changed"));
 });
 
+test("a quantity goes with new spares and with a changed one", () => {
+    const {parts, calls} = make();
+    const spares = {id: 5, name: "Wiper", ref: "", status: "stock", quantity: 5};
+    parts.apply({parts: [spares, PARTS[0]]});
+
+    parts.showEditor(null);
+    assert.equal(parts.editor.takesQuantity(), true);
+    parts.editor.quantity("4");
+    assert.equal(parts.editorRequest().quantity, 4);
+    parts.editor.quantity("1.5");
+    assert.equal(parts.editorRequest().quantity, "1.5");
+    parts.editor.installed(true);
+    assert.equal(parts.editor.takesQuantity(), false);
+    assert.ok(!("quantity" in parts.editorRequest()));
+    parts.editor.installed(false);
+    parts.editor.plate(true);
+    assert.ok(!("quantity" in parts.editorRequest()));
+
+    // Unchanged it is not sent: another browser may have installed one meanwhile.
+    parts.showEditor(spares);
+    assert.equal(parts.editor.quantity(), "5");
+    assert.ok(!("quantity" in parts.editorRequest()));
+    parts.editor.quantity("6");
+    assert.equal(parts.editorRequest().quantity, 6);
+    // Made a plate, the pieces stay in sight to be lowered.
+    parts.editor.plate(true);
+    assert.equal(parts.editor.takesQuantity(), true);
+
+    parts.showEditor(PARTS[0]);
+    assert.equal(parts.editor.takesQuantity(), false);
+
+    parts.deletePart(spares);
+    assert.ok(calls.some((call) => call[0] === "remove" && call[1] === 5));
+});
+
+test("a copy is a new part with the data of the old one", async () => {
+    const {parts, calls} = make();
+    const source = {
+        id: 7,
+        name: "Nozzle 0.6",
+        ref: "E3D",
+        status: "installed",
+        place: "tool0",
+        notes: "hard",
+        notesDelta: "delta",
+        guides: [2],
+        vendor: "Shop",
+        purchasedAt: 1700000000,
+        price: 24.9,
+        lifetime: 5000.4,
+        lifetimeMetric: "extrusion",
+        metrics: ["extrusion"],
+        periods: [{place: "tool0"}]
+    };
+    parts.apply({parts: [source]});
+
+    parts.showCopy(parts.rows()[0]);
+
+    assert.equal(parts.editor.title(), "Copy #7 Nozzle 0.6");
+    assert.equal(parts.editor.isNew(), true);
+    assert.equal(parts.editor.takesQuantity(), true);
+    assert.ok(calls.some((call) => call[0] === "notes" && call[2] === "delta"));
+    const data = parts.editorRequest();
+    assert.equal(data.name, "Nozzle 0.6");
+    assert.equal(data.ref, "E3D");
+    assert.deepEqual(data.guides, [2]);
+    assert.equal(data.vendor, "Shop");
+    assert.equal(data.price, 24.9);
+    assert.equal(data.lifetime, 5000.4);
+    assert.equal(data.purchasedAt, null);
+    assert.ok(!("place" in data));
+    await parts.saveEditor();
+    assert.ok(calls.some((call) => call[0] === "create"));
+
+    // The next empty dialog is no copy.
+    parts.showEditor(null);
+    assert.equal(parts.editor.title(), "Add part");
+    assert.equal(parts.editor.name(), "");
+});
+
+test("a group of equal spares opens and installs from its oldest entry", () => {
+    const {parts, modals} = make();
+    parts.apply({
+        parts: [
+            {id: 5, name: "Wiper", ref: "", status: "stock", quantity: 5},
+            {id: 6, name: "Wiper", ref: "", status: "stock", quantity: 2}
+        ]
+    });
+    assert.equal(parts.groupedRows().length, 1);
+    parts.toggleGroup(parts.groupedRows()[0]);
+    assert.equal(parts.groupedRows().length, 3);
+
+    parts.installFromGroup(parts.groupedRows()[0]);
+    assert.equal(parts.install.partId(), 5);
+    assert.deepEqual(modals.pop(), ["install", "show"]);
+    assert.deepEqual(
+        parts.install.spareOptions().map((option) => option.text),
+        ["#5 Wiper (5 in stock)", "#6 Wiper (2 in stock)"]
+    );
+    parts.toggleGroup(parts.groupedRows()[0]);
+    assert.equal(parts.groupedRows().length, 1);
+});
+
 test("a build plate sends its plate types, known ones first", () => {
     const {parts} = make();
     parts.apply({knownBedTypes: ["Cool Plate", "Textured PEI Plate"]});

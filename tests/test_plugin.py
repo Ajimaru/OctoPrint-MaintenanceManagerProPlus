@@ -2054,6 +2054,20 @@ def test_parts_are_added_installed_and_listed(tmp_path):
     assert [part["name"] for part in listed["parts"]] == ["Nozzle"]
 
 
+def test_spares_are_added_with_a_quantity(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    added = call(plugin, "createPart", "POST", {"name": "Nozzle", "quantity": 3})
+    assert added.status_code == 201
+    assert added.get_json()["parts"][0]["quantity"] == 3
+    body = call(plugin, "installPart", "POST", {"place": "tool0"}, partId=1).get_json()
+    assert [part["quantity"] for part in body["parts"]] == [2, 1]
+    refused = call(
+        plugin, "updatePart", "PUT", {"name": "Nozzle", "quantity": 2}, partId=2
+    )
+    assert refused.status_code == 400
+
+
 def test_part_changes_need_the_manage_permission(tmp_path):
     plugin = make_part_plugin(tmp_path, canManage=False)
 

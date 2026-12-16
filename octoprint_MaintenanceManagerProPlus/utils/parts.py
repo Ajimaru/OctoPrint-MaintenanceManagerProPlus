@@ -6,6 +6,9 @@ moment (flat, as utils/tasks.py triggerValues gives them) and, once closed, what
 place counted meanwhile. A part's totals add up the periods, wherever they were, by
 metric: print time, heater time, extrusion, travel, fan time and the change counts.
 Tasks count on them as "part:<id>:<metric>".
+
+Unused parts of one kind can be one entry with a quantity; installing from it splits one
+piece off as a part of its own.
 """
 
 import math
@@ -72,6 +75,22 @@ BED_TYPES_MAX = 10
 BED_TYPE_MAX_LENGTH = 60
 VENDOR_MAX_LENGTH = 100
 PRICE_MAX = 1000000.0
+QUANTITY_MAX = 999
+# What a piece taken from a stock entry has in common with the others.
+SPLIT_FIELDS = (
+    "name",
+    "ref",
+    "notes",
+    "notesDelta",
+    "notesHtml",
+    "bedTypes",
+    "guides",
+    "vendor",
+    "purchasedAt",
+    "price",
+    "lifetime",
+    "lifetimeMetric",
+)
 
 
 class PartValidationError(ValueError):
@@ -392,6 +411,33 @@ def jobPartsCost(entries):
     return round(sum(costs), 4) if costs else None
 
 
+# ~~ quantity
+
+
+def partQuantity(part):
+    """The pieces of a part entry, at least one."""
+    return max(int(part.get("quantity") or 1), 1)
+
+
+def quantityErrors(part):
+    """Why a part (as it would be stored) cannot have its quantity; empty if it can.
+
+    Only unused parts are alike; a build plate is found by its number.
+    """
+    if partQuantity(part) == 1:
+        return []
+    if part.get("status") == INSTALLED or part.get("periods"):
+        return ["Only a part never installed takes a quantity above 1"]
+    if part.get("bedTypes"):
+        return ["A build plate takes no quantity above 1; add each plate on its own"]
+    return []
+
+
+def splitPart(part):
+    """One piece of a stock entry as a new part, without where it goes."""
+    return {**{name: part.get(name) for name in SPLIT_FIELDS}, "quantity": 1}
+
+
 # ~~ costs
 
 
@@ -446,8 +492,8 @@ def writtenOff(part, totals):
 
 
 def validatePart(data, places=None, now=None, isNew=False, guides=None):
-    """Checks a submitted part; returns name, ref, the note fields, bedTypes, guides
-    and the purchase fields (validatePurchase).
+    """Checks a submitted part; returns name, ref, the note fields, bedTypes, guides,
+    quantity and the purchase fields (validatePurchase).
 
     A new part also takes where it goes: place (None keeps it in stock) and
     installedAt, the Unix time it was installed (defaults to now, never later).
@@ -488,6 +534,8 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
         fields["bedTypes"] = validateBedTypes(data.get("bedTypes"), errors)
     if isNew or "guides" in data:
         fields["guides"] = validateGuideIds(data.get("guides"), errors, guides)
+    if isNew or "quantity" in data:
+        fields["quantity"] = validateQuantity(data.get("quantity"), errors)
     fields.update(validatePurchase(data, isNew, now, errors))
     if isNew:
         place = data.get("place") or None
@@ -511,6 +559,22 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
     if errors:
         raise PartValidationError(errors)
     return fields
+
+
+def validateQuantity(value, errors):
+    """The pieces of a part entry: a whole number, 1 when missing."""
+    if value is None:
+        return 1
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, numbers.Integral)
+        or not 1 <= value <= QUANTITY_MAX
+    ):
+        errors.append(
+            "The quantity must be a whole number from 1 to {}".format(QUANTITY_MAX)
+        )
+        return 1
+    return int(value)
 
 
 def validatePurchase(data, isNew, now, errors):

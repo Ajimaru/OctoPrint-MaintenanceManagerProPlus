@@ -24,7 +24,7 @@ from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
 from octoprint_MaintenanceManagerProPlus.utils import dbbackend
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from tests.test_database_external import make_local_data
-from tests.test_database_manager import TASK, VALUES
+from tests.test_database_manager import PART, TASK, VALUES
 
 URL = os.environ.get("MMPP_TEST_MYSQL")
 
@@ -230,4 +230,23 @@ def test_dump_reads_task_and_log_in_one_snapshot(tmp_path, settings, monkeypatch
     dump = k9.dump()
     assert k9.loadLog()[0]["note"] == "during dump"
     assert "during dump" not in dump
+    k9.close()
+
+
+def test_an_upgrade_adds_the_part_quantity(tmp_path, settings):
+    first = manager(tmp_path, settings)
+    first.createPart(PART)
+    first.close()
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        database.execute_sql("ALTER TABLE `mmpp_partmodel` DROP COLUMN `quantity`")
+        PluginMetaDataModel.update(value="20").bind(database).execute()
+    database.close()
+    k9 = manager(tmp_path, settings)
+    assert k9.status == STATUS_UPGRADE_NEEDED
+
+    k9.upgradeExternalScheme()
+
+    assert k9.loadParts()[0]["quantity"] == 1
+    assert k9.createPart({**PART, "quantity": 5})["quantity"] == 5
     k9.close()

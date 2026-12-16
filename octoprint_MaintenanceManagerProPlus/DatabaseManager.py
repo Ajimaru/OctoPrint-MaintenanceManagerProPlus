@@ -56,7 +56,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, trigger
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 20
+CURRENT_DATABASE_SCHEME_VERSION = 21
 
 MODELS = [
     PluginMetaDataModel,
@@ -116,6 +116,8 @@ SCHEME_17_PART_COLUMNS = ("guides",)
 SCHEME_18_PART_COLUMNS = ("vendor", "purchasedAt", "price", "lifetime", "lifetimeMetric")
 # The user who marked a task done, added by scheme 19.
 SCHEME_19_LOG_COLUMNS = ("user",)
+# The pieces of a part in stock, added by scheme 21.
+SCHEME_21_PART_COLUMNS = ("quantity",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -129,6 +131,7 @@ PART_FIELDS = (
     "notesHtml",
     "status",
     "place",
+    "quantity",
     "periods",
     "bedTypes",
     "guides",
@@ -1906,6 +1909,7 @@ class DatabaseManager:
             17: self._upgradeFrom17To18,
             18: self._upgradeFrom18To19,
             19: self._upgradeFrom19To20,
+            20: self._upgradeFrom20To21,
         }
 
     def _upgradeScheme(self, fromVersion, row):
@@ -2098,6 +2102,10 @@ class DatabaseManager:
     def _upgradeFrom19To20(self):
         # The instance table of a shared database is new; create_tables has made it.
         pass
+
+    def _upgradeFrom20To21(self):
+        # The pieces of a part in stock; parts stored before are one piece each.
+        self._addMissingColumns(PartModel, SCHEME_21_PART_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

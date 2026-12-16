@@ -595,3 +595,144 @@ def test_a_new_part_from_a_done_swap_takes_the_purchase_data(make):
     assert (new["vendor"], new["price"]) == ("Shop", 20.0)
     assert (new["lifetime"], new["lifetimeMetric"]) == (7200.0, "printTime")
     assert new["purchasedAt"] is None
+
+
+# ~~ quantity
+
+SPARES = {
+    "name": "Nozzle 0.4",
+    "ref": "E3D",
+    "quantity": 3,
+    "vendor": "Shop",
+    "purchasedAt": NOW - 20 * DAY,
+    "price": 10,
+    "lifetime": 7200,
+    "lifetimeMetric": "printTime",
+}
+
+
+def test_installing_from_several_spares_splits_one_off(make, tracking):
+    parts, _ = make()
+    parts.create(SPARES)
+
+    parts.install(1, {"place": "tool0"})
+
+    stock, installed = parts.info()
+    assert (stock["id"], stock["status"], stock["quantity"]) == (1, "stock", 2)
+    assert stock["periods"] == []
+    assert (installed["id"], installed["status"], installed["quantity"]) == (
+        2,
+        "installed",
+        1,
+    )
+    for name in ("name", "ref", "vendor", "purchasedAt", "price", "lifetime"):
+        assert installed[name] == stock[name]
+    tracking.add(printTime=7200)
+    assert parts.info()[1]["totals"]["printTime"] == 3600
+    assert parts.info()[0]["totals"] == {}
+    # A restart reads the same.
+    assert [part["quantity"] for part in make()[0].records()] == [2, 1]
+
+
+def test_the_last_spare_is_installed_itself(make):
+    parts, _ = make()
+    parts.create({**SPARES, "quantity": 2})
+    parts.install(1, {"place": "tool0"})
+    parts.install(1, {"place": "tool1"})
+
+    assert [(p["id"], p["place"], p["quantity"]) for p in parts.records()] == [
+        (1, "tool1", 1),
+        (2, "tool0", 1),
+    ]
+
+
+def test_a_split_spare_replaces_a_part_and_takes_its_tasks(make):
+    parts, tasks = make()
+    parts.create({"name": "Nozzle 0.4", "place": "tool0"})
+    parts.create(SPARES)
+    tasks.create({"name": "Swap", "counter": "part:1:extrusion", "interval": 500})
+
+    parts.install(2, {"place": "tool0", "replaces": 1})
+
+    assert parts.get(1)["status"] == "retired"
+    assert parts.get(2)["quantity"] == 2
+    assert parts.get(3)["place"] == "tool0"
+    assert tasks.states()[0]["counter"] == "part:3:extrusion"
+    assert parts.info()[0]["periods"][0]["replacedBy"] == 3
+
+
+def test_a_split_spare_can_be_installed_since_a_past_day(make, tmp_path, monkeypatch):
+    parts, _ = make()
+    parts.create(SPARES)
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 600.0})
+
+    parts.install(1, {"place": "tool0", "installedAt": NOW - 5 * DAY})
+
+    assert parts.get(1)["quantity"] == 2
+    installed = parts.info()[1]
+    assert installed["installedAt"] == NOW - 5 * DAY
+    assert installed["totals"]["printTime"] == 3000.0
+
+
+def test_done_with_one_of_several_spares_logs_the_new_part(make):
+    parts, tasks = make()
+    parts.create({"name": "Nozzle 0.4", "place": "tool0"})
+    parts.create(SPARES)
+    task = tasks.create({"name": "Swap", "counter": "part:1:printTime", "interval": 9})
+
+    with parts.writing():
+        done, result = tasks.markDoneWithSwap(
+            task["id"], {}, payload, parts, {"out": 1, "in": 2}
+        )
+        parts.applyResult(result)
+
+    assert parts.get(2)["quantity"] == 2
+    assert parts.get(3)["status"] == "installed"
+    assert done["counter"] == "part:3:printTime"
+    assert tasks.log()[0]["partSwap"]["in"] == {"id": 3, "name": "Nozzle 0.4"}
+
+
+def test_a_failed_split_changes_nothing(make):
+    parts, _ = make()
+    parts.create(SPARES)
+    with mock.patch.object(
+        parts._database, "_createPart", side_effect=RuntimeError("disk full")
+    ):
+        with pytest.raises(RuntimeError):
+            parts.install(1, {"place": "tool0"})
+
+    assert parts.get(1)["quantity"] == 3
+    assert [part["quantity"] for part in make()[0].records()] == [3]
+
+
+def test_the_quantity_can_be_changed_while_unused(make):
+    parts, _ = make()
+    parts.create(SPARES)
+    assert parts.update(1, {"name": "Nozzle 0.4"})["quantity"] == 3
+    assert parts.update(1, {"name": "Nozzle 0.4", "quantity": 7})["quantity"] == 7
+    with pytest.raises(PartStateError):
+        parts.update(1, {"name": "Nozzle 0.4", "bedTypes": ["Cool Plate"]})
+
+    parts.create({"name": "Belt", "place": "axisX"})
+    with pytest.raises(PartStateError):
+        parts.update(2, {"name": "Belt", "quantity": 2})
+    parts.remove(2, {"to": "stock"})
+    with pytest.raises(PartStateError):
+        parts.update(2, {"name": "Belt", "quantity": 2})
+
+
+def test_a_new_installed_part_or_plate_is_one_piece(make):
+    parts, _ = make()
+    with pytest.raises(PartStateError):
+        parts.create({**SPARES, "place": "tool0"})
+    with pytest.raises(PartStateError):
+        parts.create({**SPARES, "bedTypes": ["Cool Plate"]})
+    assert parts.records() == []
+
+
+def test_an_entry_with_several_pieces_is_not_swapped_in_as_a_plate(make, tracking):
+    parts, _ = make()
+    parts.create(SPARES)
+    with pytest.raises(PartStateError):
+        parts.swapPlate(1, tracking.getCounters(), NOW)
+    assert parts.get(1)["quantity"] == 3

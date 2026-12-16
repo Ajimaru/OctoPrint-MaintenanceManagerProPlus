@@ -1351,6 +1351,7 @@ PART = {
     "notesHtml": "",
     "status": "installed",
     "place": "tool0",
+    "quantity": 1,
     "periods": [
         {"place": "tool0", "from": 1.0, "to": None, "baseline": {"printTime": 5}}
     ],
@@ -1738,6 +1739,32 @@ def test_a_scheme_18_database_gets_the_log_user_column(tmp_path, caplog):
     assert manager.loadLog()[0]["user"] is None
     manager.markTaskDone(taskId, {}, entry("new", user="alice"), {})
     assert [e["user"] for e in manager.loadLog()] == ["alice", None]
+    manager.close()
+
+
+def test_a_scheme_20_database_gets_the_part_quantity(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.createPart(PART)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN quantity")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='20' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
+    assert stored(manager.loadParts()[0]) == PART
+    spare = {**PART, "status": "stock", "place": None, "periods": [], "quantity": 5}
+    assert manager.createPart(spare)["quantity"] == 5
     manager.close()
 
 

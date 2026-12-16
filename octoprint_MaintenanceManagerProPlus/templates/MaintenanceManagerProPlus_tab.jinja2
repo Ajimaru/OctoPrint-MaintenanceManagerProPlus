@@ -348,6 +348,8 @@
                                   data-bind="visible: purchaseText, text: purchaseText, attr: {title: purchaseText}"></span>
                             <span class="mmpp-part-wear muted"
                                   data-bind="visible: wearText, text: wearText"></span>
+                            <span class="mmpp-part-spares muted"
+                                  data-bind="visible: sparesText, text: sparesText"></span>
                             <button type="button"
                                     class="btn btn-link mmpp-part-history-toggle"
                                     data-bind="visible: historyCount > 0, click: $parent.toggleHistory, attr: {'aria-expanded': $parent.isExpanded($data) ? 'true' : 'false'}">
@@ -1255,6 +1257,41 @@
                         </select>
                     </div>
                 </div>
+                <!-- /ko -->
+                <div class="control-group" data-bind="visible: takesPieces">
+                    <label class="control-label"
+                           for="mmpp_part_pieces">{{ _("Installed pieces") }}</label>
+                    <div class="controls">
+                        <input type="number"
+                               id="mmpp_part_pieces"
+                               class="input-mini"
+                               step="1"
+                               data-bind="textInput: pieces, attr: {min: leastPieces}">
+                        <span class="help-block">
+                            <span data-bind="visible: isNew">{{ _("How many of this part are in the printer at the same time. Each piece becomes a part with its own number, place and counters.") }}</span>
+                            <span data-bind="visible: !isNew()">{{ _("Installed parts with the same name and part number. A higher number adds further ones; remove a piece in the parts list.") }}</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: placesMore">
+                    <label class="control-label">{{ _("Further pieces at") }}</label>
+                    <div class="controls" data-bind="foreach: morePlaces">
+                        <select class="input-xlarge mmpp-part-more-place"
+                                aria-label="{{ _('Further pieces at') }}"
+                                data-bind="options: $root.parts.placeOptions, optionsText: 'text', optionsValue: 'value', value: place">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: takesMoreDate">
+                    <label class="control-label"
+                           for="mmpp_part_more_installed_on">{{ _("Further pieces since") }}</label>
+                    <div class="controls">
+                        <input type="date"
+                               id="mmpp_part_more_installed_on"
+                               class="input-medium"
+                               data-bind="value: moreInstalledOn, attr: {max: today}">
+                    </div>
+                </div>
                 <div class="control-group" data-bind="visible: installed">
                     <label class="control-label"
                            for="mmpp_part_installed_on">{{ _("Installed on") }}</label>
@@ -1266,7 +1303,6 @@
                         <span class="help-block">{{ _("A past date counts from that day's stored counters; a date before the tracking started counts everything since then.") }}</span>
                     </div>
                 </div>
-                <!-- /ko -->
                 <div class="control-group" data-bind="visible: takesQuantity">
                     <label class="control-label"
                            for="mmpp_part_quantity">{{ _("Quantity") }}</label>
@@ -1279,6 +1315,23 @@
                                step="1"
                                data-bind="textInput: quantity">
                         <span class="help-block">{{ _("Equal spares in stock. Installing takes one out as a part with its own number; price and expected life are per piece.") }}</span>
+                    </div>
+                </div>
+                <div class="control-group" data-bind="visible: takesSpares">
+                    <label class="control-label"
+                           for="mmpp_part_spares">{{ _("Spares in stock") }}</label>
+                    <div class="controls">
+                        <input type="number"
+                               id="mmpp_part_spares"
+                               class="input-mini"
+                               min="0"
+                               max="999"
+                               step="1"
+                               data-bind="textInput: spares, disable: sparesLocked">
+                        <span class="help-block">
+                            <span data-bind="visible: !sparesLocked()">{{ _("Unused spares with the same name and part number; installed parts do not count. At 0 only the entry in stock is deleted, this part stays.") }}</span>
+                            <span data-bind="visible: sparesLocked">{{ _("These spares are in several entries. Change the quantity of an entry in the parts list.") }}</span>
+                        </span>
                     </div>
                 </div>
                 <div class="control-group">

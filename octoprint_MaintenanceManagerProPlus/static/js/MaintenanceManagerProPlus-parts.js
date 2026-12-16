@@ -14,6 +14,8 @@
     var STOCK = "stock";
     var RETIRED = "retired";
     var NEW_PART = "new";
+    // Pieces installed in one go; the server takes no more.
+    var MORE_PIECES_MAX = 19;
 
     function identity(text) {
         return text;
@@ -126,6 +128,30 @@
             return "bed";
         }
         return values[0] || "";
+    }
+
+    /**
+     * Where the next piece of a part goes: pieces at a tool head take the following
+     * heads, around to the first, that have none yet; others go where the first is.
+     */
+    function nextPlace(first, taken, places) {
+        var heads = (places || [])
+            .map(function (option) {
+                return option.value;
+            })
+            .filter(isToolHead);
+        var start = heads.indexOf(first) + 1;
+        var free = heads
+            .slice(start)
+            .concat(heads.slice(0, start))
+            .filter(function (head) {
+                return taken.indexOf(head) === -1;
+            });
+        return isToolHead(first) && free.length ? free[0] : first;
+    }
+
+    function isToolHead(place) {
+        return /^tool\d+$/.test(String(place));
     }
 
     // Plate types of OrcaSlicer and Bambu Studio, until the server sends its list.
@@ -396,6 +422,11 @@
             // Pieces in stock; only unused parts take more than one.
             quantity: ko.observable("1"),
             unused: ko.observable(true),
+            // Unused spares in stock of an installed or used part, also of a new one
+            // that is added installed; locked when they
+            // are in several entries.
+            spares: ko.observable("0"),
+            sparesLocked: ko.observable(false),
             ref: ko.observable(""),
             // A build plate: the slicer plate types it stands for.
             plate: ko.observable(false),
@@ -411,7 +442,13 @@
             lifetimeMetric: ko.observable("printTime"),
             installed: ko.observable(false),
             place: ko.observable(""),
+            // How many pieces are installed; each is a part. Those there are cannot
+            // get fewer here, the further ones have their places in morePlaces.
+            pieces: ko.observable("1"),
+            leastPieces: ko.observable(1),
+            morePlaces: ko.observableArray([]),
             installedOn: ko.observable(""),
+            moreInstalledOn: ko.observable(""),
             today: ko.observable(""),
             errors: ko.observableArray([]),
             saving: ko.observable(false)
@@ -433,6 +470,23 @@
             }
             return editor.unused() && (!editor.plate() || loadedQuantity() !== "1");
         });
+        self.editor.takesSpares = ko.pureComputed(function () {
+            var editor = self.editor;
+            return (
+                !editor.plate() &&
+                (editor.isNew() ? editor.installed() : !editor.unused())
+            );
+        });
+        self.editor.takesPieces = ko.pureComputed(function () {
+            return self.editor.installed() && !self.editor.plate();
+        });
+        self.editor.placesMore = ko.pureComputed(function () {
+            return self.editor.takesPieces() && self.editor.morePlaces().length > 0;
+        });
+        // A new part and its further pieces share a date; later ones have their own.
+        self.editor.takesMoreDate = ko.pureComputed(function () {
+            return !self.editor.isNew() && self.editor.placesMore();
+        });
         // A new build plate goes on the bed.
         self.editor.plate.subscribe(function (plate) {
             var hasBed = self.placeOptions().some(function (option) {
@@ -443,6 +497,51 @@
             }
         });
 
+        // The pieces as a number, null when it is none that can be saved.
+        function piecesWanted() {
+            var editor = self.editor;
+            var text = String(editor.pieces()).trim();
+            var count = /^\d+$/.test(text) ? Number(text) : 0;
+            var least = editor.leastPieces();
+            return count >= least && count <= least + MORE_PIECES_MAX ? count : null;
+        }
+
+        // One place for each further piece; those picked stay unless restart is set.
+        function fillPlaces(restart) {
+            var editor = self.editor;
+            var count = piecesWanted();
+            if (count === null) {
+                return;
+            }
+            var wanted = count - editor.leastPieces();
+            var rows = restart ? [] : editor.morePlaces().slice(0, wanted);
+            // A part renamed in the dialog still is of its kind as loaded.
+            var kind = self.find(editor.partId()) || {
+                name: editor.name(),
+                ref: editor.ref()
+            };
+            var taken = format.installedOf(self.parts(), kind).map(function (part) {
+                return part.place;
+            });
+            taken.push(editor.place());
+            rows.forEach(function (row) {
+                taken.push(row.place());
+            });
+            while (rows.length < wanted) {
+                var place = nextPlace(editor.place(), taken, self.placeOptions());
+                taken.push(place);
+                rows.push({place: ko.observable(place)});
+            }
+            editor.morePlaces(rows);
+        }
+
+        self.editor.pieces.subscribe(function () {
+            fillPlaces(false);
+        });
+        self.editor.place.subscribe(function () {
+            fillPlaces(true);
+        });
+
         // The life as loaded, kept when saved unchanged, so converting units does not
         // drift it.
         var loadedLife = null;
@@ -450,6 +549,41 @@
         // The quantity as loaded: sent only when changed, so an install in another
         // browser meanwhile is not undone.
         var loadedQuantity = ko.observable("1");
+        // The installation day as loaded, likewise.
+        var loadedInstalledOn = "";
+        // The number of spares as loaded, likewise.
+        var loadedSpares = "0";
+        // The number as typed, null until then.
+        var typedSpares = null;
+        var fillingSpares = false;
+
+        // Fills in the spares there are of a kind of part; a typed number stays.
+        function showSpares(part) {
+            var found = format.sparesOf(self.parts(), part);
+            var locked = found.entries.length > 1;
+            loadedSpares = String(found.count);
+            self.editor.sparesLocked(locked);
+            fillingSpares = true;
+            self.editor.spares(
+                locked || typedSpares === null ? loadedSpares : typedSpares
+            );
+            fillingSpares = false;
+        }
+
+        self.editor.spares.subscribe(function (value) {
+            if (!fillingSpares) {
+                typedSpares = value;
+            }
+        });
+
+        // A new part is of the kind typed so far; a renamed one keeps its spares.
+        [self.editor.name, self.editor.ref].forEach(function (field) {
+            field.subscribe(function () {
+                if (self.editor.isNew()) {
+                    showSpares({name: self.editor.name(), ref: self.editor.ref()});
+                }
+            });
+        });
 
         self.editor.lifetimeOptions = ko.pureComputed(function () {
             var metrics = (labels() || {}).metrics || {};
@@ -486,6 +620,8 @@
             loadedQuantity(part && !copy ? String(format.partQuantity(part)) : "1");
             editor.quantity(loadedQuantity());
             editor.unused(!part || copy || format.isUnusedPart(part));
+            typedSpares = null;
+            showSpares(part || {});
             editor.name(part ? part.name : "");
             editor.ref(part ? part.ref || "" : "");
             var plateTypes = splitBedTypes(
@@ -506,10 +642,21 @@
                 part && typeof part.price === "number" ? String(part.price) : ""
             );
             showLife(part);
-            editor.installed(false);
+            var inPrinter = Boolean(part && !copy && part.status === INSTALLED);
+            editor.installed(inPrinter);
+            editor.leastPieces(
+                inPrinter ? format.installedOf(self.parts(), part).length || 1 : 1
+            );
             var places = self.placeOptions();
-            editor.place(places.length ? places[0].value : "");
-            editor.installedOn(today);
+            editor.place(inPrinter ? part.place : places.length ? places[0].value : "");
+            editor.pieces(String(editor.leastPieces()));
+            editor.morePlaces([]);
+            loadedInstalledOn =
+                inPrinter && typeof part.installedAt === "number"
+                    ? options.dateInput(new Date(part.installedAt * 1000))
+                    : today;
+            editor.installedOn(loadedInstalledOn);
+            editor.moreInstalledOn(today);
             editor.today(today);
             editor.errors([]);
             editor.saving(false);
@@ -587,19 +734,50 @@
             };
             var quantity = String(editor.quantity()).trim();
             if (editor.takesQuantity() && quantity !== loadedQuantity()) {
-                // Not a whole number: sent as typed, the server names the error.
-                data.quantity = /^\d+$/.test(quantity) ? Number(quantity) : quantity;
+                data.quantity = countRequest(quantity);
+            }
+            var spares = String(editor.spares()).trim();
+            if (
+                editor.takesSpares() &&
+                !editor.sparesLocked() &&
+                spares !== loadedSpares
+            ) {
+                data.spares = countRequest(spares);
             }
             Object.assign(data, lifeRequest());
             if (editor.isNew() && editor.installed()) {
                 data.place = editor.place();
+            }
+            if (editor.placesMore()) {
+                data.morePlaces = editor.morePlaces().map(function (row) {
+                    return row.place();
+                });
+            }
+            if (editor.isNew() && editor.installed()) {
                 data.installedAt = options.dateToTimestamp(
                     editor.installedOn(),
+                    new Date()
+                );
+            } else if (
+                editor.installed() &&
+                editor.installedOn() &&
+                editor.installedOn() !== loadedInstalledOn
+            ) {
+                data.installedAt = format.dayInputToTimestamp(editor.installedOn());
+            }
+            if (editor.takesMoreDate()) {
+                data.moreInstalledAt = options.dateToTimestamp(
+                    editor.moreInstalledOn(),
                     new Date()
                 );
             }
             return data;
         };
+
+        // A whole number; anything else goes as typed, the server names the error.
+        function countRequest(text) {
+            return /^\d+$/.test(text) ? Number(text) : text;
+        }
 
         // A price as a number; text that is none goes as typed, the server names it.
         function moneyRequest(text) {
@@ -607,7 +785,31 @@
             return typeof value === "number" && isNaN(value) ? String(text) : value;
         }
 
+        // Shows a date field that is filled in part, which would be saved as empty.
+        function hasBadDate(state, modal) {
+            var message = options.dateError ? options.dateError(modal) : "";
+            if (message) {
+                state.errors([message]);
+            }
+            return Boolean(message);
+        }
+
         self.saveEditor = function () {
+            if (hasBadDate(self.editor, self.EDITOR)) {
+                return null;
+            }
+            if (self.editor.takesPieces() && piecesWanted() === null) {
+                var least = self.editor.leastPieces();
+                self.editor.errors([
+                    fill(
+                        t(
+                            "The installed pieces must be a whole number from %(least)s to %(most)s."
+                        ),
+                        {least: least, most: least + MORE_PIECES_MAX}
+                    )
+                ]);
+                return null;
+            }
             var data = self.editorRequest();
             var promise = self.editor.isNew()
                 ? options.api.create(data)
@@ -774,6 +976,9 @@
                 self.install.errors([t("Add a spare part first.")]);
                 return null;
             }
+            if (hasBadDate(self.install, self.INSTALL)) {
+                return null;
+            }
             return request(
                 options.api.install(self.install.partId(), self.installRequest()),
                 self.install,
@@ -854,6 +1059,7 @@
         defaultSwapIn: defaultSwapIn,
         defaultReplaces: defaultReplaces,
         defaultPlace: defaultPlace,
+        nextPlace: nextPlace,
         swapRequest: swapRequest,
         splitBedTypes: splitBedTypes,
         joinBedTypes: joinBedTypes,

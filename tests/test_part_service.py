@@ -736,3 +736,317 @@ def test_an_entry_with_several_pieces_is_not_swapped_in_as_a_plate(make, trackin
     with pytest.raises(PartStateError):
         parts.swapPlate(1, tracking.getCounters(), NOW)
     assert parts.get(1)["quantity"] == 3
+
+
+# ~~ spares of an installed or used part
+
+CUTTER = {**SPARES, "name": "Cutter", "quantity": 1, "place": "tool0"}
+
+
+def stocked(parts):
+    return [
+        (part["id"], part["quantity"])
+        for part in parts.records()
+        if part["status"] == "stock"
+    ]
+
+
+def test_spares_of_an_installed_part_are_added_changed_and_deleted(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+
+    changed = parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 3})
+    assert (changed["id"], changed["status"], changed["quantity"]) == (1, "installed", 1)
+    assert stocked(parts) == [(2, 3)]
+    spare = parts.info()[1]
+    for name in ("name", "ref", "vendor", "price", "lifetime", "lifetimeMetric"):
+        assert spare[name] == CUTTER[name]
+    assert (spare["purchasedAt"], spare["place"], spare["periods"]) == (None, None, [])
+
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 5})
+    assert stocked(parts) == [(2, 5)]
+    parts.update(1, {"name": "Cutter", "ref": "E3D"})
+    assert stocked(parts) == [(2, 5)]
+    assert stocked(make()[0]) == [(2, 5)]
+
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 0})
+    assert stocked(parts) == []
+    assert [part["id"] for part in make()[0].records()] == [1]
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 0})
+    assert len(parts.records()) == 1
+
+
+def test_a_used_part_takes_spares_too(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+    parts.remove(1, {"to": "retired"})
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 2})
+    assert stocked(parts) == [(2, 2)]
+
+
+def test_the_spares_of_a_renamed_part_are_those_of_its_old_name(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 3})
+    parts.update(1, {"name": "Blade", "ref": "E3D", "spares": 4})
+    assert [(p["name"], p["quantity"]) for p in parts.records()] == [
+        ("Blade", 1),
+        ("Cutter", 4),
+    ]
+    # Without spares yet the new entry takes the new name.
+    parts.update(1, {"name": "Knife", "ref": "E3D", "spares": 1})
+    assert parts.get(3)["name"] == "Knife"
+
+
+def test_spares_that_cannot_be_set_change_nothing(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+    parts.create({**SPARES, "name": "Cutter"})
+    parts.create({**SPARES, "name": "Cutter", "price": 12})
+    parts.create({"name": "Sheet", "place": "bed", "bedTypes": ["Cool Plate"]})
+    for partId, name in ((1, "Cutter"), (2, "Cutter"), (4, "Sheet")):
+        data = {"name": name, "ref": "E3D", "vendor": "Other", "spares": 9}
+        with pytest.raises(PartStateError):
+            parts.update(partId, data)
+    assert stocked(parts) == [(2, 3), (3, 3)]
+    assert "Other" not in [part["vendor"] for part in parts.records()]
+
+
+def test_a_failed_spares_change_writes_nothing(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+    with mock.patch.object(
+        parts._database, "_createPart", side_effect=RuntimeError("disk full")
+    ):
+        with pytest.raises(RuntimeError):
+            parts.update(1, {"name": "Blade", "spares": 3})
+    for service in (parts, make()[0]):
+        assert [part["name"] for part in service.records()] == ["Cutter"]
+
+
+def test_spares_deleted_elsewhere_are_forgotten(make):
+    parts, _ = make()
+    parts.create(CUTTER)
+    parts.update(1, {"name": "Cutter", "ref": "E3D", "spares": 3})
+    parts._database.deletePart(2)
+    with pytest.raises(PartNotFound):
+        parts.update(1, {"name": "Blade", "ref": "E3D", "spares": 4})
+    assert [(p["id"], p["name"]) for p in parts.records()] == [(1, "Cutter")]
+
+
+def test_a_part_added_installed_brings_its_spares(make):
+    parts, _ = make()
+    part = parts.create({**CUTTER, "spares": 3})
+
+    assert (part["id"], part["status"], part["place"]) == (1, "installed", "tool0")
+    assert stocked(parts) == [(2, 3)]
+    # Bought together, so the purchase date goes along.
+    assert parts.get(2)["purchasedAt"] == CUTTER["purchasedAt"]
+    assert (parts.get(2)["place"], parts.get(2)["periods"]) == (None, [])
+    assert stocked(make()[0]) == [(2, 3)]
+
+    # Another one of the kind changes the entry there is.
+    assert parts.create({**CUTTER, "place": "tool1", "spares": 2})["id"] == 3
+    assert stocked(parts) == [(2, 2)]
+    parts.create({**CUTTER, "spares": 0})
+    assert stocked(parts) == []
+
+
+def test_a_part_added_with_spares_that_cannot_be_set_is_not_added(make):
+    parts, _ = make()
+    with pytest.raises(PartStateError):
+        parts.create({**SPARES, "spares": 3})
+    with pytest.raises(PartStateError):
+        parts.create({**CUTTER, "bedTypes": ["Cool Plate"], "spares": 3})
+    assert parts.records() == []
+
+    create = parts._database._createPart
+
+    def fail(fields):
+        if fields["status"] == "stock":
+            raise RuntimeError("disk full")
+        return create(fields)
+
+    with mock.patch.object(parts._database, "_createPart", side_effect=fail):
+        with pytest.raises(RuntimeError):
+            parts.create({**CUTTER, "spares": 3})
+    assert parts.records() == make()[0].records() == []
+
+
+# ~~ several installed pieces
+
+
+def placed(parts):
+    return [
+        (part["id"], part["place"])
+        for part in parts.records()
+        if part["status"] == "installed"
+    ]
+
+
+def test_pieces_added_installed_are_parts_of_their_own(make, tracking):
+    parts, _ = make()
+    part = parts.create({**CUTTER, "morePlaces": ["tool1", "bed"], "spares": 4})
+
+    assert part["id"] == 1
+    assert placed(parts) == [(1, "tool0"), (2, "tool1"), (3, "bed")]
+    assert stocked(parts) == [(4, 4)]
+    for name in ("name", "ref", "vendor", "purchasedAt", "price", "lifetime"):
+        assert parts.get(2)[name] == part[name]
+    tracking.add(extrusion=[1010.0, 505.0])
+    totals = [entry["totals"].get("extrusion") for entry in parts.info()[:3]]
+    assert totals == [10.0, 5.0, None]
+    assert placed(make()[0]) == placed(parts)
+
+    # One piece is replaced without the others.
+    parts.install(4, {"place": "tool1", "replaces": 2})
+    assert placed(parts) == [(1, "tool0"), (3, "bed"), (5, "tool1")]
+    assert stocked(parts) == [(4, 3)]
+
+
+def test_an_installed_part_gets_further_pieces(make, tmp_path, monkeypatch):
+    parts, _ = make()
+    parts.create(CUTTER)
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 600.0})
+    since = NOW - 5 * DAY
+    data = {"name": "Blade", "ref": "E3D", "morePlaces": ["tool1"]}
+    data["moreInstalledAt"] = since
+
+    changed = parts.update(1, data)
+
+    assert (changed["id"], changed["name"], changed["place"]) == (1, "Blade", "tool0")
+    assert placed(parts) == [(1, "tool0"), (2, "tool1")]
+    first, second = parts.info()
+    assert (second["name"], second["installedAt"]) == ("Blade", since)
+    assert second["totals"]["printTime"] == 3000.0
+    # The part itself stays installed since its own date.
+    assert first["installedAt"] != since
+
+
+def test_further_pieces_that_cannot_be_installed_change_nothing(make):
+    parts, _ = make()
+    with pytest.raises(PartStateError):
+        parts.create({**SPARES, "quantity": 1, "morePlaces": ["tool0"]})
+    plate = {"name": "Sheet", "place": "bed", "bedTypes": ["Cool Plate"]}
+    with pytest.raises(PartStateError):
+        parts.create({**plate, "morePlaces": ["bed"]})
+    with pytest.raises(PartValidationError):
+        parts.create({**CUTTER, "morePlaces": ["tool9"]})
+    assert parts.records() == []
+
+    parts.create({"name": "Belt"})
+    with pytest.raises(PartStateError):
+        parts.update(1, {"name": "Other", "morePlaces": ["axisX"]})
+    assert [part["name"] for part in parts.records()] == ["Belt"]
+
+
+# ~~ a corrected installation date
+
+
+def test_the_installation_date_of_an_installed_part_is_corrected(
+    make, tmp_path, monkeypatch
+):
+    parts, tasks = make()
+    parts.create({**CUTTER, "morePlaces": ["tool1"]})
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 600.0, "extrusion": 200.0})
+    since = NOW - 5 * DAY
+
+    parts.update(1, {"name": "Cutter", "installedAt": since})
+
+    first, second = parts.info()
+    assert (first["installedAt"], first["place"]) == (since, "tool0")
+    assert len(first["periods"]) == 1
+    assert (first["totals"]["printTime"], first["totals"]["extrusion"]) == (3000.0, 800.0)
+    # The other piece and the own date without a new one stay.
+    assert (second["installedAt"], second["totals"]["printTime"]) == (NOW, 0.0)
+    parts.update(1, {"name": "Cutter"})
+    assert parts.info()[0]["installedAt"] == since
+
+
+def test_a_corrected_date_moves_the_end_of_the_replaced_part(
+    make, tracking, clock, tmp_path, monkeypatch
+):
+    parts, _ = make()
+    clock.value = NOW - 10 * DAY
+    old = parts.create({"name": "Cutter", "place": "tool0"})["id"]
+    new = parts.create({"name": "Cutter"})["id"]
+    clock.value = NOW - 2 * DAY
+    tracking.add(printTime=5600)
+    parts.install(new, {"place": "tool0", "replaces": old, "replacedTo": "retired"})
+    clock.value = NOW
+    tracking.add(printTime=6600)
+    totals = lambda: [part["totals"]["printTime"] for part in parts.info()]
+    assert totals() == [2000.0, 1000.0]
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 4600.0})
+
+    parts.update(new, {"name": "Cutter", "installedAt": NOW - 5 * DAY})
+
+    # What the new one counts more, the old one counts less.
+    assert totals() == [1000.0, 2000.0]
+    period = parts.info()[0]["periods"][0]
+    assert (period["to"], period["out"]) == (NOW - 5 * DAY, "retired")
+    assert period["replacedBy"] == new
+    reloaded = make()[0].info()
+    assert [part["periods"][-1]["from"] for part in reloaded] == [
+        NOW - 10 * DAY,
+        NOW - 5 * DAY,
+    ]
+
+    before = parts.records()
+    with pytest.raises(PartStateError):
+        parts.update(new, {"name": "Cutter", "installedAt": NOW - 11 * DAY})
+    assert parts.records() == before
+
+
+def test_a_corrected_date_moves_the_move_before_it(make, clock, tmp_path, monkeypatch):
+    parts, _ = make()
+    clock.value = NOW - 10 * DAY
+    parts.create({"name": "Cutter", "place": "tool0"})
+    clock.value = NOW - 2 * DAY
+    parts.install(1, {"place": "tool1"})
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 3600.0})
+
+    parts.update(1, {"name": "Cutter", "installedAt": NOW - 5 * DAY})
+
+    periods = parts.info()[0]["periods"]
+    assert [(p["place"], p["to"], p["out"]) for p in periods] == [
+        ("tool0", NOW - 5 * DAY, "moved"),
+        ("tool1", None, None),
+    ]
+
+
+def test_an_installation_date_that_does_not_fit_is_refused(make, clock):
+    parts, _ = make()
+    parts.create({"name": "Belt"})
+    with pytest.raises(PartStateError):
+        parts.update(1, {"name": "Belt", "installedAt": NOW - DAY})
+    clock.value = NOW - 10 * DAY
+    parts.install(1, {"place": "axisX"})
+    clock.value = NOW - 5 * DAY
+    parts.remove(1, {"to": "stock"})
+    clock.value = NOW
+    parts.install(1, {"place": "axisX"})
+    with pytest.raises(PartStateError) as error:
+        parts.update(1, {"name": "Belt", "installedAt": NOW - 7 * DAY})
+    assert "still installed elsewhere" in error.value.messages[0]
+    parts.update(1, {"name": "Belt", "installedAt": NOW - 3 * DAY})
+    assert parts.info()[0]["installedAt"] == NOW - 3 * DAY
+
+
+def test_a_done_task_keeps_its_progress_when_the_date_is_corrected(
+    make, tracking, tmp_path, monkeypatch
+):
+    parts, tasks = make()
+    parts.create({"name": "Cutter", "place": "tool0"})
+    clean = tasks.create({"name": "Clean", "counter": "part:1:printTime", "interval": 9})
+    swap = tasks.create({"name": "Swap", "counter": "part:1:printTime", "interval": 9})
+    tracking.add(printTime=4600)
+    tasks.markDone(clean["id"], {}, payload)
+    tracking.add(printTime=4900)
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 600.0})
+
+    parts.update(1, {"name": "Cutter", "installedAt": NOW - 5 * DAY})
+
+    used = {task["id"]: task["state"]["counter"]["used"] for task in tasks.states()}
+    assert used[clean["id"]] == 300.0
+    assert used[swap["id"]] == 4300.0

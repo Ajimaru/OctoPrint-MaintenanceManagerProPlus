@@ -143,7 +143,10 @@ flowchart LR
   part never installed that is no build plate (`utils/parts.quantityErrors`). Installing from
   such an entry, also with a *Done* swap, lowers it by one and creates the installed piece as
   a new part (`PartService._planEnter`) in one transaction. MQTT, the print report and the
-  task counters only know installed or used parts, so they are always one piece.
+  task counters only know installed or used parts, so they are always one piece. The spares of
+  an installed or used part are the unused entries of the same name and part number
+  (`utils/parts.sparesOf`, nothing stored); `PartService.create` and `update` add,
+  change or delete their entry in the transaction that writes the part.
 - **Part prices** (database scheme 18): `vendor`, `purchasedAt` (Unix time), `price`,
   `lifetime` and `lifetimeMetric` in `mmpp_partmodel`. The expected life is stored in the
   metric's raw unit (seconds, millimetres, count). `utils/parts.wearCost` spreads the
@@ -439,7 +442,14 @@ the parts as `GET /parts`; invalid input or a state that does not allow it gives
 unknown part `404`, unreadable stored counters `409`. Parts carry `quantity`, the pieces of
 an unused entry: `POST` and `PUT /parts` take a whole number from 1 to 999 (a `PUT` without it
 keeps it); `install` and a *done* `swap` take one piece from an entry with several, which gets
-a new `id`. Parts carry `bedTypes`, the slicer
+a new `id`. `PUT /parts` of an installed or used part that is no build plate, and `POST
+/parts` of one with a `place`, also take `spares`, the unused pieces of the same name and
+part number to have in stock (0 to 999; `400` when they are in several entries). For an installed
+part both take `morePlaces`, a list of at most 19 places where further pieces are installed
+since `installedAt` (`PUT`: `moreInstalledAt`); each becomes a part with its own `id`. `PUT`
+takes `installedAt` as the corrected date of the part (`PartService._planStart`): the end of
+the part it replaced moves along, and `reference` of the tasks on both by what their totals
+changed. Parts carry `bedTypes`, the slicer
 plate types of a build plate; `POST` and `PUT /parts` take them (a `PUT` without them keeps
 them), and `GET /parts` adds `knownBedTypes`, the plate types of OrcaSlicer and Bambu Studio.
 Parts also carry `guides`, guide ids like a task's; `POST` and `PUT /parts` take them (a

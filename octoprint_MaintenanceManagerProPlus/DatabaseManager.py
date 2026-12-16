@@ -50,7 +50,10 @@ from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayMod
 from octoprint_MaintenanceManagerProPlus.utils import dbbackend, dbcopy
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from octoprint_MaintenanceManagerProPlus.utils.guides import loadGuideIds
-from octoprint_MaintenanceManagerProPlus.utils.parts import retargetKey
+from octoprint_MaintenanceManagerProPlus.utils.parts import (
+    parsePartKey,
+    retargetKey,
+)
 from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, triggerValues
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
@@ -1069,21 +1072,21 @@ class DatabaseManager:
 
     def deletePart(self, partId, fields=None):
         """Deletes a part, after writing fields (its closed period); False if none."""
-        now = datetime.now()
-        values = {"deleted": now, "updated": now, **self._partFields(fields or {})}
         with self._session(write=True):
-            return PartModel.update(**values).where(self._ownPart(partId)).execute() > 0
+            return self._deletePart(partId, fields)
 
     def changeParts(self, plan):
-        """Writes the parts of an install or swap in one transaction (_applyPartPlan)."""
+        """Writes several parts in one transaction (_applyPartPlan)."""
         with self._session(write=True):
             with self._database.atomic():
                 return self._applyPartPlan(plan)
 
     def _applyPartPlan(self, plan):
         """plan: update [(id, fields)], create (fields or None), retarget (out id, in id
-        or None for the created part). Tasks on the out part's counters move to the in
-        part and count again from zero. Returns the changed parts and tasks."""
+        or None for the created part), add [fields] (further parts), delete [id]. Tasks on
+        the out part's counters move to the in part and count again from zero. shift [(id,
+        {metric: change})]: parts whose totals were corrected; what a task on them counted
+        since it was last done stays. Returns the changed parts and tasks."""
         result = {"parts": [], "tasks": [], "createdId": None}
         for partId, fields in plan.get("update") or []:
             part = self._updatePart(partId, fields)
@@ -1094,17 +1097,27 @@ class DatabaseManager:
             part = self._createPart(plan["create"])
             result["createdId"] = part["id"]
             result["parts"].append(part)
+        for fields in plan.get("add") or []:
+            result["parts"].append(self._createPart(fields))
+        for partId in plan.get("delete") or []:
+            if not self._deletePart(partId):
+                raise KeyError(partId)
+        for partId, changes in plan.get("shift") or []:
+            for row in self._partTasks(partId):
+                metric = (parsePartKey(row.counter) or (None, None))[1]
+                change = changes.get(metric, 0.0)
+                # A task never done counts everything the part did.
+                if change and row.reference:
+                    row.reference = max(row.reference + change, 0.0)
+                    row.updated = datetime.now()
+                    row.save()
+                    result["tasks"].append(self._taskDict(row))
         retarget = plan.get("retarget")
         if retarget is not None:
             outId, inId = retarget
             if inId is None:
                 inId = result["createdId"]
-            prefix = "%s%d:" % (PART_PREFIX, int(outId))
-            rows = MaintenanceTaskModel.select().where(
-                (MaintenanceTaskModel.instanceName == self.instanceName)
-                & MaintenanceTaskModel.counter.startswith(prefix)
-            )
-            for row in rows:
+            for row in self._partTasks(outId):
                 row.counter = retargetKey(row.counter, outId, inId)
                 row.reference = 0.0
                 row.alertedStatus = "ok"
@@ -1112,6 +1125,16 @@ class DatabaseManager:
                 row.save()
                 result["tasks"].append(self._taskDict(row))
         return result
+
+    def _partTasks(self, partId):
+        """The task rows of this instance that count on a part."""
+        prefix = "%s%d:" % (PART_PREFIX, int(partId))
+        return list(
+            MaintenanceTaskModel.select().where(
+                (MaintenanceTaskModel.instanceName == self.instanceName)
+                & MaintenanceTaskModel.counter.startswith(prefix)
+            )
+        )
 
     def _createPart(self, fields):
         row = PartModel.create(
@@ -1130,6 +1153,11 @@ class DatabaseManager:
         if changed == 0:
             return None
         return self._partDict(PartModel.get(self._ownPart(partId)))
+
+    def _deletePart(self, partId, fields=None):
+        now = datetime.now()
+        values = {"deleted": now, "updated": now, **self._partFields(fields or {})}
+        return PartModel.update(**values).where(self._ownPart(partId)).execute() > 0
 
     def _ownPart(self, partId):
         try:

@@ -1452,6 +1452,35 @@ def test_a_failed_part_change_writes_nothing(tmp_path):
     assert manager.loadParts()[0]["status"] == "installed"
 
 
+def test_a_part_change_deletes_parts_or_nothing(tmp_path):
+    manager = open_manager(tmp_path)
+    first = manager.createPart(PART)["id"]
+    second = manager.createPart(PART)["id"]
+
+    with pytest.raises(KeyError):
+        manager.changeParts({"delete": [second, 99]})
+    assert len(manager.loadParts()) == 2
+
+    result = manager.changeParts(
+        {"update": [(first, {"name": "Belt"})], "delete": [second]}
+    )
+    assert [part["name"] for part in result["parts"]] == ["Belt"]
+    assert [part["id"] for part in manager.loadParts()] == [first]
+
+
+def test_a_part_change_adds_further_parts_after_the_created_one(tmp_path):
+    manager = open_manager(tmp_path)
+    result = manager.changeParts(
+        {"create": PART, "add": [{**PART, "name": "Two"}, {**PART, "name": "Three"}]}
+    )
+    assert result["createdId"] == 1
+    assert [(part["id"], part["name"]) for part in result["parts"]] == [
+        (1, PART["name"]),
+        (2, "Two"),
+        (3, "Three"),
+    ]
+
+
 def test_done_with_a_part_swap_logs_the_new_part(tmp_path):
     manager = open_manager(tmp_path)
     old = manager.createPart(PART)["id"]

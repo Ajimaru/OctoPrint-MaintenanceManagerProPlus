@@ -21,6 +21,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     PartValidationError,
     flatPeriodMetrics,
     lastPlace,
+    morePlacesErrors,
     openPeriod,
     partQuantity,
     partValues,
@@ -28,7 +29,10 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     periodMetrics,
     placesFrom,
     quantityErrors,
+    sameMoment,
     shownMetrics,
+    sparesErrors,
+    sparesOf,
     splitPart,
     validateInstall,
     validatePart,
@@ -221,7 +225,12 @@ class PartService:
             yield
 
     def create(self, data):
-        """Adds a part, in stock or installed at a place, maybe since a past date."""
+        """Adds a part, in stock or installed at a place, maybe since a past date.
+
+        morePlaces installs further pieces, each a part of its own. spares sets the
+        unused pieces in stock next to an installed one, like update; a new entry takes
+        the purchase date too, the pieces came together.
+        """
         self._requireWritable()
         counters = self._tracking.getCounters()
         now = self._clock()
@@ -230,62 +239,95 @@ class PartService:
         )
         place = fields.pop("place")
         installedAt = fields.pop("installedAt")
-        errors = quantityErrors({**fields, "status": INSTALLED if place else STOCK})
-        if errors:
-            raise PartStateError(errors)
+        more = fields.pop("morePlaces", [])
+        spares = fields.pop("spares", None)
         with self._writeLock:
-            if place is None:
-                part = self._database.createPart(
-                    {**fields, "status": STOCK, "periods": []}
-                )
-            else:
-                since = installedAt if installedAt is not None else now
-                baseline = (
-                    self._baselineAt(since, counters)
-                    if installedAt is not None
-                    else triggerValues(counters)
-                )
-                part = self._database.createPart(
-                    {
-                        **fields,
-                        "status": INSTALLED,
-                        "place": place,
-                        "periods": [
-                            {
-                                "place": place,
-                                "from": since,
-                                "to": None,
-                                "baseline": baseline,
-                            }
-                        ],
-                    }
-                )
-            self._store([part])
+            new = {**fields, "status": INSTALLED if place else STOCK, "periods": []}
+            plan = {"update": [], "create": new, "add": []}
+            errors = quantityErrors(new)
+            if more:
+                errors += morePlacesErrors(new)
+                self._planPieces(plan, new, more, installedAt, counters, now)
+            if spares is not None:
+                entries = sparesOf(new, self.records())
+                errors += sparesErrors(new, entries)
+                self._planSpares(plan, new, entries, spares)
+            if errors:
+                raise PartStateError(errors)
+            if place is not None:
+                new.update(self._installedSince(place, installedAt, counters, now))
+            result = self._changeParts(plan)
+            part = self._require(result["createdId"])
         self._logger.info(
-            "Part #%s %r added%s",
+            "Part #%s %r added%s%s",
             part["id"],
             part["name"],
-            " at %s" % place if place else " to stock",
+            " at %s" % ", ".join([place, *more]) if place else " to stock",
+            ", %d spare(s) in stock" % spares if spares is not None else "",
         )
         self._changed()
         return part
 
     def update(self, partId, data):
-        """Changes a part's name, part number, notes, quantity and purchase data."""
+        """Changes a part's name, part number, notes, quantity and purchase data.
+
+        morePlaces installs further pieces of an installed part, each a part of its
+        own, since moreInstalledAt. installedAt corrects since when an installed part is
+        in place. spares sets the unused pieces in stock of an installed or used part:
+        their entry is added, changed or, at 0, deleted.
+        """
         self._requireWritable()
-        fields = validatePart(data, now=self._clock(), guides=self._guideIds())
+        counters = self._tracking.getCounters()
+        now = self._clock()
+        fields = validatePart(
+            data, self.places(counters), now=now, guides=self._guideIds()
+        )
+        installedAt = fields.pop("installedAt", None)
+        moreInstalledAt = fields.pop("moreInstalledAt", None)
+        more = fields.pop("morePlaces", [])
+        spares = fields.pop("spares", None)
         with self._writeLock:
             current = self._require(partId)
-            errors = quantityErrors({**current, **fields})
+            changed = {**current, **fields}
+            errors = quantityErrors(changed)
+            plan = {"update": [(current["id"], fields)], "add": []}
+            if more:
+                errors += morePlacesErrors(changed)
+                self._planPieces(plan, changed, more, moreInstalledAt, counters, now)
+            if installedAt is not None:
+                errors += self._planStart(plan, current, installedAt, counters)
+            if spares is not None:
+                # The spares are those of the part as it was, also when it is renamed.
+                entries = sparesOf(current, self.records())
+                errors += sparesErrors(changed, entries)
+                # When the new pieces were bought is not known.
+                self._planSpares(plan, {**changed, "purchasedAt": None}, entries, spares)
             if errors:
                 raise PartStateError(errors)
-            part = self._database.updatePart(partId, fields)
-            if part is None:
-                self._forget(partId)
-                raise PartNotFound(partId)
-            self._store([part])
+            result = self._changeParts(plan)
+        if installedAt is not None:
+            self._logger.info(
+                "Part #%s %r: installed since %s",
+                current["id"],
+                changed["name"],
+                datetime.fromtimestamp(installedAt).date(),
+            )
+        if more:
+            self._logger.info(
+                "Part #%s %r: further pieces at %s",
+                current["id"],
+                changed["name"],
+                ", ".join(more),
+            )
+        if spares is not None:
+            self._logger.info(
+                "Part #%s %r: %d spare(s) in stock",
+                current["id"],
+                changed["name"],
+                spares,
+            )
         self._changed()
-        return part
+        return result["parts"][0]
 
     def delete(self, partId):
         """Deletes a part; its number is never given again."""
@@ -570,6 +612,133 @@ class PartService:
             plan["retarget"] = (plan["retarget"][0], None)
         return True
 
+    @staticmethod
+    def _planSpares(plan, part, entries, count):
+        """Adds to plan that count spares of part are in stock; entries: those there."""
+        if entries:
+            if count == 0:
+                plan["delete"] = [entries[0]["id"]]
+            elif count != partQuantity(entries[0]):
+                plan["update"].append((entries[0]["id"], {"quantity": count}))
+        elif count:
+            plan["add"].append(
+                {**splitPart(part), "quantity": count, "status": STOCK, "periods": []}
+            )
+
+    def _planPieces(self, plan, part, places, installedAt, counters, now):
+        """Adds to plan further installed pieces of part, one at each of places."""
+        for place in places:
+            plan["add"].append(
+                {
+                    **splitPart(part),
+                    **self._installedSince(place, installedAt, counters, now),
+                }
+            )
+
+    def _installedSince(self, place, installedAt, counters, now):
+        """The fields of a new part installed at place since installedAt, None for now."""
+        baseline = (
+            self._baselineAt(installedAt, counters)
+            if installedAt is not None
+            else triggerValues(counters)
+        )
+        since = installedAt if installedAt is not None else now
+        return {
+            "status": INSTALLED,
+            "place": place,
+            "periods": [
+                {"place": place, "from": since, "to": None, "baseline": baseline}
+            ],
+        }
+
+    def _changeParts(self, plan):
+        """Writes a plan of create or update and takes over what it changed."""
+        try:
+            result = self._database.changeParts(plan)
+        except KeyError as error:
+            self._forget(error.args[0])
+            raise PartNotFound(error.args[0]) from error
+        self._store(result["parts"])
+        for partId in plan.get("delete") or []:
+            self._forget(partId)
+        self._storeTasks(result["tasks"])
+        return result
+
+    def _planStart(self, plan, part, at, counters):
+        """Adds to plan (update: the part first) that an installed part is in place since
+        at; returns why that cannot be.
+
+        The moment it was installed moves as a whole: the part it replaced, or its own
+        place before a move, ends then too.
+        """
+        current = openPeriod(part)
+        if part["status"] != INSTALLED or current is None:
+            return ["Only an installed part takes an installation date"]
+        values = self._baselineAt(at, counters)
+        changed = [
+            (part, [*part["periods"][:-1], {**current, "from": at, "baseline": values}])
+        ]
+        changed += [
+            (other, list(other["periods"]))
+            for other in self.records()
+            if other["id"] != part["id"]
+        ]
+        plan["shift"] = []
+        for owner, periods in changed:
+            own = owner is part
+            for index, period in enumerate(periods):
+                if period.get("to") is None:
+                    continue
+                if not sameMoment(period["to"], current.get("from")) or (
+                    not own and period.get("place") != current.get("place")
+                ):
+                    if own and period["to"] > at:
+                        return [
+                            "The part was still installed elsewhere on the installation date"
+                        ]
+                    continue
+                following = periods[index + 1] if index + 1 < len(periods) else None
+                if (period.get("from") or 0) >= at or (
+                    not own and following and (following.get("from") or 0) < at
+                ):
+                    return [
+                        "The installation date does not fit what was installed there before"
+                    ]
+                periods[index] = self._endedAt(period, current, values, at, counters)
+            if periods == owner["periods"]:
+                continue
+            if own:
+                plan["update"][0][1]["periods"] = periods
+            else:
+                plan["update"].append((owner["id"], {"periods": periods}))
+            before = partValues(owner, counters)
+            after = partValues({**owner, "periods": periods}, counters)
+            plan["shift"].append(
+                (
+                    owner["id"],
+                    {
+                        metric: after.get(metric, 0.0) - before.get(metric, 0.0)
+                        for metric in {*before, *after}
+                    },
+                )
+            )
+        return []
+
+    def _endedAt(self, period, following, values, at, counters):
+        """A closed period that ends at the flat counters values instead of those the
+        following period started with."""
+        delta = period.get("delta")
+        if delta is None:
+            return {**period, "to": at}
+        ended = following.get("baseline") or {}
+        baseline = {
+            key: (ended.get(key) or 0.0) - (delta.get(key) or 0.0)
+            for key in {*ended, *delta}
+        }
+        return self._closedAt(
+            {**period, "baseline": baseline}, period.get("out"), values, at, counters
+        )
+
     def _enter(self, part, place, counters, now):
         # A part moved from another place closes its period there first.
         periods = list(part["periods"])
@@ -594,22 +763,25 @@ class PartService:
         periods = list(part["periods"])
         period = openPeriod(part)
         if period is not None:
-            baseline = period.get("baseline") or {}
-            heads = len((counters or {}).get("toolChanges") or [])
-            periods[-1] = {
-                "place": period.get("place"),
-                "from": period.get("from"),
-                "to": at,
-                "out": status if status in PERIOD_OUTS else None,
-                "delta": {
-                    key: max(value - (baseline.get(key) or 0.0), 0.0)
-                    for key, value in values.items()
-                },
-                "metrics": flatPeriodMetrics(
-                    period.get("place"), values, baseline, heads
-                ),
-            }
+            periods[-1] = PartService._closedAt(period, status, values, at, counters)
         return {"status": status, "place": None, "periods": periods}
+
+    @staticmethod
+    def _closedAt(period, out, values, at, counters):
+        """period closed at a past moment with the flat counters of then."""
+        baseline = period.get("baseline") or {}
+        heads = len((counters or {}).get("toolChanges") or [])
+        return {
+            "place": period.get("place"),
+            "from": period.get("from"),
+            "to": at,
+            "out": out if out in PERIOD_OUTS else None,
+            "delta": {
+                key: max(value - (baseline.get(key) or 0.0), 0.0)
+                for key, value in values.items()
+            },
+            "metrics": flatPeriodMetrics(period.get("place"), values, baseline, heads),
+        }
 
     def _leave(self, part, status, counters, now):
         periods = list(part["periods"])

@@ -76,6 +76,8 @@ BED_TYPE_MAX_LENGTH = 60
 VENDOR_MAX_LENGTH = 100
 PRICE_MAX = 1000000.0
 QUANTITY_MAX = 999
+# Further pieces of a part installed in one go; each is a part of its own.
+MORE_PLACES_MAX = 19
 # What a piece taken from a stock entry has in common with the others.
 SPLIT_FIELDS = (
     "name",
@@ -305,7 +307,7 @@ def periodHistory(part, parts):
         if out not in PERIOD_OUTS:
             out = None
             following = periods[index + 1] if index + 1 < len(periods) else None
-            if following is not None and _sameMoment(following.get("from"), end):
+            if following is not None and sameMoment(following.get("from"), end):
                 out = MOVED
             elif following is None and part.get("status") in OUT_STATES:
                 out = part["status"]
@@ -318,14 +320,15 @@ def _replacedBy(part, period, end, parts):
         if other.get("id") == part.get("id"):
             continue
         for candidate in other.get("periods") or []:
-            if candidate.get("place") == period.get("place") and _sameMoment(
+            if candidate.get("place") == period.get("place") and sameMoment(
                 candidate.get("from"), end
             ):
                 return other["id"]
     return None
 
 
-def _sameMoment(a, b):
+def sameMoment(a, b):
+    """Whether two Unix times are one swap or move."""
     return _isNumber(a) and _isNumber(b) and abs(a - b) <= SAME_MOMENT
 
 
@@ -426,10 +429,55 @@ def quantityErrors(part):
     """
     if partQuantity(part) == 1:
         return []
-    if part.get("status") == INSTALLED or part.get("periods"):
+    if not isUnused(part):
         return ["Only a part never installed takes a quantity above 1"]
     if part.get("bedTypes"):
         return ["A build plate takes no quantity above 1; add each plate on its own"]
+    return []
+
+
+def isUnused(part):
+    """Whether a part was never installed, so it is like any other of its kind."""
+    return part.get("status") != INSTALLED and not part.get("periods")
+
+
+def isSameKind(part, other):
+    """Whether two parts have the same name and part number, whatever the case."""
+    return all(
+        (part.get(name) or "").strip().lower() == (other.get(name) or "").strip().lower()
+        for name in ("name", "ref")
+    )
+
+
+def sparesOf(part, parts):
+    """The stock entries of parts with unused pieces of part's kind, no build plates."""
+    return [
+        spare
+        for spare in parts
+        if spare.get("status") == STOCK
+        and isUnused(spare)
+        and not spare.get("bedTypes")
+        and isSameKind(spare, part)
+    ]
+
+
+def sparesErrors(part, spares):
+    """Why the spares (sparesOf) of a part cannot be set with it; empty if they can."""
+    if isUnused(part):
+        return ["An unused part takes a quantity, not a number of spares"]
+    if part.get("bedTypes"):
+        return ["A build plate takes no number of spares; add each plate on its own"]
+    if len(spares) > 1:
+        return ["The spares are in several entries; change the quantity of one of them"]
+    return []
+
+
+def morePlacesErrors(part):
+    """Why further pieces of a part cannot be installed with it; empty if they can."""
+    if part.get("status") != INSTALLED:
+        return ["Only an installed part takes further installed pieces"]
+    if part.get("bedTypes"):
+        return ["A build plate takes no further pieces; add each plate on its own"]
     return []
 
 
@@ -497,6 +545,10 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
 
     A new part also takes where it goes: place (None keeps it in stock) and
     installedAt, the Unix time it was installed (defaults to now, never later).
+    spares, if sent, are the unused pieces of the part's kind to have in stock;
+    morePlaces, if sent, where further pieces are installed, since the same date. A
+    changed part takes installedAt as its corrected date and moreInstalledAt, the date of
+    the further pieces.
     guides is the set of existing guide ids, None skips that check.
     """
     if not isinstance(data, dict):
@@ -536,7 +588,15 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
         fields["guides"] = validateGuideIds(data.get("guides"), errors, guides)
     if isNew or "quantity" in data:
         fields["quantity"] = validateQuantity(data.get("quantity"), errors)
+    if data.get("spares") is not None:
+        fields["spares"] = validateQuantity(
+            data["spares"], errors, name="number of spares", least=0
+        )
+    more = validateMorePlaces(data.get("morePlaces"), places or [], errors)
+    if more:
+        fields["morePlaces"] = more
     fields.update(validatePurchase(data, isNew, now, errors))
+    installedAt = data.get("installedAt")
     if isNew:
         place = data.get("place") or None
         if place is not None and (
@@ -544,36 +604,57 @@ def validatePart(data, places=None, now=None, isNew=False, guides=None):
         ):
             errors.append("Unknown place: {}".format(place))
             place = None
-        installedAt = data.get("installedAt")
-        if installedAt is not None:
-            if place is None:
-                errors.append("Only an installed part takes an installation date")
-            elif not _isNumber(installedAt) or installedAt <= 0:
-                errors.append("The installation date must be a Unix timestamp")
-                installedAt = None
-            elif now is not None and installedAt > now + 60:
-                errors.append("The installation date lies in the future")
-                installedAt = None
+        if place is None and installedAt is not None:
+            errors.append("Only an installed part takes an installation date")
+            installedAt = None
         fields["place"] = place
-        fields["installedAt"] = float(installedAt) if installedAt is not None else None
+        fields["installedAt"] = _installedAt(installedAt, now, errors)
+    else:
+        if installedAt is not None:
+            fields["installedAt"] = _installedAt(installedAt, now, errors)
+        if more:
+            fields["moreInstalledAt"] = _installedAt(
+                data.get("moreInstalledAt"), now, errors
+            )
     if errors:
         raise PartValidationError(errors)
     return fields
 
 
-def validateQuantity(value, errors):
-    """The pieces of a part entry: a whole number, 1 when missing."""
+def validateMorePlaces(value, places, errors):
+    """The places of further pieces: a list of known ones, empty when missing."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MORE_PLACES_MAX:
+        errors.append(
+            "The further places must be a list of at most {}".format(MORE_PLACES_MAX)
+        )
+        return []
+    unknown = [
+        place for place in value if not isinstance(place, str) or place not in places
+    ]
+    errors.extend("Unknown place: {}".format(place) for place in unknown)
+    return [] if unknown else value
+
+
+def validateQuantity(value, errors, name="quantity", least=1):
+    """The pieces of a part entry: a whole number from least on, 1 when missing.
+
+    name is what an error calls it.
+    """
     if value is None:
         return 1
     if (
         isinstance(value, bool)
         or not isinstance(value, numbers.Integral)
-        or not 1 <= value <= QUANTITY_MAX
+        or not least <= value <= QUANTITY_MAX
     ):
         errors.append(
-            "The quantity must be a whole number from 1 to {}".format(QUANTITY_MAX)
+            "The {} must be a whole number from {} to {}".format(
+                name, least, QUANTITY_MAX
+            )
         )
-        return 1
+        return least
     return int(value)
 
 

@@ -2090,6 +2090,25 @@ def test_spares_are_added_with_a_quantity(tmp_path):
     assert refused.status_code == 400
 
 
+def test_an_installed_part_sets_its_spares(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    body = {"name": "Nozzle", "spares": 3}
+    answer = call(plugin, "updatePart", "PUT", body, partId=1)
+    assert answer.status_code == 200
+    assert [
+        (part["status"], part["quantity"]) for part in answer.get_json()["parts"]
+    ] == [("installed", 1), ("stock", 3)]
+    refused = call(plugin, "updatePart", "PUT", body, partId=2)
+    assert refused.status_code == 400
+
+    body = {"name": "Belt", "place": "axisX", "spares": 2}
+    added = call(plugin, "createPart", "POST", body).get_json()
+    assert added["id"] == 3
+    assert [part["quantity"] for part in added["parts"]] == [1, 3, 1, 2]
+
+
 def test_part_changes_need_the_manage_permission(tmp_path):
     plugin = make_part_plugin(tmp_path, canManage=False)
 

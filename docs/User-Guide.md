@@ -232,7 +232,7 @@ every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
 
-![Parts sub-tab with all parts: installed ones with what they counted, their purchase and how far they are used up, equal spares in a group that shows its entries, a build plate in stock, a retired nozzle](../assets/img/parts.png)
+![Parts sub-tab with all parts: installed ones with what they counted, their purchase, how far they are used up and their spares in stock, equal spares in a group that shows its entries, a build plate in stock, a retired nozzle](../assets/img/parts.png)
 
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
@@ -275,8 +275,12 @@ followed.
 | Part number or link | optional; `http://` and `https://` links open in a new tab |
 | Build plate | marks the part as a build plate, with the slicer plate types it stands for (see [Build plates](#build-plates)) |
 | Where | new parts only: in stock as a spare, or installed at a place |
-| Installed on | new installed parts only: a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
-| Quantity | parts in stock only: how many equal, unused spares the entry holds (1 to 999) |
+| Installed pieces | installed parts only: how many of the part are in the printer at the same time, such as one silicone sock per tool head (see [Several installed pieces](#several-installed-pieces)) |
+| Further pieces at | the place of each further installed piece |
+| Further pieces since | when further pieces are added to an installed part: their installation date |
+| Installed on | installed parts only; it can be corrected later (see [Correcting the installation date](#correcting-the-installation-date)): a past date counts from the counters saved at the start of that day; a date before the tracking started counts everything since then |
+| Quantity | unused parts in stock only: how many equal spares the entry holds (1 to 999) |
+| Spares in stock | installed and used parts only, also when adding an installed one: how many unused spares of the part there are, without the part itself (0 to 999, see [Spares in stock](#spares-in-stock)) |
 | Vendor | optional, where the part was bought; vendors of other parts are offered while typing |
 | Purchased on | optional purchase date |
 | Price | optional, per piece, in the currency symbol of the [display settings](Configuration.md#display) |
@@ -300,8 +304,8 @@ The buttons of a row (their names show on hover):
   stock. A spare takes *Installed on*: a past day counts from the counters saved at the
   start of that day, and a part it replaces leaves on that day too (not before it was
   installed itself). Installs of the spare after that day are replaced, and so is one at
-  the same place that ran on that day: to correct the installation date of a part, take it
-  out to stock and install it again with the right date, earlier or later.
+  the same place that ran on that day. To correct the date of an installed part, change
+  *Installed on* in its dialog.
 - *Replace it with a spare part* picks a spare that takes an installed part's place.
 - *Remove it* takes an installed part out, to stock or retired; a spare can be retired, a
   retired part brought back to stock.
@@ -322,6 +326,34 @@ the part's installation, so "replace the nozzle after 2 km of filament" also cou
 the nozzle extruded before the task was added. The schedule projects it from the use of
 the part's place. A task on a retired or deleted part stops counting.
 
+### Several installed pieces
+
+Each installed piece is a part with its own number, place, counters and history, so it can be
+moved, replaced or retired without the others. *Installed pieces* in the part dialog adds
+several in one go (at most 20):
+
+- *Add part* with *Installed*: the number of pieces, and a place for each. Pieces at a tool
+  head are offered the following tool heads, others the same place as the first.
+- *Edit part* of an installed part: the field shows how many parts with the same name and
+  part number are installed. A higher number adds further ones with the data of the part,
+  installed now or on a past day. It does not take them from stock; to put in a spare, use
+  *Install it at a place*. To have fewer, remove a piece in the list.
+
+A price counts per piece: four installed pieces each add their share to the cost of a print.
+
+![Adding four silicone socks, one at each tool head, with three spares in stock](../assets/img/part-pieces-dialog.png)
+
+### Correcting the installation date
+
+Change *Installed on* in the dialog of an installed part. Its totals are counted again from
+the counters saved at the start of that day. A part it replaced leaves on that day too, so
+what one counts more the other counts less. A date before the replaced part was installed,
+or while the part itself was installed elsewhere, is refused. Tasks on the part that were
+done keep what they counted since then.
+
+A date that is not complete, such as one without a year, or that does not exist, such as
+February 30, is not saved: the dialog names the field.
+
 ### Spares in stock
 
 Several equal spares, such as a pack of five nozzles, are one entry with a *Quantity*; the
@@ -334,12 +366,23 @@ entry.
 
 - Only parts never installed share an entry. A part that goes back to stock has counted
   something, so it stays an entry of its own.
+- An installed or used part shows its spares, the unused parts in stock with the same name
+  and part number, as *Spares in stock* in its dialog; the list names them under an
+  installed part. Change the number there: without an entry one is added with the data of
+  the part (the purchase date stays empty), else its quantity changes, and 0 deletes
+  that entry only; the part itself stays. With several entries the field is locked: change
+  the quantity of an entry in the list.
+- *Add part* with *Installed* takes *Spares in stock* too: one piece installed and the rest of
+  the pack in stock, with the same purchase date. Spares there are of the typed name and part
+  number show in the field.
 - New spares of the same kind: raise the quantity, or copy the entry when they were bought at
   another date or price. Entries with the same name and part number show as one row with
   their sum; click it to see them. Its install button takes from the oldest entry.
 - *Retire it* and *Delete* act on the whole entry. If one piece is lost, lower the quantity.
 - A build plate is always one piece, since prints find it by its number: copy it for another
   one of the same type.
+
+![Edit dialog of an installed nozzle with three spares in stock](../assets/img/part-spares-dialog.png)
 
 ### Build plates
 

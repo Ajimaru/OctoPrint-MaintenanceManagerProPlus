@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OctoPrint-MaintenanceManagerProPlus 1.0.0.dev23\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-16 15:21+0100\n"
+"POT-Creation-Date: 2026-12-16 15:58+0100\n"
 "PO-Revision-Date: 2026-12-04 16:09+0100\n"
 "Last-Translator: Ajimaru\n"
 "Language: de\n"
@@ -1527,11 +1527,11 @@ msgstr "Du darfst keine Wartungsaufgaben verwalten."
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:938
 #, python-format
 msgid ""
-"%(field)s: the date is not complete. Enter day, month and the year with "
-"four digits."
+"%(field)s: this date is not complete or does not exist. Check day, month "
+"and the year with four digits."
 msgstr ""
-"%(field)s: Das Datum ist nicht vollständig. Gib Tag, Monat und das Jahr "
-"vierstellig ein."
+"%(field)s: Dieses Datum ist unvollständig oder gibt es nicht. Prüfe Tag, "
+"Monat und das Jahr (vierstellig)."
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1000
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1636

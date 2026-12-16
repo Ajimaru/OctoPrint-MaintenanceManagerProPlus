@@ -1804,8 +1804,9 @@
     }
 
     /**
-     * Whether a date field holds no usable day: typed in part (badInput, its value is
-     * empty then) or with a year such as 26, which browsers take as year 26.
+     * Whether a date field holds no usable day: typed in part or one that does not
+     * exist (badInput, its value is empty then), or with a year such as 26, which
+     * browsers take as year 26.
      */
     function isBadDateInput(value, badInput) {
         return Boolean(badInput) || Boolean(value && value < "1970-01-02");

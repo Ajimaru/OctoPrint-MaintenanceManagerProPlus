@@ -351,8 +351,8 @@ what one counts more the other counts less. A date before the replaced part was 
 or while the part itself was installed elsewhere, is refused. Tasks on the part that were
 done keep what they counted since then.
 
-A date that is not complete, such as one without a year, is not saved: the dialog names the
-field.
+A date that is not complete, such as one without a year, or that does not exist, such as
+February 30, is not saved: the dialog names the field.
 
 ### Spares in stock
 

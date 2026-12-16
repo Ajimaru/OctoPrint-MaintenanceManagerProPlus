@@ -936,7 +936,7 @@ $(function () {
             return field
                 ? _.sprintf(
                       gettext(
-                          "%(field)s: the date is not complete. Enter day, month and the year with four digits."
+                          "%(field)s: this date is not complete or does not exist. Check day, month and the year with four digits."
                       ),
                       {
                           field: $('label[for="' + field.id + '"]')

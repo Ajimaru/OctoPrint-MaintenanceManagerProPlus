@@ -7,6 +7,10 @@ import octoprint.plugin
 from flask_login import current_user
 from octoprint.access.permissions import Permissions
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    DatabaseUnavailable,
+    SchemeLocked,
+)
 from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     FilterNotFound,
     FilterNotManual,
@@ -31,6 +35,7 @@ from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
 )
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import KNOWN_BED_TYPES
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     FilterValidationError,
     validateFilter,
@@ -171,7 +176,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         if not state:
             return {"active": False, "since": None, "user": None}
         return {
-            "active": bool(state["active"]),
+            "active": state["active"],
             "since": timestamp(state["since"]),
             "user": state["user"],
         }
@@ -251,8 +256,117 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
                 "filters": self.filterInfo(),
                 "partMetrics": partMetrics,
                 "maintenanceMode": self.maintenanceModeInfo(),
+                "database": self.databaseStatusPayload(),
             }
         )
+
+    # ~~ database
+
+    @octoprint.plugin.BlueprintPlugin.errorhandler(DatabaseUnavailable)
+    def handleDatabaseUnavailable(self, error):
+        return flask.make_response(
+            flask.jsonify({"errors": [str(error)], "database": error.status}), 503
+        )
+
+    def _databaseManager(self):
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            flask.abort(503)
+        return manager
+
+    @octoprint.plugin.BlueprintPlugin.route("/database", methods=["GET"])
+    def getDatabase(self):
+        # Shown in the settings dialog, which needs the settings permission.
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        body = {
+            "database": self.databaseStatusPayload(),
+            "instances": [],
+            "local": None,
+            "canAdmin": Permissions.ADMIN.can(),
+        }
+        try:
+            body["instances"] = manager.knownInstances()
+        except Exception:
+            self._logger.exception("Could not read the instances of the database")
+        if manager.external:
+            body["local"] = manager.localSummary()
+        return flask.jsonify(body)
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/test", methods=["POST"])
+    def testDatabase(self):
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        data = flask.request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return self._errors(["The connection settings must be a JSON object"])
+        data = dict(data, databaseUseExternal=True)
+        settings = DatabaseSettings.fromDict(data)
+        if not isinstance(data.get("databasePassword"), str):
+            saved = DatabaseSettings.fromDict(self._databaseSettings())
+            if any(
+                getattr(settings, key) != getattr(saved, key)
+                for key in ("host", "port", "name", "user")
+            ):
+                return self._errors(["Enter the password for this database connection"])
+            settings.password = saved.password
+        return flask.jsonify(self._databaseManager().testConnection(settings))
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])
+    def upgradeDatabase(self):
+        # Changes the database of every instance that shares it.
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        try:
+            fromVersion, toVersion = manager.upgradeExternalScheme()
+        except SchemeLocked:
+            return self._errors(
+                ["Another instance is upgrading the database right now; try again later"],
+                409,
+            )
+        except DatabaseUnavailable:
+            raise
+        except ValueError as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Upgrading the external database failed")
+            return self._errors(
+                ["Upgrading the database failed, see the OctoPrint log"], 500
+            )
+        return flask.jsonify(
+            {
+                "from": fromVersion,
+                "to": toVersion,
+                "backup": manager.lastUpgradeBackup,
+                "database": self.databaseStatusPayload(),
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/dump", methods=["GET"])
+    def dumpDatabase(self):
+        # Holds the rows of every instance that shares the database.
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        try:
+            text = manager.dump()
+        except DatabaseUnavailable:
+            raise
+        except ValueError as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Dumping the external database failed")
+            return self._errors(["The database dump failed, see the OctoPrint log"], 500)
+        fileName = "MaintenanceManagerProPlus-%s-%s.sql" % (
+            manager.settings.name,
+            datetime.now().strftime("%Y%m%d-%H%M"),
+        )
+        response = flask.make_response(text)
+        response.headers["Content-Type"] = "application/sql; charset=utf-8"
+        response.headers["Content-Disposition"] = 'attachment; filename="%s"' % fileName
+        return response
 
     # ~~ maintenance mode
 

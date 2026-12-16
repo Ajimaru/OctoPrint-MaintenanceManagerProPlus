@@ -21,7 +21,8 @@ pre-commit run --all-files
 
 The plugin needs OctoPrint 2.x: `__plugin_check__` refuses to load on 1.x. OctoPrint is
 deliberately not a package requirement, so pip never upgrades a 1.x install. The runtime
-dependencies are `peewee` (storage), `openpyxl` and `reportlab` (history export). CI runs the tests on every supported Python version
+dependencies are `peewee` (storage), `pymysql` and `cryptography` (external MySQL/MariaDB
+database), `openpyxl` and `reportlab` (history export). CI runs the tests on every supported Python version
 (3.9–3.15) and builds and loads the plugin.
 
 ## Project layout
@@ -30,7 +31,8 @@ dependencies are `peewee` (storage), `openpyxl` and `reportlab` (history export)
 | --- | --- |
 | `octoprint_MaintenanceManagerProPlus/__init__.py` | Plugin class: mixins, settings, events, G-code and capability hooks, permission, pushes to browsers and MQTT. |
 | `api/MaintenanceManagerProPlusAPI.py` | Blueprint routes and the JSON payloads (counters, trips, tasks, alerts). |
-| `DatabaseManager.py`, `models/` | SQLite storage with peewee; tables `mmpp_<model>`. |
+| `DatabaseManager.py`, `models/` | Storage with peewee in SQLite or an external MySQL/MariaDB; tables `mmpp_<model>`, every row with its instance name; state, heartbeat, scheme upgrades. |
+| `utils/dbbackend.py`, `utils/dbcopy.py` | MySQL connection (pool, `FOUND_ROWS`, column types), error texts and SQL dump; the copy of the local data with its id rewriting. |
 | `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
@@ -454,6 +456,40 @@ same `maintenanceMode` is part of `GET /counters`. `POST /maintenancemode` with
 `400`) and answers with `maintenanceMode`. While it is on, print starts through OctoPrint's
 API answer `409` with `{"error": "Maintenance mode is on: print starts are blocked"}`.
 
+Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
+`status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
+`pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
+`restartRequired`, `copyResult`), `instances` (the instances of an external database:
+`name`, `host`, `pluginVersion`, `schemeVersion`, `lastSeenSeconds`, `running`, `self`),
+`local` (what the local file holds of this instance: `exists`, `scheme`, `rows` by table)
+and `canAdmin`. `POST /database/test` (*Settings*) tries the `database*` settings in the
+body (without `databasePassword` the stored one) and answers `success`, `error`,
+`serverVersion`, `charset`, `scheme`, `instances` and `ownRows`. `POST /database/upgrade`
+(*Admin*) upgrades the external scheme (`from`, `to`; `409` while another instance
+upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the plugin's tables.
+Requests that read or write while the database is not usable answer `503` with `errors`
+and `database` (the status).
+
+### Storage design
+
+- SQLite is opened as before; an external database through a `PooledMySQLDatabase` with
+  `CLIENT.FOUND_ROWS` (the update-else-insert paths need matched, not changed rows),
+  `utf8mb4` and the column types `DOUBLE`, `DATETIME(6)` and `LONGTEXT`.
+- An external database is created and upgraded under a MySQL `GET_LOCK`. Upgrades there run
+  only by hand; each step must be safe to run again (MySQL commits table changes at once),
+  and the version is written after each one. New columns should be nullable, so older
+  plugins keep working where possible; an instance with an older plugin is read only on a
+  newer scheme anyway.
+- `mmpp_instancemodel` holds one row per instance name with a heartbeat (server time) every
+  60 seconds; a name is free when its instance signed off or was silent for 180 seconds.
+- `DatabaseManager` raises `DatabaseUnavailable` for reads while the database is not
+  usable and for writes unless its state is `ok`. A timer retries an unusable external
+  database every 30 seconds; when it becomes usable, the plugin loads every service again.
+- The copy of the local data runs at the start before the services load
+  (`databaseCopyOnStart`). Real-server tests: set `MMPP_TEST_MYSQL` to an empty test
+  database, for example `mysql://user:password@127.0.0.1:3307/mmpp_test`, and run
+  `pytest tests/test_database_mysql.py`.
+
 ### Plugin messages
 
 The server pushes to the browsers with `send_plugin_message`:
@@ -471,6 +507,7 @@ The server pushes to the browsers with `send_plugin_message`:
 | `maintenancePrintStarted` | a print started on the printer itself in maintenance mode | `true` |
 | `buildPlate` | a print file was checked, or a build plate warning was solved or dismissed | as in `GET /buildplate` |
 | `buildPlateSwapped` | the plate a print asked for was installed for it | `in` (`id`, `name`), `out` (the plates taken to stock) |
+| `database` | the database state changed or the settings were saved | as `database` in `GET /database` |
 
 ## Translations
 

@@ -1016,3 +1016,32 @@
 .mmpp-guide-table .mmpp-task-actions {
     white-space: nowrap;
 }
+
+/* Database: navbar icon and menu notice, settings state line. */
+.mmpp-database-icon {
+    margin-left: 4px;
+    color: #b94a48;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-database-state {
+    display: block;
+    max-width: 320px;
+    padding: 3px 20px;
+    white-space: normal;
+    color: #b94a48;
+}
+
+.mmpp-database-state {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-bottom: 10px;
+}
+
+.mmpp-database-instances .mmpp-database-host {
+    word-break: break-all;
+}
+
+.mmpp-database-test {
+    margin: 8px 0 0;
+}

@@ -6,6 +6,7 @@ from time import perf_counter as now
 
 from octoprint.util import RepeatedTimer
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import kinematics
 from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
 from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
@@ -81,6 +82,10 @@ class TrackingService:
         self._lastSaveTime = None
         # Set when the stored counters could not be read, so they are never overwritten.
         self._readOnly = False
+        # Serialises the counter writes; taken before _lock, never while holding it.
+        self._saveLock = threading.Lock()
+        # Logs a database that refuses writes once instead of every SAVE_INTERVAL.
+        self._unavailableLogged = False
 
         self.publishInterval = self.PUBLISH_INTERVAL
         # Serialises publishing; never taken while _lock is held.
@@ -117,6 +122,7 @@ class TrackingService:
         self._saveValues(force=True)
         self._initStorageTimer()
         self._isInitiallized = True
+        return not self._readOnly
 
     def shutdown(self):
         if self._storageTimer is not None:
@@ -129,6 +135,53 @@ class TrackingService:
                     self._endJob()
             self._saveValues(force=True)
             self._publishValues(force=True)
+
+    def reloadFromDatabase(self):
+        """Loads the stored counters again once the database has become usable.
+
+        Counted while it was not: dropped where stored counters exist, kept on an
+        empty database. Returns False when the counters still cannot be read.
+        """
+        with self._lock:
+            self._readOnly = False
+            loaded = self._loadInitialValues()
+            if self._readOnly:
+                return False
+            running = self.trips.get(JOB)
+            if loaded:
+                self._applyLoadedTotals()
+                if self.startTime is not None:
+                    self.startTime = now()
+            self._loadTrips()
+            if self._readOnly:
+                return False
+            if running and running["final"] is None:
+                if loaded:
+                    running["baseline"] = core(self._snapshot())
+                    if self.counts(PRINTS):
+                        self.prints += 1
+                self.trips[JOB] = running
+                self._writeTrip(JOB)
+            self._lastSavedValues = None
+            self._lastSaveTime = None
+        self._saveValues(force=True)
+        self._pushPending = True
+        self.republish()
+        self._logger.info("Counters loaded again from the database")
+        return True
+
+    def _applyLoadedTotals(self):
+        # The odometer keeps its own totals; it takes the loaded ones over.
+        odometer = self.odometer
+        odometer.totalAxisTraveling = self.axisTraveling
+        odometer.totalExtrusionTraveleing = list(self.extrusionTraveling)
+        odometer.toolChanges = list(self.toolChanges)
+        odometer.filamentChanges = self.filamentChanges
+        odometer.totalMotorTravel = dict(self.motorTravel)
+        odometer.setTools(*self._tools)
+        if self._motorModel is not None:
+            odometer.setKinematics(self._motorModel)
+        self._odometerOff = self._switchedOffOdometerKeys()
 
     # ~~ tracking state
 
@@ -163,7 +216,7 @@ class TrackingService:
             self.totalDuration = self._calcTotalDuration()
             self.currentTrackingState = self.TRACKING_STATE_PAUSE
             self.startTime = None
-            self._saveValues(force=True)
+        self._saveValues(force=True)
         self._logger.info("Tracking paused")
         self._publishValues(force=True)
 
@@ -192,7 +245,7 @@ class TrackingService:
             self.currentTrackingState = self.TRACKING_STATE_STOPPED
             self.startTime = None
             job = self._endJob()
-            self._saveValues(force=True)
+        self._saveValues(force=True)
         self._logger.info("Tracking stopped")
         self._publishValues(force=True)
         return job
@@ -627,6 +680,14 @@ class TrackingService:
     def _loadInitialValues(self):
         try:
             values = self.database.loadCounters()
+        except DatabaseUnavailable as error:
+            self._readOnly = True
+            self._logger.warning(
+                "The stored counters are not loaded yet: %s; nothing is saved until"
+                " they are",
+                error,
+            )
+            return
         except Exception:
             self._readOnly = True
             self._logger.exception(
@@ -635,7 +696,7 @@ class TrackingService:
             )
             return
         if values is None:
-            return
+            return False
 
         self.trackingStartedDateTime = values["trackingStarted"]
         self.totalDuration = values["printTime"]
@@ -648,6 +709,7 @@ class TrackingService:
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
         self.filterTime = FilterTime(values.get("filterTime"), values.get("filterBases"))
+        return True
 
     def _loadTrips(self):
         if self._readOnly:
@@ -655,6 +717,7 @@ class TrackingService:
         try:
             self.trips = self.database.loadTrips()
         except Exception:
+            self._readOnly = True
             self._logger.exception("Could not read the job and trip counters")
             return
         job = self.trips.get(JOB)
@@ -670,11 +733,18 @@ class TrackingService:
         self._logger.info("Ended the job of a print that OctoPrint did not see finish")
 
     def _saveValues(self, force=False):
-        """Writes changed counters; without force at most once per SAVE_INTERVAL."""
-        with self._lock:
-            if self._readOnly:
-                return
-            values = self._snapshot()
+        """Writes changed counters; without force at most once per SAVE_INTERVAL.
+
+        The counter lock is held for the snapshot only, so a slow database never
+        holds up the counting.
+        """
+        with self._saveLock:
+            with self._lock:
+                if self._readOnly:
+                    return
+                values = self._snapshot()
+                # The printer counter readings go with the seconds they belong to.
+                bases = self.filterTime.bases()
             if values == self._lastSavedValues:
                 return
             if (
@@ -687,11 +757,14 @@ class TrackingService:
             # A failed write is retried after SAVE_INTERVAL, not on every tick.
             self._lastSaveTime = now()
             try:
-                # The printer counter readings go with the seconds they belong to.
-                self.database.saveCounters(
-                    {**values, "filterBases": self.filterTime.bases()}
-                )
+                self.database.saveCounters({**values, "filterBases": bases})
+            except DatabaseUnavailable as error:
+                if not self._unavailableLogged:
+                    self._logger.warning("The counters are not saved: %s", error)
+                    self._unavailableLogged = True
+                return
             except Exception:
                 self._logger.exception("Saving the counters failed")
                 return
+            self._unavailableLogged = False
             self._lastSavedValues = values

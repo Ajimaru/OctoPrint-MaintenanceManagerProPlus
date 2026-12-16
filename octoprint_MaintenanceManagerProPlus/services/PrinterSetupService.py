@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import filtertime, moonraker
 from octoprint_MaintenanceManagerProPlus.utils import printersetup as setup
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
@@ -45,6 +46,9 @@ class PrinterSetupService:
     def initialize(self):
         try:
             stored = self._database.loadPrinterSetup()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The stored printer setup is not loaded yet: %s", error)
+            stored = None
         except Exception:
             self._logger.exception("Could not read the stored printer setup")
             stored = None
@@ -262,6 +266,8 @@ class PrinterSetupService:
             self._detectedAt = detectedAt
         try:
             self._database.savePrinterSetup(facts, detectedAt)
+        except DatabaseUnavailable as error:
+            self._logger.warning("The printer setup is not saved: %s", error)
         except Exception:
             self._logger.exception("Saving the printer setup failed")
         if changed:

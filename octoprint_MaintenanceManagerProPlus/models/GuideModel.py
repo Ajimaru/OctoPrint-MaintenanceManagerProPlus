@@ -8,7 +8,7 @@ from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 class GuideModel(BaseModel):
     """A link to a maintenance or support document of one instance."""
 
-    instanceName = CharField(index=True)
+    instanceName = CharField(max_length=191, index=True)
     title = CharField()
     url = TextField()
     # utils/guides.py KINDS.

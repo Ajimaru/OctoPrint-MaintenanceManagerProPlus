@@ -1,7 +1,8 @@
 # Configuration
 
-All settings live in **Settings → MaintenanceManagerProPlus**, in four tabs. Changes apply
-when the settings are saved; air filters are the exception, they are stored at once.
+All settings live in **Settings → MaintenanceManagerProPlus**, in five tabs. Changes apply
+when the settings are saved; air filters are the exception, they are stored at once, and the
+database settings apply after a restart of OctoPrint.
 
 ## Printer setup
 
@@ -205,8 +206,89 @@ run by hand. Adding, changing and deleting air
 filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
 logged-in user sees the counters, the tasks and the parts.
 
-## Storage
+## Database
 
-The counters, tasks, parts and history are kept in an SQLite database,
+![Database tab of the plugin settings with an external MariaDB shared by three instances](../assets/img/settings-database.png)
+
+Where the counters, tasks, parts, guides and history are kept. Every change on this tab
+applies after a restart of OctoPrint, since the plugin holds its data in memory while it
+runs.
+
+| Setting | Meaning |
+| --- | --- |
+| Instance name | Names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
+| Storage | *Local SQLite database* (default) or *External MySQL or MariaDB database*. |
+| Host, Port, Database name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
+| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and the instances that use it. |
+| Copy the local data into the external database at the next start | See below. |
+
+### Local SQLite database
+
 `data/MaintenanceManagerProPlus/maintenanceManagerProPlus.db` inside OctoPrint's base folder
 (`~/.octoprint` on OctoPi). It is part of OctoPrint's backup.
+
+### External MySQL or MariaDB database
+
+Several OctoPrint instances can share one database, for example one MariaDB for all
+printers of a workshop. Each row carries the instance name, so every instance sees and
+changes only its own data. The plugin's tables start with `mmpp_`, so the database can be
+shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtended.
+
+- **Server**: MySQL 5.7.9 or newer, or MariaDB 10.2.2 or newer. The tables are made with
+  `utf8mb4`, so notes keep any character. The plugin needs PyMySQL and cryptography, which
+  are installed with it. The connection is not encrypted, like the ones of
+  SpoolManagerExtended and PrintJobHistoryExtended: keep the database in a trusted network.
+- **Set up**, for example on MariaDB:
+
+  ```sql
+  CREATE DATABASE maintenancemanager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  CREATE USER 'mmpp'@'%' IDENTIFIED BY 'a-password';
+  GRANT ALL PRIVILEGES ON maintenancemanager.* TO 'mmpp'@'%';
+  ```
+
+  Enter the connection on the *Database* tab, test it, save and restart OctoPrint. The
+  first start makes the tables.
+- **Instance names**: a second running instance with the same name (names differing only
+  in case count as the same) does not use the database. It shows *Instance name in use*
+  until the other one stops or it gets a name of its own. A stopped instance frees its name
+  at once; one that was cut off frees it after three minutes.
+- **Not reachable**: when the database cannot be reached at the start (for example a
+  MariaDB on the same Raspberry Pi that starts later), the plugin tries again every
+  30 seconds and loads its data once it can. What was counted meanwhile is dropped; it is
+  usually only the seconds after a boot. Later outages lose nothing: the counters stay in
+  memory and are saved once the database answers again.
+- **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
+  server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
+  dump* (administrators).
+
+### Copying the local data
+
+Tick *Copy the local data into the external database at the next start*, save and restart.
+At the start, before anything is loaded, the plugin copies this instance's rows from the
+local file into the external database and reports the outcome in the settings and as a
+notice. The local file stays as it is.
+
+- It refuses when the external database already holds tasks, history, parts, guides or air
+  filters of this instance name. The counters there are replaced by the local ones.
+- The copied rows get new numbers. Every reference is rewritten (task counters, guides,
+  part swaps in the history, counter switches, the build plate state), but:
+  - Home Assistant entities of parts, air filters and tasks are made anew; their history
+    stays with the old entities, and automations that name them need the new ones.
+  - A build plate mark with a part number (`mmpp_plate = #12`) in a slicer profile or a
+    print file must be changed to the new number. The notice lists the new part numbers.
+
+External instance names are limited to 191 characters. To copy the data of a longer local
+name, set `databaseCopySourceName` to that name in the plugin settings in `config.yaml`,
+give `instanceName` a shorter one and tick the copy as above. The copied rows get the new
+name; the source name is cleared after the copy.
+
+### Scheme upgrades
+
+The local file is upgraded on its own when the plugin is updated. An external database is
+not, since other instances share it: after an update the instance shows *Database scheme is
+outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
+*Database* tab. The browser first downloads an SQL dump as a backup, and the server saves
+one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
+upgrade); two instances cannot upgrade at the same time. Update the plugin on every
+instance: an instance with an older plugin can only read an upgraded database (*Database
+scheme is newer than this plugin*).

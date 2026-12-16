@@ -4,7 +4,7 @@ from peewee import (
     BooleanField,
     CharField,
     DateTimeField,
-    FloatField,
+    DoubleField,
     IntegerField,
     TextField,
 )
@@ -15,7 +15,7 @@ from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 class MaintenanceLogModel(BaseModel):
     """One done maintenance task; kept when the task is deleted."""
 
-    instanceName = CharField(index=True)
+    instanceName = CharField(max_length=191, index=True)
     # No foreign key, so deleting a task leaves its log entries.
     taskId = IntegerField(null=True)
     taskName = CharField()
@@ -28,8 +28,8 @@ class MaintenanceLogModel(BaseModel):
     parts = TextField(default="[]")
     # What the task used since it was last done (or added): its counter and the time.
     counter = CharField(null=True)
-    counterUsed = FloatField(null=True)  # seconds or mm, like the counter
-    secondsUsed = FloatField(null=True)
+    counterUsed = DoubleField(null=True)  # seconds or mm, like the counter
+    secondsUsed = DoubleField(null=True)
     recurring = BooleanField(default=True)
     # All counters at that moment, as JSON.
     counters = TextField(default="{}")

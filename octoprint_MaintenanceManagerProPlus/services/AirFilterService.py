@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import filtertime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import isHeaterOn
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FILTER_PREFIX, filterKey
@@ -59,13 +60,17 @@ class AirFilterService:
         self._closed = False
 
     def initialize(self):
-        try:
-            filters = self._database.loadFilters()
-        except Exception:
-            self._logger.exception("Could not read the air filters")
-            filters = []
         with self._lock:
+            try:
+                filters = self._database.loadFilters()
+            except DatabaseUnavailable as error:
+                self._logger.warning("The air filters are not loaded yet: %s", error)
+                return
+            except Exception:
+                self._logger.exception("Could not read the air filters")
+                return
             self._filters = {airFilter["id"]: airFilter for airFilter in filters}
+            return True
 
     def start(self):
         """Listens to the Panda Breath plugin's status messages."""

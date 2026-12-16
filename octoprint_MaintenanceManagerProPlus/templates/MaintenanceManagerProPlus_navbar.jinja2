@@ -9,9 +9,19 @@
     <i class="fas fa-screwdriver-wrench mmpp-maintenance-icon"
        title="{{ _('Maintenance mode is on') }}"
        data-bind="visible: maintenanceActive"></i>
+    <i class="fas fa-database mmpp-database-icon"
+       data-bind="visible: databaseNotice, attr: {title: databaseNotice() ? databaseNotice().title : ''}"></i>
     <b class="caret"></b>
 </a>
 <ul class="dropdown-menu mmpp-navbar-menu">
+    <li class="mmpp-navbar-database" data-bind="visible: databaseNotice">
+        <span class="mmpp-navbar-database-state">
+            <i class="fas fa-database"></i> <strong data-bind="text: databaseNotice() ? databaseNotice().title : ''"></strong>
+            <br>
+            <span data-bind="text: databaseNotice() ? databaseNotice().text : ''"></span>
+        </span>
+    </li>
+    <li class="divider" data-bind="visible: databaseNotice"></li>
     <li class="mmpp-navbar-maintenance"
         data-bind="visible: maintenanceActive">
         <span class="mmpp-navbar-maintenance-state">
@@ -52,7 +62,7 @@
     </li>
     <li class="divider"></li>
     <li class="mmpp-navbar-since">{{ _("Tracking since") }} <span data-bind="text: trackingSince"></span></li>
-    <li data-bind="visible: !maintenanceActive() && canManage()">
+    <li data-bind="visible: maintenanceActive() === false && canManage()">
         <a href="javascript:void(0)"
            data-bind="click: toggleMaintenanceMode">{{ _("Turn on maintenance mode") }}</a>
     </li>

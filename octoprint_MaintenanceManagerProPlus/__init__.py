@@ -1,6 +1,9 @@
+import json
 import logging
 import os
 import socket
+import time
+import uuid
 
 import flask
 import octoprint.plugin
@@ -13,7 +16,10 @@ from octoprint.util.version import get_octoprint_version_string, is_octoprint_co
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import (
     MaintenanceManagerProPlusAPI,
 )
-from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    DatabaseManager,
+    DatabaseUnavailable,
+)
 from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
     AirFilterService,
 )
@@ -48,9 +54,22 @@ from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
-from octoprint_MaintenanceManagerProPlus.utils import printstart
+from octoprint_MaintenanceManagerProPlus.utils import dbcopy, printstart
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
     DEFAULT_MODE as DEFAULT_PLATE_MODE,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_HOST as DEFAULT_DATABASE_HOST,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_NAME as DEFAULT_DATABASE_NAME,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_PORT as DEFAULT_DATABASE_PORT,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DatabaseSettings,
+    validateInstanceName,
 )
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
 from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
@@ -73,6 +92,17 @@ JOB_END_STATUS = {
     Events.PRINT_FAILED: STATUS_FAILED,
     Events.PRINT_CANCELLED: STATUS_CANCELED,
 }
+
+# The settings that say which database is used; a change needs a restart.
+DATABASE_KEYS = (
+    "databaseUseExternal",
+    "databaseHost",
+    "databasePort",
+    "databaseName",
+    "databaseUser",
+    "databasePassword",
+)
+BUILD_PLATE_STATE_FILE = "buildplate.json"
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -104,24 +134,42 @@ class MaintenanceManagerProPlusPlugin(
         self.sdUploadService = None
         self.maintenanceModeService = None
         self._instanceName = None
+        # Set once every service has loaded; database state changes reload them after.
+        self._servicesReady = False
+        self._pendingLoads = dict.fromkeys(
+            (
+                "maintenanceModeService",
+                "trackingService",
+                "taskService",
+                "partService",
+                "guideService",
+                "airFilterService",
+            )
+        )
+
+        self._retryAt = 0
+        self._retryDelay = 5
+        # Outcome of the copy of the local data at this start, for the settings dialog.
+        self._databaseCopyResult = None
 
     def initialize(self):
         self._instanceName = self._resolveInstanceName()
         self._migrateTimeFormat()
-        self.databaseManager = DatabaseManager(
-            self.get_plugin_data_folder(), self._instanceName, self._logger
-        )
+        self.databaseManager = self._createDatabaseManager()
         self.databaseManager.initialize()
+        # Before anything is loaded, so every service starts on the copied data.
+        self._copyLocalDataIfAsked()
         self.maintenanceModeService = MaintenanceModeService(
             self.databaseManager, self._logger, onChange=self._maintenanceModeChanged
         )
-        self.maintenanceModeService.initialize()
+        self._loadService("maintenanceModeService")
         # Subscribed here: OctoPrint-MQTT connects later and subscribes then.
         legacyTopics = self._prepareMqttSettings()
         self.mqttService = MqttService(self, self._logger)
         self.mqttService.start(self._plugin_manager, legacyTopics)
         self.trackingService = TrackingService(self)
-        self.trackingService.initialize(self.databaseManager, self._logger)
+        if self.trackingService.initialize(self.databaseManager, self._logger):
+            self._pendingLoads.pop("trackingService")
         self.taskService = TaskService(
             self.databaseManager,
             self.trackingService,
@@ -130,7 +178,7 @@ class MaintenanceManagerProPlusPlugin(
             parts=lambda: getattr(self, "partService", None),
             guides=lambda: getattr(self, "guideService", None),
         )
-        self.taskService.initialize()
+        self._loadService("taskService")
         self.partService = PartService(
             self,
             self.databaseManager,
@@ -138,7 +186,7 @@ class MaintenanceManagerProPlusPlugin(
             self.taskService,
             self._logger,
         )
-        self.partService.initialize()
+        self._loadService("partService")
         self.guideService = GuideService(
             self,
             self.databaseManager,
@@ -146,7 +194,7 @@ class MaintenanceManagerProPlusPlugin(
             self.partService,
             self._logger,
         )
-        self.guideService.initialize()
+        self._loadService("guideService")
         self.buildPlateService = BuildPlateService(
             self,
             self.partService,
@@ -159,7 +207,7 @@ class MaintenanceManagerProPlusPlugin(
         self.airFilterService = AirFilterService(
             self, self.databaseManager, self.trackingService, self._logger
         )
-        self.airFilterService.initialize()
+        self._loadService("airFilterService")
         self.setupService = PrinterSetupService(
             self,
             self.databaseManager,
@@ -201,6 +249,221 @@ class MaintenanceManagerProPlusPlugin(
             ),
             self._logger,
         )
+        self._servicesReady = True
+        self._retryAt = time.monotonic() + self._retryDelay
+        # Retries an external database that is not usable yet and keeps the heartbeat.
+        self.databaseManager.start()
+
+    # ~~ database
+
+    def _createDatabaseManager(self):
+        settings = DatabaseSettings.fromDict(self._databaseSettings())
+        return DatabaseManager(
+            self.get_plugin_data_folder(),
+            self._instanceName,
+            self._logger,
+            settings=settings,
+            instanceId=self._resolveInstanceId(),
+            pluginVersion=self._plugin_version,
+            host=self._hostLabel(),
+            onStatusChange=self._databaseStatusChanged,
+            onReadableTick=self._retryServiceLoads,
+        )
+
+    def _databaseSettings(self):
+        return {key: self._settings.get([key]) for key in DATABASE_KEYS}
+
+    def _resolveInstanceId(self):
+        """Tells this instance apart from another one with the same name; made once."""
+        instanceId = self._settings.get(["instanceId"])
+        if instanceId:
+            return instanceId
+        instanceId = uuid.uuid4().hex
+        self._settings.set(["instanceId"], instanceId)
+        self._settings.save()
+        return instanceId
+
+    def _hostLabel(self):
+        # Host name and base folder: several instances may run on one host.
+        baseFolder = os.path.dirname(os.path.dirname(self.get_plugin_data_folder()))
+        return "%s:%s" % (socket.gethostname(), baseFolder)
+
+    def _copyLocalDataIfAsked(self):
+        """Copies the local data into the external database once, when asked to."""
+        manager = self.databaseManager
+        if not manager.external:
+            return
+        path = os.path.join(self.get_plugin_data_folder(), "database-copy.json")
+        requested = self._settings.get_boolean(["databaseCopyOnStart"])
+        if not requested and not os.path.exists(path):
+            return
+        destination = [
+            manager.settings.host,
+            manager.settings.port,
+            manager.settings.name,
+            manager.instanceName,
+        ]
+        try:
+            pending = None
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as source:
+                    pending = json.load(source)
+                if pending["destination"] != destination:
+                    raise ValueError(
+                        "Reconnect to the original copy destination to finish remapping"
+                    )
+                if not manager.copyCommitted(pending["token"]):
+                    # The target transaction rolled back after preparing the file.
+                    os.remove(path)
+                    pending = None
+            if pending is None:
+                if not requested:
+                    return
+
+                def checkpoint(maps, counts):
+                    nonlocal pending
+                    pending = self._copyCheckpoint(maps, counts, destination)
+                    self._writeCopyFile(path, pending)
+                    return pending["token"]
+
+                manager.copyFromLocal(
+                    self._settings.get(["databaseCopySourceName"]), checkpoint
+                )
+            self._remapLocalReferences(pending)
+            os.remove(path)
+            result = {
+                "success": True,
+                "counts": pending["counts"],
+                "parts": pending["parts"],
+            }
+        except (dbcopy.CopyRefused, DatabaseUnavailable, ValueError) as error:
+            self._logger.error("The local copy did not finish: %s", error)
+            result = {"success": False, "error": str(error)}
+        except Exception:
+            self._logger.exception("Copying the local data failed")
+            result = {
+                "success": False,
+                "error": "Copying the local data failed, see the OctoPrint log",
+            }
+        if not result["success"] and not os.path.exists(path):
+            self._settings.set(["databaseCopyOnStart"], False)
+            self._settings.save()
+        self._databaseCopyResult = {**result, "at": time.time()}
+
+    @staticmethod
+    def _writeCopyFile(path, data):
+        with open(path + ".tmp", "w", encoding="utf-8") as out:
+            json.dump(data, out, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(path + ".tmp", path)
+
+    def _copyCheckpoint(self, maps, counts, destination):
+        # Save the final values, so replay after either local write is idempotent.
+        path = os.path.join(self.get_plugin_data_folder(), BUILD_PLATE_STATE_FILE)
+        try:
+            with open(path, encoding="utf-8") as source:
+                plate = dbcopy.remapBuildPlate(json.load(source), maps)
+        except FileNotFoundError:
+            plate = None
+        return {
+            "token": uuid.uuid4().hex,
+            "destination": destination,
+            "counts": counts,
+            "parts": {str(old): new for old, new in maps[dbcopy.PART].items()},
+            "settings": {
+                key: dbcopy.remapKeyList(self._settings.get([key]) or [], maps)
+                for key in ("disabledCounters", "enabledCounters")
+            },
+            "plate": plate,
+        }
+
+    def _remapLocalReferences(self, pending):
+        for key, value in pending["settings"].items():
+            self._settings.set([key], value)
+        self._settings.set(["databaseCopyOnStart"], False)
+        self._settings.set(["databaseCopySourceName"], "")
+        self._settings.save()
+        if pending["plate"] is not None:
+            path = os.path.join(self.get_plugin_data_folder(), BUILD_PLATE_STATE_FILE)
+            self._writeCopyFile(path, pending["plate"])
+
+    def databaseRestartRequired(self):
+        """True when the saved database settings differ from the ones in use."""
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            return False
+        saved = DatabaseSettings.fromDict(self._databaseSettings())
+        name = (self._settings.get(["instanceName"]) or "").strip()
+        return (
+            saved.signature() != manager.settings.signature()
+            or (bool(name) and name != self._instanceName)
+            or (
+                saved.useExternal
+                and bool(self._settings.get_boolean(["databaseCopyOnStart"]))
+            )
+        )
+
+    def databaseStatusPayload(self):
+        """The database in use and its state, for the banner and the settings."""
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            return None
+        return {
+            **manager.info(),
+            "restartRequired": self.databaseRestartRequired(),
+            "copyResult": self._databaseCopyResult,
+        }
+
+    def push_database_status(self):
+        payload = self.databaseStatusPayload()
+        if payload is None:
+            return
+        self._plugin_manager.send_plugin_message(self._identifier, {"database": payload})
+
+    def _databaseStatusChanged(self, status, becameReadable):
+        if becameReadable and self._servicesReady:
+            self._reloadFromDatabase()
+        self.push_database_status()
+
+    def _loadService(self, name):
+        service = getattr(self, name)
+        try:
+            loaded = (
+                service.reloadFromDatabase()
+                if name == "trackingService"
+                else service.initialize()
+            )
+            if loaded:
+                self._pendingLoads.pop(name, None)
+        except Exception:
+            self._logger.exception("Could not load %s", name)
+
+    def _retryServiceLoads(self):
+        if self._pendingLoads and time.monotonic() >= self._retryAt:
+            self._reloadFromDatabase()
+
+    def _reloadFromDatabase(self):
+        # A runtime reconnect must not replace totals accumulated since startup.
+        if not self._pendingLoads:
+            return
+        pending = list(self._pendingLoads)
+        for name in pending:
+            self._loadService(name)
+        self._retryAt = time.monotonic() + self._retryDelay
+        self._retryDelay = min(300, self._retryDelay * 2) if self._pendingLoads else 5
+        if (
+            "maintenanceModeService" in pending
+            and "maintenanceModeService" not in self._pendingLoads
+        ):
+            self._plugin_manager.send_plugin_message(
+                self._identifier, {"maintenanceMode": self.maintenanceModeInfo()}
+            )
+        if "airFilterService" in pending:
+            self.setupService.initialize()
+        self.push_parts()
+        self.push_guides()
+        self.push_tasks(self.taskService.changedStates(force=True))
 
     def _countedHeaters(self):
         if self.setupService is not None:
@@ -359,7 +622,17 @@ class MaintenanceManagerProPlusPlugin(
 
     def _printStartBlocked(self, user=None):
         """True while the maintenance mode blocks print starts; tells the browsers."""
-        if not self.maintenanceModeActive():
+        active = self.maintenanceModeActive()
+        if active is None:
+            self._logger.warning(
+                "Print start blocked: maintenance mode status is unavailable"
+            )
+            self._plugin_manager.send_plugin_message(
+                self._identifier,
+                {"printStartBlocked": {"user": user, "unavailable": True}},
+            )
+            return True
+        if not active:
             return False
         self._logger.info(
             "Blocked a print start%s: maintenance mode is on",
@@ -395,7 +668,7 @@ class MaintenanceManagerProPlusPlugin(
 
     def _refusePrintStartRequest(self):
         # Runs before every API request: only a cheap check while the mode is off.
-        if not self.maintenanceModeActive():
+        if self.maintenanceModeActive() is False:
             return None
         request = flask.request
         endpoint = request.endpoint
@@ -410,6 +683,10 @@ class MaintenanceManagerProPlusPlugin(
         if not printstart.startsPrint(endpoint, request.method, data, values):
             return None
         self._printStartBlocked(self._currentUserName())
+        if self.maintenanceModeActive() is None:
+            return flask.make_response(
+                flask.jsonify({"error": "Maintenance mode status is unavailable"}), 503
+            )
         return flask.make_response(flask.jsonify({"error": printstart.MESSAGE}), 409)
 
     def get_custom_events(self, *args, **kwargs):
@@ -436,12 +713,14 @@ class MaintenanceManagerProPlusPlugin(
         the stored counters.
         """
         instanceName = self._settings.get(["instanceName"])
-        if instanceName:
-            return instanceName
-
-        instanceName = (
+        saved = instanceName
+        instanceName = instanceName or (
             self._settings.global_get(["appearance", "name"]) or socket.gethostname()
         )
+        if self._settings.get_boolean(["databaseUseExternal"]):
+            validateInstanceName(instanceName)
+        if saved:
+            return instanceName
         self._settings.set(["instanceName"], instanceName)
         self._settings.save()
         self._logger.info("Instance name for the counter database: %s", instanceName)
@@ -844,10 +1123,32 @@ class MaintenanceManagerProPlusPlugin(
             buildPlateSlicerType=True,
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
+            # Filled on first start: tells instances with the same name apart.
+            instanceId="",
+            # Local SQLite file, or an external MySQL/MariaDB that instances share.
+            databaseUseExternal=False,
+            databaseHost=DEFAULT_DATABASE_HOST,
+            databasePort=DEFAULT_DATABASE_PORT,
+            databaseName=DEFAULT_DATABASE_NAME,
+            databaseUser="",
+            databasePassword="",
+            # Copies the local data into the external database at the next start.
+            databaseCopyOnStart=False,
+            databaseCopySourceName="",
         )
 
+    def get_settings_restricted_paths(self):
+        return {"admin": [["databasePassword"]]}
+
     def on_settings_save(self, data):
+        if isinstance(data, dict) and isinstance(data.get("instanceName"), str):
+            data["instanceName"] = data["instanceName"].strip()
         octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
+        if self.databaseRestartRequired():
+            self._logger.info(
+                "The database settings changed; they apply after a restart of OctoPrint"
+            )
+        self.push_database_status()
         self._applyPublishInterval()
         if self.setupService is not None:
             self.setupService.apply()
@@ -889,6 +1190,7 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-setup.js",
                 "js/MaintenanceManagerProPlus-parts.js",
                 "js/MaintenanceManagerProPlus-guides.js",
+                "js/MaintenanceManagerProPlus-database.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],

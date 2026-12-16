@@ -139,7 +139,7 @@ class MqttService:
 
     def _maintenanceMode(self):
         active = getattr(self._plugin, "maintenanceModeActive", None)
-        return bool(active()) if active is not None else None
+        return active() if active is not None else None
 
     def _filterInfo(self):
         filterInfo = getattr(self._plugin, "filterInfo", None)

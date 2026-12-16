@@ -147,6 +147,12 @@ def test_an_older_scheme_is_upgraded_by_hand_under_a_lock(tmp_path, settings):
         CURRENT_DATABASE_SCHEME_VERSION,
     )
     assert k9.status == STATUS_OK
+    # The database was saved before it was changed.
+    with open(k9.lastUpgradeBackup, encoding="utf-8") as backup:
+        assert (
+            "-- schemeVersion: %s" % (CURRENT_DATABASE_SCHEME_VERSION - 1)
+            in backup.read()
+        )
     k9.close()
 
 

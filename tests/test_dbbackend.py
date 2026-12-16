@@ -101,6 +101,13 @@ def test_connection_errors_are_told_apart():
     assert dbbackend.classifyConnectionError(
         OperationalError(1049, "Unknown database 'mmpp'")
     ) == ("The database does not exist on the server. Create it first.")
+    assert dbbackend.classifyConnectionError(
+        OperationalError(
+            2003,
+            "Can't connect to MySQL server on 'db' ([SSL: CERTIFICATE_VERIFY_FAILED]"
+            " certificate verify failed: self-signed certificate)",
+        )
+    ) == ("The secure connection to the database server failed.")
     assert dbbackend.classifyConnectionError(ImportError("pymysql")) == (
         "The MySQL driver (PyMySQL) is not installed."
     )
@@ -167,13 +174,7 @@ def test_a_dump_escapes_the_values_and_skips_missing_tables():
     assert not any("mmpp_partmodel" in line for line in lines)
 
 
-def test_remote_connections_require_verified_tls_but_loopback_keeps_defaults():
-    import ssl
-
-    for host in ("db.local", "192.0.2.1"):
-        context = dbbackend.mysqlConnectParams(DatabaseSettings(True, host))["ssl"]
-        assert context.verify_mode == ssl.CERT_REQUIRED
-        assert context.check_hostname
-    for host in ("localhost", "127.0.0.1", "::1"):
+def test_connections_use_the_driver_defaults_without_tls():
+    for host in ("db.example.com", "192.168.1.20", "localhost", "127.0.0.1"):
         assert "ssl" not in dbbackend.mysqlConnectParams(DatabaseSettings(True, host))
     assert DatabaseSettings(port=float("inf")).port == dbbackend.DEFAULT_PORT

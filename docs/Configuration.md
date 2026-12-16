@@ -234,15 +234,10 @@ printers of a workshop. Each row carries the instance name, so every instance se
 changes only its own data. The plugin's tables start with `mmpp_`, so the database can be
 shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtended.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:b168f9b67dd9ffea27b504cc4398b1442be4be761810ec456184339adb46d4f1 -->
-
 - **Server**: MySQL 5.7.9 or newer, or MariaDB 10.2.2 or newer. The tables are made with
   `utf8mb4`, so notes keep any character. The plugin needs PyMySQL and cryptography, which
-  are installed with it. Remote connections require TLS and a server certificate trusted by the OctoPrint host that matches the database host name. Loopback connections keep the driver defaults.
-
-<!-- /coderabbit-ai-generated:v1 -->
+  are installed with it. The connection is not encrypted, like the ones of
+  SpoolManagerExtended and PrintJobHistoryExtended: keep the database in a trusted network.
 - **Set up**, for example on MariaDB:
 
   ```sql
@@ -266,19 +261,7 @@ shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtende
   server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
   dump* (administrators).
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:d56c1d1635b5c586c84a901796d593468740590c1025b0726b64ebdfc115c1c8 -->
-
 ### Copying the local data
-
-External instance names are limited to 191 characters. To migrate a longer SQLite name,
-set `databaseCopySourceName` to the exact original name in the plugin settings in
-`config.yaml`, choose a shorter `instanceName` for the external database and enable
-`databaseCopyOnStart`. The copy uses the new name for all rows and leaves SQLite intact.
-The source name is cleared after copying.
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 Tick *Copy the local data into the external database at the next start*, save and restart.
 At the start, before anything is loaded, the plugin copies this instance's rows from the
@@ -294,12 +277,18 @@ notice. The local file stays as it is.
   - A build plate mark with a part number (`mmpp_plate = #12`) in a slicer profile or a
     print file must be changed to the new number. The notice lists the new part numbers.
 
+External instance names are limited to 191 characters. To copy the data of a longer local
+name, set `databaseCopySourceName` to that name in the plugin settings in `config.yaml`,
+give `instanceName` a shorter one and tick the copy as above. The copied rows get the new
+name; the source name is cleared after the copy.
+
 ### Scheme upgrades
 
 The local file is upgraded on its own when the plugin is updated. An external database is
 not, since other instances share it: after an update the instance shows *Database scheme is
 outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
-*Database* tab. The browser first downloads an SQL dump as a backup, then the database is
-upgraded; two instances cannot upgrade at the same time. Update the plugin on every
-instance: an instance with an older plugin can only read an upgraded database
-(*Database scheme is newer than this plugin*).
+*Database* tab. The browser first downloads an SQL dump as a backup, and the server saves
+one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
+upgrade); two instances cannot upgrade at the same time. Update the plugin on every
+instance: an instance with an older plugin can only read an upgraded database (*Database
+scheme is newer than this plugin*).

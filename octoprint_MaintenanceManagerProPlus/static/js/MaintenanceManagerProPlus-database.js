@@ -501,12 +501,18 @@
                             return options.upgrade();
                         })
                         .then(function (result) {
-                            self.upgradeText(
-                                fill(
-                                    t("Upgraded from scheme version %(from)s to %(to)s."),
-                                    {from: result.from, to: result.to}
-                                )
+                            var text = fill(
+                                t("Upgraded from scheme version %(from)s to %(to)s."),
+                                {from: result.from, to: result.to}
                             );
+                            if (result.backup) {
+                                text +=
+                                    " " +
+                                    fill(t("A backup is kept on the server: %(file)s"), {
+                                        file: result.backup
+                                    });
+                            }
+                            self.upgradeText(text);
                             return self.refresh();
                         })
                         .catch(function (error) {

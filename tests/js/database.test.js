@@ -190,7 +190,7 @@ test("a finished upgrade is reported and the state reloaded", async () => {
     const view = make(
         {},
         {
-            upgrade: () => Promise.resolve({from: 19, to: 20}),
+            upgrade: () => Promise.resolve({from: 19, to: 20, backup: "/data/b.sql"}),
             fetch: () => {
                 fetched += 1;
                 return Promise.resolve({
@@ -202,7 +202,10 @@ test("a finished upgrade is reported and the state reloaded", async () => {
     );
     view.upgrade();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(view.upgradeText(), "Upgraded from scheme version 19 to 20.");
+    assert.equal(
+        view.upgradeText(),
+        "Upgraded from scheme version 19 to 20. A backup is kept on the server: /data/b.sql"
+    );
     assert.equal(fetched, 1);
     assert.equal(view.dumpAvailable(), true);
     assert.equal(view.upgradeAvailable(), false);
@@ -224,9 +227,13 @@ test("known server reasons are translated, others shown as they are", () => {
 });
 
 test("an upgrade push updates open settings even during a refresh", async () => {
-    const view = make({}, {
-        fetch: () => Promise.resolve({canAdmin: true, database: {status: "connecting"}})
-    });
+    const view = make(
+        {},
+        {
+            fetch: () =>
+                Promise.resolve({canAdmin: true, database: {status: "connecting"}})
+        }
+    );
     await view.refresh();
     assert.equal(view.upgradeAvailable(), false);
     const pending = view.refresh();

@@ -5,9 +5,7 @@ driver never stops the plugin on the local SQLite database.
 """
 
 import datetime
-import ipaddress
 import re
-import ssl
 
 DEFAULT_PORT = 3306
 DEFAULT_NAME = "maintenancemanager"
@@ -124,12 +122,7 @@ def mysqlConnectParams(settings):
     """The driver arguments; FOUND_ROWS makes an UPDATE count matched rows like SQLite."""
     from pymysql.constants import CLIENT
 
-    try:
-        local = ipaddress.ip_address(settings.host).is_loopback
-    except ValueError:
-        local = settings.host.lower() == "localhost"
     return {
-        **({} if local else {"ssl": ssl.create_default_context()}),
         "host": settings.host,
         "port": settings.port,
         "user": settings.user,
@@ -210,10 +203,11 @@ _CONNECTION_PATTERNS = (
         ("can't connect", "nodename nor servname"),
         "The database host is unknown. Check the host name.",
     ),
+    # Before the plain "can't connect": a failed TLS handshake is reported as one too.
+    (("ssl",), "The secure connection to the database server failed."),
     (("can't connect",), "Could not reach the database server. Check host and port."),
     (("timed out",), "The database server did not answer in time."),
     (("connection refused",), "The database server refused the connection."),
-    (("ssl",), "The secure connection to the database server failed."),
     (("cryptography",), "The Python package cryptography is needed for this server."),
 )
 _GENERIC_CONNECTION_MESSAGE = (

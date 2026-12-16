@@ -405,7 +405,9 @@ $(function () {
                 printerState.titlePrintButton = ko.pureComputed({
                     read: function () {
                         if (self.maintenanceActive() === null) {
-                            return gettext("Print start blocked: maintenance mode status is unavailable.");
+                            return gettext(
+                                "Print start blocked: maintenance mode status is unavailable."
+                            );
                         }
                         return self.maintenanceActive()
                             ? gettext("Maintenance mode is on: print starts are blocked.")
@@ -419,7 +421,8 @@ $(function () {
                     var enable = files[name];
                     files[name] = function () {
                         return (
-                            self.maintenanceActive() === false && enable.apply(files, arguments)
+                            self.maintenanceActive() === false &&
+                            enable.apply(files, arguments)
                         );
                     };
                 }
@@ -2572,8 +2575,12 @@ $(function () {
                     title: gettext("Print start blocked"),
                     text: _.escape(
                         data.printStartBlocked.unavailable
-                            ? gettext("Print start blocked: maintenance mode status is unavailable.")
-                            : gettext("A print was not started: the maintenance mode is on.")
+                            ? gettext(
+                                  "Print start blocked: maintenance mode status is unavailable."
+                              )
+                            : gettext(
+                                  "A print was not started: the maintenance mode is on."
+                              )
                     ),
                     type: "error"
                 });

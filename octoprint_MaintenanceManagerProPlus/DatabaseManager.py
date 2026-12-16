@@ -13,8 +13,8 @@ import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
-from pathlib import Path
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from peewee import DatabaseError, IntegrityError, OperationalError, SqliteDatabase
 from playhouse.migrate import SchemaMigrator, migrate
@@ -180,6 +180,8 @@ TIMER_INTERVAL = 5
 SCHEME_LOCK = "mmpp_scheme"
 # Seconds the first start waits for another instance creating the scheme.
 SCHEME_LOCK_WAIT = 30
+# Folder in the plugin data folder for the dumps made before a scheme upgrade.
+BACKUP_FOLDER = "backups"
 
 
 class _NoSuchTask(Exception):
@@ -244,6 +246,8 @@ class DatabaseManager:
         self._lastAttempt = None
         self._lastHeartbeat = None
         self._tickLock = threading.Lock()
+        # Path of the dump saved before the last scheme upgrade by hand.
+        self.lastUpgradeBackup = None
         self._timer = None
 
     # ~~ state
@@ -1764,12 +1768,13 @@ class DatabaseManager:
             raise ValueError("A dump is made of an external MySQL database only")
         if self._database is None or self._status == STATUS_CONNECTING:
             raise DatabaseUnavailable(STATUS_CONNECTING)
-        with (
-            self._database.connection_context(),
-            self._schemeLock(SCHEME_LOCK_WAIT),
-            self._database.atomic("REPEATABLE READ"),
-        ):
-            # The first InnoDB read establishes the snapshot for all following tables.
+        with self._database.connection_context(), self._schemeLock(SCHEME_LOCK_WAIT):
+            return self._dumpText()
+
+    def _dumpText(self):
+        # Needs an open connection and the scheme lock. The first InnoDB read establishes
+        # the snapshot for all following tables.
+        with self._database.atomic("REPEATABLE READ"):
             return "\n".join(
                 dbbackend.dumpLines(
                     self._database,
@@ -1778,6 +1783,28 @@ class DatabaseManager:
                     self.pluginVersion,
                 )
             )
+
+    def _writeUpgradeBackup(self, version):
+        """Saves a dump of the database about to be upgraded; returns its path."""
+        folder = os.path.join(self.dataFolder, BACKUP_FOLDER)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(
+            folder,
+            "MaintenanceManagerProPlus-%s-scheme%s-%s.sql"
+            % (
+                dbbackend.assertSafeIdentifier(self.settings.name),
+                version,
+                datetime.now().strftime("%Y%m%d-%H%M%S"),
+            ),
+        )
+        text = self._dumpText()
+        with open(path + ".tmp", "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(path + ".tmp", path)
+        self._logger.info("Saved a backup of the external database to %s", path)
+        return path
 
     def copyCommitted(self, token):
         with self._session():
@@ -1927,7 +1954,11 @@ class DatabaseManager:
                         % (fromVersion, CURRENT_DATABASE_SCHEME_VERSION)
                     )
                 version = fromVersion
+                self.lastUpgradeBackup = None
                 if version < CURRENT_DATABASE_SCHEME_VERSION:
+                    # The database being changed is saved first; no backup, no upgrade.
+                    if self._isMySQL():
+                        self.lastUpgradeBackup = self._writeUpgradeBackup(version)
                     self._logger.info(
                         "Upgrading the external database from scheme version %s", version
                     )

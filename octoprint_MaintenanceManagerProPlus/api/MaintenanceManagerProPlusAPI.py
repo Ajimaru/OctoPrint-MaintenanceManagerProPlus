@@ -339,6 +339,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             {
                 "from": fromVersion,
                 "to": toVersion,
+                "backup": manager.lastUpgradeBackup,
                 "database": self.databaseStatusPayload(),
             }
         )

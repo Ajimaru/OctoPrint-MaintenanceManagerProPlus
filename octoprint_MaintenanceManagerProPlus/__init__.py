@@ -692,7 +692,9 @@ class MaintenanceManagerProPlusPlugin(
         so wrappers of other plugins stay in the chain. What the printer itself loads
         stays inside its connector and is allowed.
         """
-        printer = self._printer
+        # OctoPrint hands every plugin a proxy that tags its calls as made by that plugin.
+        # Wrap the printer behind it, so a start keeps the tags of whoever asked for it.
+        printer = getattr(self._printer, "__wrapped__", self._printer)
         originalStart = printer.start_print
         originalSetJob = printer.set_job
         plugin = self

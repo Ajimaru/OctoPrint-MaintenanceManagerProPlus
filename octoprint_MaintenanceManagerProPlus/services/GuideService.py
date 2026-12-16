@@ -3,6 +3,7 @@
 import logging
 import threading
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils.guides import (
     GuideValidationError,
     validateGuide,
@@ -28,6 +29,9 @@ class GuideService:
     def initialize(self):
         try:
             guides = self._database.loadGuides()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The guides are not loaded yet: %s", error)
+            return
         except Exception:
             self._logger.exception("Could not read the guides")
             return

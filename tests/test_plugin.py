@@ -458,6 +458,7 @@ def test_counters_api_returns_the_raw_payload():
         "filters": [],
         "partMetrics": {},
         "maintenanceMode": {"active": False, "since": None, "user": None},
+        "database": None,
     }
 
 
@@ -475,6 +476,7 @@ def test_counters_api_before_initialisation():
         "filters": [],
         "partMetrics": {},
         "maintenanceMode": {"active": False, "since": None, "user": None},
+        "database": None,
     }
 
 
@@ -600,6 +602,7 @@ def test_every_settings_tab_has_its_pane():
         "mmpp_settings_tab_display",
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
+        "mmpp_settings_tab_database",
     ]
     assert panes == links
 

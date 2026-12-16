@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import parts as partutils
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
     installedPlates,
@@ -80,6 +81,9 @@ class PartService:
     def initialize(self):
         try:
             parts = self._database.loadParts()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The tracked parts are not loaded yet: %s", error)
+            return
         except Exception:
             self._logger.exception("Could not read the tracked parts")
             return

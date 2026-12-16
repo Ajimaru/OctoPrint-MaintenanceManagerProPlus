@@ -4,6 +4,8 @@ import logging
 import threading
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
+
 # Where a switch came from, for the log and the event.
 SOURCE_API = "api"
 SOURCE_MQTT = "mqtt"
@@ -23,6 +25,9 @@ class MaintenanceModeService:
         """Loads the stored state; an unreadable one counts as off."""
         try:
             state = self._database.loadMaintenanceMode()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The maintenance mode is not loaded yet: %s", error)
+            return
         except Exception:
             self._logger.exception("Could not load the maintenance mode, it is off")
             return

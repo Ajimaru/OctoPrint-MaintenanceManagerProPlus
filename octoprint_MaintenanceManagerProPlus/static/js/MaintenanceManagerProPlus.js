@@ -252,6 +252,77 @@ $(function () {
                 : gettext("Off: click to switch on");
         };
 
+        // ~~ database
+
+        var DATABASE = MaintenanceManagerProPlusDatabase;
+        // Last copy result seen in this browser (its time), so it pops up once.
+        var COPY_RESULT_SEEN_KEY = "MaintenanceManagerProPlus.copyResultSeen";
+        // As sent by the server: the database in use and its state.
+        self.databaseStatus = ko.observable(null);
+        self.databaseNotice = ko.pureComputed(function () {
+            return DATABASE.statusNotice(self.databaseStatus(), gettext);
+        });
+        self._databaseNoticeShown = "";
+        self._restartNoticeShown = false;
+
+        self._applyDatabase = function (database) {
+            if (database === undefined) {
+                return;
+            }
+            self.databaseStatus(database || null);
+            if (!database || !self.loginState.loggedIn()) {
+                return;
+            }
+            var key = DATABASE.noticeKey(database);
+            if (key && key !== self._databaseNoticeShown) {
+                var notice = DATABASE.statusNotice(database, gettext);
+                new PNotify({
+                    title: notice.title,
+                    text: _.escape(notice.text),
+                    type: notice.level === "error" ? "error" : "notice",
+                    hide: false
+                });
+            }
+            self._databaseNoticeShown = key;
+            if (database.restartRequired && !self._restartNoticeShown) {
+                self._restartNoticeShown = true;
+                new PNotify({
+                    title: gettext("Restart needed"),
+                    text: _.escape(
+                        gettext(
+                            "The database settings of Maintenance Manager Pro Plus apply after a restart of OctoPrint."
+                        )
+                    ),
+                    type: "notice",
+                    hide: false
+                });
+            }
+            self._showCopyResult(database.copyResult);
+        };
+
+        self._showCopyResult = function (result) {
+            if (!result || !result.at) {
+                return;
+            }
+            try {
+                if (
+                    window.localStorage.getItem(COPY_RESULT_SEEN_KEY) ===
+                    String(result.at)
+                ) {
+                    return;
+                }
+                window.localStorage.setItem(COPY_RESULT_SEEN_KEY, String(result.at));
+            } catch (error) {
+                // Without storage it shows on every page load, which is acceptable.
+            }
+            new PNotify({
+                title: gettext("Copy of the local data"),
+                text: _.escape(DATABASE.copyText(result, gettext)),
+                type: result.success ? "success" : "error",
+                hide: !!result.success
+            });
+        };
+
         // ~~ maintenance mode
 
         // As sent by the server: active, since (last switch, Unix time) and user.
@@ -1724,6 +1795,7 @@ $(function () {
                     self.parts.applyLive(data.partMetrics);
                 }
                 self._applyMaintenanceMode(data && data.maintenanceMode);
+                self._applyDatabase(data && data.database);
             });
         };
 
@@ -2483,6 +2555,9 @@ $(function () {
             if (data.maintenanceMode) {
                 self._applyMaintenanceMode(data.maintenanceMode);
             }
+            if (data.database !== undefined) {
+                self._applyDatabase(data.database);
+            }
             if (data.buildPlate !== undefined && self.loginState.loggedIn()) {
                 self._applyBuildPlate(data.buildPlate);
             }
@@ -2681,15 +2756,106 @@ $(function () {
             gettext: gettext
         });
 
+        /** A jQuery request as a promise; a failure carries the server's message. */
+        var request = function (jqXHR) {
+            return new Promise(function (resolve, reject) {
+                jqXHR
+                    .done(function (data) {
+                        resolve(data);
+                    })
+                    .fail(function (xhr) {
+                        var errors = xhr && xhr.responseJSON && xhr.responseJSON.errors;
+                        reject(
+                            new Error(
+                                errors && errors.length
+                                    ? errors.join("; ")
+                                    : gettext("The request failed.")
+                            )
+                        );
+                    });
+            });
+        };
+
+        /** Saves the SQL dump of the external database as a file. */
+        var downloadDump = function () {
+            return fetch(blueprint("database/dump"), {
+                credentials: "same-origin",
+                headers: OctoPrint.getRequestHeaders("GET")
+            }).then(function (response) {
+                if (!response.ok) {
+                    return response
+                        .json()
+                        .catch(function () {
+                            return {};
+                        })
+                        .then(function (body) {
+                            throw new Error(
+                                body && body.errors && body.errors.length
+                                    ? body.errors.join("; ")
+                                    : gettext("The dump could not be downloaded.")
+                            );
+                        });
+                }
+                var disposition = response.headers.get("Content-Disposition") || "";
+                var match = /filename="([^"]+)"/.exec(disposition);
+                var name = match ? match[1] : "MaintenanceManagerProPlus.sql";
+                return response.blob().then(function (blob) {
+                    if (!blob.size) {
+                        throw new Error(gettext("The dump is empty."));
+                    }
+                    var url = URL.createObjectURL(blob);
+                    var link = document.createElement("a");
+                    link.href = url;
+                    link.download = name;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(function () {
+                        URL.revokeObjectURL(url);
+                    }, 10000);
+                });
+            });
+        };
+
+        self.database = MaintenanceManagerProPlusDatabase.createSettings(ko, {
+            settings: function () {
+                var settings = self.settingsViewModel.settings;
+                if (!settings || !settings.plugins || !settings.plugins[PLUGIN_ID]) {
+                    return null;
+                }
+                return settings.plugins[PLUGIN_ID];
+            },
+            fetch: function () {
+                return request(OctoPrint.get(blueprint("database")));
+            },
+            test: function (body) {
+                return request(OctoPrint.postJson(blueprint("database/test"), body));
+            },
+            upgrade: function () {
+                return request(OctoPrint.postJson(blueprint("database/upgrade"), {}));
+            },
+            downloadDump: downloadDump,
+            confirm: function (texts, onProceed) {
+                showConfirmationDialog({
+                    title: texts.title,
+                    message: _.escape(texts.message),
+                    proceed: texts.proceed,
+                    onproceed: onProceed
+                });
+            },
+            gettext: gettext
+        });
+
         /** Binds the plugin's settings once they are loaded. */
         self.onBeforeBinding = function () {
             self.settings = self.settingsViewModel.settings;
         };
 
-        /** Refreshes the MQTT status line and the printer setup. */
+        /** Refreshes the MQTT status line, the printer setup and the database state. */
         self.onSettingsShown = function () {
             self.mqtt.refresh();
             self.setup.refresh();
+            self.database.refresh();
         };
     }
 

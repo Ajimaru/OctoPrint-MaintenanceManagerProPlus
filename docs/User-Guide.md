@@ -523,6 +523,11 @@ is paused or ends and when OctoPrint shuts down, so a crash or power cut loses a
 last minute. An unreadable database is renamed to
 `maintenanceManagerProPlus.db.damaged-<date>` and a new one is started.
 
+The data can also be kept in an external MySQL or MariaDB database that several OctoPrint
+instances share, see [Configuration](Configuration.md#database). While that database is
+not usable, the Maintenance tab and the navbar menu show why (not reachable, scheme
+outdated or newer, instance name in use), and a notice pops up once.
+
 ## Migrating from MaintenanceManager
 
 This plugin uses its own identifier, so OctoPrint treats it as a separate plugin: it starts
@@ -551,3 +556,8 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | No alerts | *Maintenance alerts* is off, or the task has *Alerts* off |
 | Both plugins count | the original MaintenanceManager is still active; disable it |
 | MQTT shows nothing | OctoPrint-MQTT is missing or *Publish via MQTT* is off; see the status line in the MQTT tab |
+| *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test connection* on the *Database* tab names the reason |
+| *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Database* tab |
+| *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
+| *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Database* tab and restart |
+| Empty counters and tasks after switching the database | the data is still in the other database; copy it at the next start, see [Configuration](Configuration.md#copying-the-local-data) |

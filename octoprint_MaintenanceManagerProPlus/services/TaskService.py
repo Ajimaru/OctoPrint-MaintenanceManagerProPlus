@@ -5,6 +5,7 @@ import threading
 import time
 from datetime import datetime
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils.forecast import (
     taskForecast,
     usageRates,
@@ -62,12 +63,24 @@ class TaskService:
         # Kept in memory, so the state needs no database read per tick.
         self._tasks = {}
         self._lastStates = None
+        self.loaded = False
         # Logs a failing write of the alert state once instead of on every tick.
         self._alertStoreFailing = False
 
     def initialize(self):
+        """Loads the tasks; on failure the list stays empty until loaded again."""
+        try:
+            tasks = self.database.loadTasks()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The tasks are not loaded yet: %s", error)
+            return
+        except Exception:
+            self._logger.exception("Could not read the maintenance tasks")
+            return
         with self._lock:
-            self._tasks = {task["id"]: task for task in self.database.loadTasks()}
+            self._tasks = {task["id"]: task for task in tasks}
+            self._lastStates = None
+        self.loaded = True
 
     # ~~ reading
 

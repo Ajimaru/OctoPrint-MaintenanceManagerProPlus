@@ -1,6 +1,7 @@
 """Tests for TrackingService: print-time accounting, storage and MQTT publishing."""
 
 import logging
+from datetime import datetime
 
 import pytest
 
@@ -1274,3 +1275,90 @@ def test_the_chamber_read_by_the_plugin_counts_beside_the_temperatures(
     service.processChamber(None)
 
     assert service.getCounters()["heaterTime"] == {"bed": 10, "chamber": 10}
+
+
+# ~~ database not usable at the start
+
+
+def test_counters_load_once_the_database_becomes_usable(tmp_path, clock, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    database.saveCounters(
+        {
+            "trackingStarted": datetime(2026, 1, 1),
+            "printTime": 500,
+            "axisX": 10.0,
+            "axisY": 20.0,
+            "axisZ": 30.0,
+            "extrusion": [40.0],
+            "toolChanges": [0],
+            "heaterTime": {"bed": 7},
+            "fanTime": {},
+            "motorTravel": {},
+            "filterTime": {},
+        }
+    )
+    # The external database is not reachable yet when the service starts.
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    assert service.readOnly
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+
+    values = service.getCounters()
+    assert not service.readOnly
+    # What was counted meanwhile is dropped for the stored counters.
+    assert values["printTime"] == 500
+    assert values["axisX"] == 10.0
+    assert values["heaterTime"] == {"bed": 7}
+    assert stored(service)["printTime"] == 500
+
+
+def test_a_reload_while_still_unusable_changes_nothing(tmp_path, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+
+    assert not service.reloadFromDatabase()
+    assert service.readOnly
+
+
+def test_a_refused_write_is_logged_once(make_service, caplog):
+    service = make_service()
+    service.database._status = "newer"
+    service.startTracking()
+
+    with caplog.at_level(logging.WARNING):
+        service.stopTracking()
+        service.pauseTracking()
+        service._saveValues(force=True)
+
+    assert caplog.text.count("The counters are not saved") == 1
+
+
+def test_a_reload_on_an_empty_database_keeps_what_was_counted(tmp_path, clock, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    # The external database comes up empty after the start, e.g. on the first switch.
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+
+    values = service.getCounters()
+    assert values["printTime"] == 30
+    assert values["axisX"] == 0.0
+    assert stored(service)["printTime"] == 30
+    service._storageTimerFunction()

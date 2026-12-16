@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import filtertime
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import isHeaterOn
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FILTER_PREFIX, filterKey
@@ -61,6 +62,9 @@ class AirFilterService:
     def initialize(self):
         try:
             filters = self._database.loadFilters()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The air filters are not loaded yet: %s", error)
+            filters = []
         except Exception:
             self._logger.exception("Could not read the air filters")
             filters = []

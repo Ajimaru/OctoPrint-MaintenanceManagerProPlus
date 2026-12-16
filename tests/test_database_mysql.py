@@ -1,0 +1,185 @@
+"""The external database on a real MySQL or MariaDB server.
+
+Skipped unless MMPP_TEST_MYSQL names an empty test database, for example
+mysql://user:password@127.0.0.1:3307/mmpp_test. The plugin's tables in it are dropped.
+"""
+
+import os
+from urllib.parse import unquote, urlparse
+
+import pytest
+
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    CURRENT_DATABASE_SCHEME_VERSION,
+    MODELS,
+    STATUS_NAME_IN_USE,
+    STATUS_OK,
+    STATUS_UPGRADE_NEEDED,
+    DatabaseManager,
+    SchemeLocked,
+)
+from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
+    PluginMetaDataModel,
+)
+from octoprint_MaintenanceManagerProPlus.utils import dbbackend
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
+from tests.test_database_external import make_local_data
+from tests.test_database_manager import TASK, VALUES
+
+URL = os.environ.get("MMPP_TEST_MYSQL")
+
+pytestmark = pytest.mark.skipif(not URL, reason="MMPP_TEST_MYSQL is not set")
+
+
+def server_settings():
+    url = urlparse(URL)
+    return DatabaseSettings(
+        True,
+        url.hostname,
+        url.port or 3306,
+        url.path.lstrip("/"),
+        unquote(url.username or ""),
+        unquote(url.password or ""),
+    )
+
+
+@pytest.fixture
+def settings():
+    settings = server_settings()
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        for model in MODELS:
+            database.execute_sql("DROP TABLE IF EXISTS `%s`" % model._meta.table_name)
+    database.close()
+    return settings
+
+
+def manager(tmp_path, settings, name="K9", instanceId="id-k9"):
+    folder = tmp_path / ("data-" + instanceId)
+    folder.mkdir(exist_ok=True)
+    result = DatabaseManager(
+        str(folder), name, settings=settings, instanceId=instanceId, host=instanceId
+    )
+    result.initialize()
+    return result
+
+
+def column_types(settings, table):
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        rows = database.execute_sql(
+            "SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS"
+            " WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
+            (settings.name, table),
+        ).fetchall()
+    database.close()
+    return dict(rows)
+
+
+def test_the_tables_get_precise_columns(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+
+    assert k9.status == STATUS_OK
+    counters = column_types(settings, "mmpp_countersmodel")
+    assert counters["axisX"] == "double"
+    assert counters["updated"] == "datetime(6)"
+    assert column_types(settings, "mmpp_maintenancetaskmodel")["notesHtml"] == "longtext"
+    k9.close()
+
+
+def test_counters_round_trip_exactly_and_an_unchanged_save_works(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+    values = {**VALUES, "axisX": 123456789.123456}
+    k9.saveCounters(values)
+    # Same values again: MySQL reports matched, not changed rows.
+    k9.saveCounters(values)
+
+    loaded = k9.loadCounters()
+    assert loaded["axisX"] == 123456789.123456
+    assert loaded["trackingStarted"] == VALUES["trackingStarted"]
+    task = k9.createTask(TASK)
+    assert k9.updateTask(task["id"], {"name": TASK["name"]}) is not None
+    k9.close()
+
+
+def test_long_notes_with_any_character_are_kept(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+    notes = "Düse ✓ 🛠 " * 8000
+
+    task = k9.createTask({**TASK, "notes": notes, "notesHtml": notes})
+
+    assert k9.loadTasks()[0]["notes"] == notes
+    assert task["id"] == 1
+    k9.close()
+
+
+def test_names_differing_in_case_only_are_one_name(tmp_path, settings):
+    first = manager(tmp_path, settings)
+    second = manager(tmp_path, settings, name="k9", instanceId="id-other")
+
+    assert second.status == STATUS_NAME_IN_USE
+    first.close()
+    second.close()
+
+
+def test_an_older_scheme_is_upgraded_by_hand_under_a_lock(tmp_path, settings):
+    first = manager(tmp_path, settings)
+    first.close()
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        PluginMetaDataModel.update(value=str(CURRENT_DATABASE_SCHEME_VERSION - 1)).bind(
+            database
+        ).execute()
+    k9 = manager(tmp_path, settings)
+    assert k9.status == STATUS_UPGRADE_NEEDED
+
+    # Another instance holding the lock makes the upgrade wait for it.
+    with database.connection_context():
+        name = "mmpp_scheme.%s" % settings.name
+        database.execute_sql("SELECT GET_LOCK(%s, 0)", (name,))
+        with pytest.raises(SchemeLocked):
+            k9.upgradeExternalScheme()
+        database.execute_sql("SELECT RELEASE_LOCK(%s)", (name,))
+    database.close()
+
+    assert k9.upgradeExternalScheme() == (
+        CURRENT_DATABASE_SCHEME_VERSION - 1,
+        CURRENT_DATABASE_SCHEME_VERSION,
+    )
+    assert k9.status == STATUS_OK
+    k9.close()
+
+
+def test_the_local_data_is_copied_into_the_server(tmp_path, settings):
+    make_local_data(tmp_path)
+    k9 = manager(tmp_path, settings)
+
+    maps, counts = k9.copyFromLocal()
+
+    assert counts["mmpp_maintenancetaskmodel"] == 2
+    assert len(k9.loadTasks()) == 2
+    assert k9.loadLog()[0]["note"] == "swapped"
+    k9.close()
+
+
+def test_a_dump_holds_every_table(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+    k9.createTask(TASK)
+
+    dump = k9.dump()
+
+    assert "CREATE TABLE `mmpp_maintenancetaskmodel`" in dump
+    assert "INSERT INTO `mmpp_maintenancetaskmodel`" in dump
+    k9.close()
+
+
+def test_the_connection_test_reads_the_server(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+
+    result = k9.testConnection(settings)
+
+    assert result["success"]
+    assert result["serverVersion"]
+    assert result["scheme"] == CURRENT_DATABASE_SCHEME_VERSION
+    assert result["instances"] == ["K9"]
+    k9.close()

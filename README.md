@@ -48,6 +48,7 @@
 - 🖨️ **Printer setup** – parts and fans detected for serial, Klipper and Bambu printers
 - 🏠 **MQTT and Home Assistant** – counters and task states with autodiscovery
 - 🚗 **Trips** – job counters and two trip meters next to the lifetime values
+- 🗄️ **Shared database** – local SQLite, or one MySQL/MariaDB for several OctoPrint instances, each with its own data; copies the local data over
 
 ## About this fork
 
@@ -68,7 +69,6 @@ based on the original [OctoPrint-MaintenanceManager](https://github.com/OllisGit
 > and I make no guarantees about its functionality or safety.
 > It has not been fully tested and should not be used in production environments.
 > **Use at your own risk.**
-
 > [!WARNING]
 > Back up OctoPrint before installing. Coming from MaintenanceManager? Read the
 > [migration notes](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/User-Guide#migrating-from-maintenancemanager) first.

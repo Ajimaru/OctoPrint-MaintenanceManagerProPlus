@@ -11,6 +11,9 @@
     <li>
         <a href="#mmpp_settings_tab_mqtt" data-toggle="tab">{{ _("MQTT") }}</a>
     </li>
+    <li>
+        <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Database") }}</a>
+    </li>
 </ul>
 
 <div class="tab-content">
@@ -419,5 +422,190 @@
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}
         </form>
+    </div>
+    <div class="tab-pane" id="mmpp_settings_tab_database">
+        <div data-bind="with: database">
+            <div class="mmpp-database-state" role="status">
+                <span><strong>{{ _("In use:") }}</strong> <span data-bind="text: inUseText"></span></span>
+                <span data-bind="text: schemeText"></span>
+                <i class="fas fa-spinner fa-spin" data-bind="visible: loading"></i>
+            </div>
+            <div class="alert alert-error"
+                 role="alert"
+                 data-bind="visible: error, text: error"></div>
+            <div class="alert"
+                 role="alert"
+                 data-bind="visible: notice, css: {'alert-error': notice() && notice().level === 'error'}">
+                <strong data-bind="text: notice() ? notice().title : ''"></strong>
+                <span data-bind="text: notice() ? notice().text : ''"></span>
+            </div>
+            <div class="alert alert-info"
+                 role="status"
+                 data-bind="visible: restartRequired">
+                {{ _("The database settings changed. They apply after a restart of OctoPrint.") }}
+            </div>
+            <div class="alert"
+                 role="status"
+                 data-bind="visible: copyText, text: copyText, css: {'alert-success': !copyFailed(), 'alert-error': copyFailed}">
+            </div>
+
+            <form class="form-horizontal">
+                <div class="control-group">
+                    <label class="control-label">{{ _("Instance name") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               class="input-large"
+                               maxlength="191"
+                               data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.instanceName">
+                        <span class="help-block">{{ _("Names this OctoPrint in the database; each instance sharing an external database needs its own. Renaming it starts with empty counters, tasks and parts: the data stays under the old name.") }}</span>
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label">{{ _("Storage") }}</label>
+                    <div class="controls">
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_database_backend"
+                                   data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseUseExternal, checkedValue: false">
+                            {{ _("Local SQLite database (part of OctoPrint's backup)") }}
+                        </label>
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_database_backend"
+                                   data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseUseExternal, checkedValue: true">
+                            {{ _("External MySQL or MariaDB database, shared by several OctoPrint instances") }}
+                        </label>
+                        <span class="help-block">{{ _("You are responsible for backups of an external database. A change applies after a restart of OctoPrint.") }}</span>
+                    </div>
+                </div>
+
+                <div data-bind="visible: useExternal">
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Host") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseHost">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Port") }}</label>
+                        <div class="controls">
+                            <input type="number"
+                                   class="input-mini"
+                                   min="1"
+                                   max="65535"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databasePort">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Database name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseName">
+                            <span class="help-block">{{ _("Must exist on the server. The plugin's tables start with mmpp_, so it may be shared with other plugins.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("User") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   autocomplete="off"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseUser">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Password") }}</label>
+                        <div class="controls">
+                            <input type="password"
+                                   class="input-large"
+                                   autocomplete="new-password"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databasePassword">
+                            <span class="help-block">{{ _("Only administrators see and change it.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <div class="controls">
+                            <button type="button"
+                                    class="btn"
+                                    data-bind="click: test, enable: !testing()">
+                                <i class="fas fa-plug"
+                                   data-bind="css: {'fa-spin': testing}"
+                                   aria-hidden="true"></i> {{ _("Test connection") }}
+                            </button>
+                            <div class="alert mmpp-database-test"
+                                 role="status"
+                                 data-bind="visible: testText, text: testText, css: {'alert-success': testOk, 'alert-error': !testOk()}">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <div class="controls">
+                            <label class="checkbox">
+                                <input type="checkbox"
+                                       data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseCopyOnStart">
+                                {{ _("Copy the local data into the external database at the next start") }}
+                            </label>
+                            <span class="help-block" data-bind="text: localText"></span>
+                            <span class="help-block">{{ _("Only if the external database holds no tasks, history, parts, guides or air filters of this instance name yet. The counters there are replaced. Copied rows get new numbers: Home Assistant entities of parts, air filters and tasks are made anew, and build plate marks with a part number (mmpp_plate = #12) must be changed to the new number.") }}</span>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <div data-bind="visible: upgradeAvailable() || dumpAvailable()">
+                <h5>{{ _("Scheme upgrade and backup") }}</h5>
+                <p class="help-block" data-bind="visible: upgradeAvailable">{{ _("The external database is not upgraded on its own, since other instances share it. Upgrade it here once the plugin is updated everywhere; a backup is downloaded first.") }}</p>
+                <button type="button"
+                        class="btn btn-warning"
+                        data-bind="visible: upgradeAvailable, click: upgrade, enable: canAdmin() && !upgrading()">
+                    <i class="fas fa-spinner fa-spin" data-bind="visible: upgrading"></i>
+                    {{ _("Upgrade database scheme") }}
+                </button>
+                <button type="button"
+                        class="btn"
+                        data-bind="visible: dumpAvailable, click: dump">
+                    <i class="fas fa-download"
+                       aria-hidden="true"></i> {{ _("Download SQL dump") }}
+                </button>
+                <span class="help-inline"
+                      data-bind="visible: upgradeAvailable() && !canAdmin()">{{ _("Only administrators can upgrade it.") }}</span>
+                <div class="alert alert-success"
+                     role="status"
+                     data-bind="visible: upgradeText, text: upgradeText"></div>
+                <div class="alert alert-error"
+                     role="alert"
+                     data-bind="visible: upgradeError, text: upgradeError"></div>
+            </div>
+
+            <div data-bind="visible: instances().length > 0">
+                <h5>{{ _("Instances using the external database") }}</h5>
+                <table class="table table-condensed mmpp-database-instances">
+                    <thead>
+                        <tr>
+                            <th>{{ _("Name") }}</th>
+                            <th>{{ _("Host") }}</th>
+                            <th>{{ _("Version") }}</th>
+                            <th>{{ _("Last seen") }}</th>
+                        </tr>
+                    </thead>
+                    <tbody data-bind="foreach: instances">
+                        <tr>
+                            <td>
+                                <span data-bind="text: name"></span>
+                                <span class="label label-info"
+                                      data-bind="visible: self">{{ _("this one") }}</span>
+                            </td>
+                            <td class="mmpp-database-host" data-bind="text: host"></td>
+                            <td data-bind="text: version"></td>
+                            <td data-bind="text: seen"></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 </div>

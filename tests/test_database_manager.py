@@ -1655,7 +1655,11 @@ def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 19" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert "guides" in task_columns(tmp_path)
     assert manager.loadTasks()[0]["guides"] == []
     assert manager.loadParts()[0]["guides"] == []
@@ -1697,7 +1701,11 @@ def test_a_scheme_17_database_gets_the_purchase_columns(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 19" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert set(PURCHASE_COLUMNS) <= part_columns(tmp_path)
     part = manager.loadParts()[0]
     assert part["vendor"] == ""
@@ -1722,7 +1730,11 @@ def test_a_scheme_18_database_gets_the_log_user_column(tmp_path, caplog):
     with caplog.at_level(logging.INFO):
         manager = open_manager(tmp_path)
 
-    assert "Upgraded the counter database to scheme version 19" in caplog.text
+    assert (
+        "Upgraded the counter database to scheme version %s"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
     assert manager.loadLog()[0]["user"] is None
     manager.markTaskDone(taskId, {}, entry("new", user="alice"), {})
     assert [e["user"] for e in manager.loadLog()] == ["alice", None]

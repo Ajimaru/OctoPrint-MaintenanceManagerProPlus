@@ -8,6 +8,7 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     READING_COUNTED,
     READING_IMPLAUSIBLE,
     READING_RESET,
+    READING_UNCHANGED,
     FilterTime,
     FilterValidationError,
     isRunning,
@@ -87,6 +88,29 @@ def test_a_counter_ahead_of_the_clock_is_not_counted():
     assert time.addReading("1", 500.0, 1010.0) == READING_IMPLAUSIBLE
     assert time.totals() == {"1": 0.0}
     assert time.bases()["1"] == (500.0, 1010.0)
+
+
+def test_a_counter_counting_in_steps_read_more_often_counts_every_step():
+    # The U1 adds 30 s every 30 s, read every 5 s.
+    time = FilterTime({"1": 0})
+    assert time.addReading("1", 65356.4, 1000.0) == READING_BASE
+    raw, wall = 65356.4, 1000.0
+    for step in range(1, 13):
+        wall += 5.0
+        if step % 6 == 2:
+            raw += 30.0
+            assert time.addReading("1", raw, wall) == READING_COUNTED
+        else:
+            assert time.addReading("1", raw, wall) == READING_UNCHANGED
+
+    assert time.totals() == {"1": pytest.approx(60.0)}
+
+
+def test_an_unchanged_reading_keeps_the_time_of_the_base():
+    time = FilterTime({"1": 0}, {"1": (100.0, 1000.0)})
+
+    assert time.addReading("1", 100.0, 1005.0) == READING_UNCHANGED
+    assert time.bases() == {"1": (100.0, 1000.0)}
 
 
 def test_readings_of_unknown_filters_or_bad_values_are_ignored():

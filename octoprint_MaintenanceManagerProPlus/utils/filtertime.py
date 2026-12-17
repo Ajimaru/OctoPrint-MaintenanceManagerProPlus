@@ -47,12 +47,14 @@ NAME_MAX_LENGTH = 100
 PLACE_MAX_LENGTH = 100
 MAX_HOURS = 100000
 
-# A printer counter may run ahead of the clock by this much between two reads.
-COUNTER_SLACK = 10.0
+# A printer counter may run ahead of the clock by this much between two reads. Printers
+# count in steps (the U1 adds 30 s every 30 s), so a step may land just after a read.
+COUNTER_SLACK = 60.0
 
 # Results of FilterTime.addReading().
 READING_BASE = "base"
 READING_COUNTED = "counted"
+READING_UNCHANGED = "unchanged"
 READING_RESET = "reset"
 READING_IMPLAUSIBLE = "implausible"
 
@@ -324,6 +326,9 @@ class FilterTime:
         if name not in self._totals or not isNumber(raw) or not isNumber(wallTime):
             return None
         base = self._bases.get(name)
+        if base is not None and raw == base[0]:
+            # The base keeps its time, as the next step covers all of it.
+            return READING_UNCHANGED
         self._bases[name] = (float(raw), float(wallTime))
         if base is None:
             return READING_BASE

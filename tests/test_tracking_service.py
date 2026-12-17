@@ -1212,6 +1212,19 @@ def test_a_reset_printer_counter_is_logged_and_not_counted(make_service, caplog)
     assert service.getCounters()["filterTime"] == {"1": 0}
 
 
+def test_a_counter_ahead_of_the_clock_is_logged_once(make_service, caplog):
+    service = make_service()
+    service.addFilter("1")
+    service.processFilterStates(set(), {"1": 0.0})
+
+    with caplog.at_level(logging.INFO):
+        for raw in (5000.0, 5000.0, 10000.0, 15000.0):
+            service.processFilterStates(set(), {"1": raw})
+
+    assert caplog.text.count("ran ahead of the clock") == 1
+    assert service.getCounters()["filterTime"] == {"1": 0}
+
+
 def test_a_job_and_the_trips_count_air_filter_time(make_service, clock):
     service = make_service()
     service.addFilter("1")

@@ -108,8 +108,9 @@ The whole printer has *Print time*, *Power-on time* (how long it was connected) 
 - On Bambu and Moonraker connections, axis and extruder travel, motor travel, tool and
   filament changes come from the print file; manual moves are not counted. Bambu has no per-head counters:
   its print files name filament slots, not nozzles.
-- On a serial printer, prints from its SD card count these counters only for files
-  uploaded through OctoPrint; the note shows unless the firmware reports no SD card.
+- On a serial printer, prints from its SD card count these counters and the fans switched
+  by `M106` only for files uploaded through OctoPrint; the note shows unless the firmware
+  reports no SD card.
 
 ### Air filters
 

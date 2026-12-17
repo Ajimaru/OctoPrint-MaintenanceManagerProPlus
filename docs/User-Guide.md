@@ -54,9 +54,10 @@ Fans come from the connection:
 - Klipper (Moonraker): every fan in Klipper's configuration, read every five seconds.
 - Bambu: the part cooling and heatbreak fan, and on enclosed models the auxiliary and
   chamber fan.
-- Serial: fans switched by `M106`/`M107` that OctoPrint sends (`P0` is the part cooling
-  fan). A hotend fan the firmware runs by itself never shows in the G-code; it is assumed
-  to run while its hotend is at 50 °C or more, as Marlin does by default.
+- Serial: fans switched by `M106`/`M107` that OctoPrint sends or that stand in a file
+  [printed from the SD card](#prints-from-a-serial-printers-sd-card) (`P0` is the part
+  cooling fan). A hotend fan the firmware runs by itself never shows in the G-code; it is
+  assumed to run while its hotend is at 50 °C or more, as Marlin does by default.
 
 The power-on time is the time OctoPrint was connected to the printer, since no connection
 tells whether the printer has power:
@@ -128,10 +129,15 @@ OctoPrint (*Upload to SD*); the plugin keeps support points along it and follows
 printer's position in the file (`M27`) during the print. A cancelled print counts up to
 where it stopped.
 
+The `M106`/`M107` commands in the file are kept too, so the fans and the air filters that
+run with them count during the print. Cancelling the print ends their time.
+
 Files written to the card some other way (on a computer, or copied or moved there from
-OctoPrint's own storage) are not known: their travel is not counted, and the log says so
-at print start. A file on the card that no longer matches its upload (another size) is
-not counted either. The printer setup notes this on a serial printer's travel counters.
+OctoPrint's own storage) are not known: their travel and fans are not counted, and the log
+says so at print start. A file on the card that no longer matches its upload (another size)
+is not counted either. The printer setup notes this on a serial printer's travel and fan
+counters. Fans of files uploaded with a version that did not keep the fan commands yet
+count once the file is uploaded again.
 
 ## Navbar menu
 
@@ -656,6 +662,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched; an SD print counts only files uploaded through OctoPrint |
 | A heater is not counted | it is not in the printer profile, or the connector passes on no temperature for it |
 | A fan is missing | only part cooling and hotend fans count from the start; switch the others on in the printer setup |
+| A fan stands still during a print from the SD card | the file did not come through *Upload to SD*, or an older version of the plugin took the upload; upload it again |
 | An air filter does not count | its source is not running or not reported (the printer setup says *Its source is not available on this printer*), the printer is disconnected, or its counter is off |
 | Task shows *Counter off* | its counter is switched off in the printer setup; the task waits on its days only |
 | No alerts | *Maintenance alerts* is off, or the task has *Alerts* off |

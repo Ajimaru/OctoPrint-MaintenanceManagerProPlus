@@ -36,11 +36,11 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
-| `services/FanService.py` | Fan run times from G-code, Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
+| `services/FanService.py` | Fan run times from G-code (sent, or in the file of a serial SD print), Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
 | `services/ChamberHeaterService.py` | On-time of a chamber heater OctoPrint's temperatures do not carry: a Klipper heater by name or a Panda Breath via OctoPrint-PandaBreath's messages. |
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
-| `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points. |
-| `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points (`<data>/sduploads/`). |
+| `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points; hands the fan commands of SD prints to `FanService`. |
+| `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points and fan commands (`<data>/sduploads/`). |
 | `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
 | `services/PartService.py`, `utils/parts.py` | Tracked parts: stock, installs, removals, their places and what each counted. |
 | `services/GuideService.py`, `utils/guides.py` | Guides: links to manuals and support documents, linked from tasks and parts. |

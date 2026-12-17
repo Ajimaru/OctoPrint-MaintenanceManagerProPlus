@@ -77,16 +77,19 @@ class FanService:
     def noteGCode(self, line):
         """Takes a G-code line sent to a serial printer; M106/M107 change a fan at once."""
         parsed = fantime.parseFanCommand(line)
-        if parsed is None:
-            return
-        fanId, speed = parsed
-        index = fantime.serialFanIndex(fanId)
-        if index:
-            self._setupService.noteSerialFan(index)
+        if parsed is not None:
+            self.noteFans(dict([parsed]))
+
+    def noteFans(self, speeds):
+        """Takes speeds of M106 fans by id, sent or read in the file the printer prints."""
+        for fanId in speeds:
+            index = fantime.serialFanIndex(fanId)
+            if index:
+                self._setupService.noteSerialFan(index)
         with self._lock:
-            if self._gcodeSpeeds.get(fanId) == speed:
+            if all(self._gcodeSpeeds.get(fanId) == speeds[fanId] for fanId in speeds):
                 return
-            self._gcodeSpeeds[fanId] = speed
+            self._gcodeSpeeds.update(speeds)
             self._emitSerial()
 
     def noteTemperatures(self, data):

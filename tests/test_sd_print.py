@@ -256,6 +256,82 @@ def test_an_empty_file_counts_nothing(tmp_path):
     assert sdprint.lineEnd(analysis, 100) == sdprint.DEFAULT_LINE_END
 
 
+# ~~ fans
+
+FAN_LINES = [
+    "M107 ; off\n",
+    "G28\n",
+    "M106 S127.5 ; on\n",
+    "G1 X5\n",
+    "M106 S255\n",
+    "G1 X10\n",
+    "M106 P2 S51\n",
+    "M106 S0\n",
+    "G1 X0\n",
+    "M106\n",
+    "; M107 in a comment\n",
+    "M107\n",
+]
+
+
+@pytest.mark.parametrize("end", ["\r\n", "\n"])
+def test_fans_are_handed_out_where_the_file_switches_them(tmp_path, end):
+    analysis = sdprint.analyse(write(tmp_path, FAN_LINES), samples=1)
+    size = len(card(FAN_LINES, end))
+    cursor = sdprint.PointCursor(analysis, sdprint.lineEnd(analysis, size))
+
+    taken = []
+    for offset in cardOffsets(FAN_LINES, end):
+        # A command counts once the printer has read its whole line.
+        cursor.advanceTo(offset - 1)
+        assert cursor.takeFans() == {}
+        cursor.advanceTo(offset)
+        taken.append(cursor.takeFans())
+    assert taken == [
+        {"fan0": 0.0},
+        {},
+        {"fan0": 0.5},
+        {},
+        # Still on, at another speed.
+        {},
+        {},
+        {"fan2": 0.2},
+        {"fan0": 0.0},
+        {},
+        {"fan0": 1.0},
+        {"fan0": 0.0},
+    ]
+
+
+def test_only_switching_a_fan_on_or_off_is_kept(tmp_path):
+    lines = ["M106 S%d\n" % speed for speed in range(1, 200)] + ["M107\n", "M107\n"]
+    fans = sdprint.analyse(write(tmp_path, lines))["fans"]
+    assert [fan[sdprint.FAN_ID :] for fan in fans] == [["fan0", 0.004], ["fan0", 0.0]]
+
+
+def test_the_last_command_passed_decides_about_a_fan(tmp_path):
+    cursor = sdprint.PointCursor(sdprint.analyse(write(tmp_path, FAN_LINES)))
+    cursor.advanceToEnd()
+    assert cursor.takeFans() == {"fan0": 0.0, "fan2": 0.2}
+    assert cursor.takeFans() == {}
+
+
+def test_skipping_still_tells_which_fans_run(tmp_path):
+    cursor = sdprint.PointCursor(sdprint.analyse(write(tmp_path, FAN_LINES)))
+    cursor.skipTo(cardOffsets(FAN_LINES)[5])
+    assert cursor.takeFans() == {"fan0": 0.5}
+
+
+def test_an_analysis_without_fans_hands_out_none(tmp_path):
+    analysis = sdprint.analyse(write(tmp_path, FAN_LINES))
+    assert sdprint.PointCursor(analysis).hasFans is True
+    del analysis["fans"]
+    cursor = sdprint.PointCursor(analysis)
+    cursor.advanceToEnd()
+    assert cursor.hasFans is False
+    assert cursor.takeFans() == {}
+
+
 # ~~ motors of CoreXY and the like
 
 

@@ -3,7 +3,8 @@
 Bambu and Moonraker pass on no G-code, so the job's file is fetched and followed up
 to the point the printer has reached: Klipper's byte position, Bambu's layer. A
 serial printer printing from its SD card reports its byte position too; its file
-cannot be fetched, so the support points kept from the upload stand in for it.
+cannot be fetched, so the support points kept from the upload stand in for it. The
+fan commands of such a file go to FanService, as OctoPrint does not send them.
 Moves sent by hand (jog, terminal) are not counted on Bambu and Moonraker.
 """
 
@@ -54,6 +55,8 @@ class _Job:
         # Marks of a print found running: followed from there, without counting.
         self.skip = None
         self.cursor = None
+        # Fans the file on the SD card switched: id -> speed.
+        self.fans = {}
         self.layers = None
         self.failed = False
         # "done" counts the whole file, "stopped" up to the last position.
@@ -84,6 +87,7 @@ class JobTravelService:
         clock=None,
         sdUploads=None,
         buildPlates=None,
+        fans=None,
     ):
         self._plugin = plugin
         # BuildPlateService: reads the plate the print asks for from the same file.
@@ -91,6 +95,8 @@ class JobTravelService:
         self._trackingService = trackingService
         # SdUploadService: the support points of files uploaded to an SD card.
         self._sdUploads = sdUploads
+        # FanService: takes the fan commands of SD card prints.
+        self._fans = fans
         self._folder = folder
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock or time.monotonic
@@ -198,6 +204,26 @@ class JobTravelService:
             self._trackingService.addTravel(
                 x, y, z, extrusion, toolChanges, filamentChanges, motors
             )
+        if job.connector == SD_CARD:
+            self._followFans(job)
+
+    def _followFans(self, job):
+        """Hands on the fan commands the printer has passed in the file on its card."""
+        # Called with _lock held.
+        if self._fans is None:
+            return
+        if job.ending == "stopped":
+            # Cancelling stops the fans; a command read late must not start one again.
+            speeds = {fanId: 0.0 for fanId, speed in job.fans.items() if speed}
+        else:
+            speeds = job.cursor.takeFans()
+        if not speeds:
+            return
+        job.fans.update(speeds)
+        try:
+            self._fans.noteFans(speeds)
+        except Exception:
+            self._logger.exception("Counting the fans of the SD print failed")
 
     def _target(self, job, marks):
         """The byte offset the printer has reached."""
@@ -324,6 +350,12 @@ class JobTravelService:
                     job.path,
                     len(analysis.get("points") or ()),
                 )
+                if not job.cursor.hasFans:
+                    self._logger.info(
+                        "The upload of %s was analysed without its fan commands; "
+                        "upload it again to count the fan run time",
+                        job.path,
+                    )
         self.poll()
 
     def _notePlate(self, job, call):

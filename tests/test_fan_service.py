@@ -74,6 +74,22 @@ def test_a_further_m106_fan_is_reported_to_the_setup():
     assert tracking.speeds == [{"fan0": 0.0, "hotend0": 0.0}]
 
 
+def test_fans_read_in_a_file_count_like_sent_ones():
+    service, tracking, setup = make(SERIAL, fantime.serialFans(1))
+
+    service.noteFans({"fan0": 0.5, "fan2": 1.0})
+    service.noteFans({"fan0": 0.5})
+    service.noteFans({})
+    # The last command wins, wherever it came from.
+    service.noteGCode("M107")
+
+    assert setup.serialFans == [2]
+    assert tracking.speeds == [
+        {"fan0": 0.5, "hotend0": 0.0},
+        {"fan0": 0.0, "hotend0": 0.0},
+    ]
+
+
 def test_the_assumed_hotend_fan_follows_the_temperature():
     service, tracking, _ = make(SERIAL, fantime.serialFans(1))
 

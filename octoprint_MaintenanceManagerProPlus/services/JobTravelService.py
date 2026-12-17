@@ -69,6 +69,10 @@ class JobTravelService:
     # Fetching the file: tries and the wait between them, in seconds.
     FETCH_ATTEMPTS = 24
     FETCH_DELAY = 5.0
+    # Seconds after the start before a Bambu printer is asked for the file. Its connector
+    # reads files at the start itself, on the thread that keeps the connection alive, and
+    # the printer serves hardly more than one transfer at a time.
+    BAMBU_START_DELAY = 15.0
     # Waiting for the analysis of an SD upload: tries, FETCH_DELAY apart.
     ANALYSIS_ATTEMPTS = 120
     MOONRAKER_TIMEOUT = 4.0
@@ -397,6 +401,8 @@ class JobTravelService:
         os.makedirs(self._folder, exist_ok=True)
         raw = os.path.join(self._folder, "job%d.download" % job.number)
         target = os.path.join(self._folder, "job%d.gcode" % job.number)
+        if job.connector == CONNECTOR_BAMBU:
+            self._sleep(self.BAMBU_START_DELAY)
         for attempt in range(self.FETCH_ATTEMPTS):
             # A print that ended meanwhile is still fetched, to count it.
             with self._lock:

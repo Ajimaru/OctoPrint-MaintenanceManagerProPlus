@@ -113,6 +113,10 @@ flowchart LR
   print options) is suspended, and the next start goes on with it. The connector may also
   report the end of the print before during that dialog: such an end books no travel, and
   the next start of the same file is not counted as another print.
+- **Files of a Bambu printer:** the connector's library reads files at the print start on the
+  thread that also keeps the MQTT connection alive, and the printer serves hardly more than
+  one transfer at a time. `JobTravelService` therefore waits `BAMBU_START_DELAY` before it
+  fetches the print file; nothing is lost, as the travel is caught up from the layer.
 - **Counters by key:** `printTime`, `powerOnTime`, `prints`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
   head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
   `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which

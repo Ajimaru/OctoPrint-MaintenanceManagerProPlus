@@ -116,7 +116,7 @@ things) and are ignored, as is a tool the printer profile does not have.
 ### Print files
 
 Bambu and Klipper/Moonraker printers get no G-code from OctoPrint, so travel is worked out
-from the print file instead: it is fetched at print start and followed up to Klipper's file
+from the print file instead: it is fetched shortly after print start and followed up to Klipper's file
 position or Bambu's current layer. Prints started on the printer count too; moves sent by
 hand (*Control* tab, terminal) do not. A cancelled print counts up to where it stopped; a
 print already running when OctoPrint starts counts from there on.

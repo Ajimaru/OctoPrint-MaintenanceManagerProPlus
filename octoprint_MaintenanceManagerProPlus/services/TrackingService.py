@@ -54,6 +54,7 @@ class TrackingService:
     # OctoPrint's names of the printer states followed by notePrinterState().
     PRINTER_PRINTING = "PRINTING"
     PRINTER_PAUSED = "PAUSED"
+    PRINTER_CANCELLING = "CANCELLING"
     PRINTER_IDLE = "OPERATIONAL"
     # While the Bambu connector asks for the print options it may report the end of the
     # print before as the end of the new one. The longest such print and the longest wait
@@ -285,6 +286,16 @@ class TrackingService:
             if stateId == self.PRINTER_PRINTING:
                 self._printed = True
                 self.suspended = False
+                if (
+                    state == self.TRACKING_STATE_TRACKING
+                    and self.startTime is None
+                    and self.counts("printTime")
+                ):
+                    self.startTime = now()
+            elif stateId == self.PRINTER_CANCELLING:
+                # Some connectors report the end only once the printer rests.
+                self.totalDuration = self._calcTotalDuration()
+                self.startTime = None
         # Pausing saves and publishes, so it must not happen while holding _lock.
         if stateId == self.PRINTER_PRINTING:
             self.resumeTracking()

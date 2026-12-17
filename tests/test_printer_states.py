@@ -252,6 +252,44 @@ def test_serial_pauses_count_once_and_warn_about_nothing(printer, caplog):
     assert [record for record in caplog.records if record.levelname == "WARNING"] == []
 
 
+def test_the_clock_stops_when_the_print_is_being_cancelled(printer):
+    # As on a Snapmaker U1: the end comes once the printer rests, here after it loaded
+    # filament.
+    printer.start()
+    printer.state("PRINTING", after=10)
+    printer.state("CANCELLING", after=200)
+    printer.state("CANCELLING", after=20)
+    printer.clock.advance(69)
+    assert printer.counted()[:2] == (1, 210)
+    printer.fire(Events.PRINT_CANCELLED)
+    printer.state("OPERATIONAL")
+
+    assert printer.counted()[:2] == (1, 210)
+    assert len(printer.reports()) == 1
+
+
+def test_a_cancel_that_fails_goes_on_counting(printer):
+    printer.start()
+    printer.state("PRINTING", after=10)
+    printer.state("CANCELLING", after=100)
+    printer.state("PRINTING", after=5)
+    printer.fire(Events.PRINT_DONE, after=50)
+
+    assert printer.counted()[:2] == (1, 160)
+
+
+def test_a_resumed_print_counts_once_the_printer_prints(printer):
+    printer.start()
+    printer.state("PRINTING")
+    printer.state("PAUSED", after=100)
+    printer.state("RESUMING", after=92)
+    printer.fire(Events.PRINT_RESUMED, after=27)
+    printer.state("PRINTING")
+    printer.fire(Events.PRINT_DONE, after=40)
+
+    assert printer.counted()[:2] == (1, 140)
+
+
 def test_a_print_goes_on_after_a_lost_connection(printer):
     printer.travel.connected()
     printer.start()

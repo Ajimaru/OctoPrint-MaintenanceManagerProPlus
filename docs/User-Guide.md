@@ -27,7 +27,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 
 | Counter | What it adds up |
 | --- | --- |
-| Print time | all prints from start to end or cancel; pauses are not counted |
+| Print time | all prints from start to end or cancel; pauses are not counted, nor the time a printer takes to cancel, nor the time a Bambu printer waits for the print options |
 | Power-on time | how long the printer was connected to OctoPrint, idle, printing or paused (see below) |
 | Prints | how many prints started, finished or not |
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
@@ -116,7 +116,7 @@ things) and are ignored, as is a tool the printer profile does not have.
 ### Print files
 
 Bambu and Klipper/Moonraker printers get no G-code from OctoPrint, so travel is worked out
-from the print file instead: it is fetched at print start and followed up to Klipper's file
+from the print file instead: it is fetched shortly after print start and followed up to Klipper's file
 position or Bambu's current layer. Prints started on the printer count too; moves sent by
 hand (*Control* tab, terminal) do not. A cancelled print counts up to where it stopped; a
 print already running when OctoPrint starts counts from there on.

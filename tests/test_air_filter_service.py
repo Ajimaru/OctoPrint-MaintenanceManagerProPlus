@@ -161,6 +161,19 @@ def test_the_tick_hands_on_the_running_counted_filters(tmp_path):
     assert tracking.pushes >= 1
 
 
+def test_a_filter_of_the_print_stops_while_the_printer_is_idle(tmp_path):
+    service, tracking, _, _ = make(tmp_path)
+    service.create({**FIELDS, "source": "print"})
+    service.setActive(["filter:1"])
+    tracking.currentTrackingState = "pause"
+    service.tick()
+    assert tracking.states[-1] == ({"1"}, {})
+
+    tracking.suspended = True
+    service.tick()
+    assert tracking.states[-1] == (set(), {})
+
+
 def test_stale_inputs_count_as_missing(tmp_path):
     service, tracking, _, clock = make(tmp_path)
     service.create({**FIELDS, "source": "fan", "ref": "exhaust"})

@@ -367,6 +367,35 @@ def test_bambu_waits_until_the_connector_knows_the_file(tmp_path):
     assert service._job.cursor is not None
 
 
+def test_bambu_is_left_alone_right_after_the_start(tmp_path):
+    connection, info, downloads = bambu()
+    service, tracking, _ = make(tmp_path, connection)
+    waits = []
+
+    def sleep(seconds):
+        waits.append((seconds, len(downloads)))
+
+    service._sleep = sleep
+    service.jobStarted()
+    assert waits == [(service.BAMBU_START_DELAY, 0)]
+    assert downloads == ["print.gcode.3mf"]
+
+
+def test_bambu_file_of_a_replaced_print_is_not_fetched(tmp_path):
+    # The dialog for the print options: started, ended, started again.
+    connection, info, downloads = bambu()
+    service, tracking, _ = make(tmp_path, connection)
+    waiting = []
+    service._spawn = lambda target, *args: waiting.append((target, args))
+
+    service.jobStarted()
+    service.jobStopped()
+    service.jobStarted()
+    for target, args in waiting:
+        target(*args)
+    assert downloads == ["print.gcode.3mf"]
+
+
 def test_bambu_layer_of_the_print_before_is_not_taken(tmp_path):
     connection, info, _ = bambu(layer=50)
     clock = FakeClock()

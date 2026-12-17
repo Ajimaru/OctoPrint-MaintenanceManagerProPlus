@@ -23,6 +23,8 @@ def core(snapshot):
         result["toolChanges"] = list(snapshot["toolChanges"])
     if "filamentChanges" in snapshot:
         result["filamentChanges"] = snapshot["filamentChanges"]
+    if "powerOnTime" in snapshot:
+        result["powerOnTime"] = snapshot["powerOnTime"]
     if "prints" in snapshot:
         result["prints"] = snapshot["prints"]
     return result
@@ -71,6 +73,10 @@ def difference(current, baseline):
     if "filamentChanges" in current:
         result["filamentChanges"] = _minus(
             current["filamentChanges"], baseline.get("filamentChanges")
+        )
+    if "powerOnTime" in current:
+        result["powerOnTime"] = _minus(
+            current["powerOnTime"], baseline.get("powerOnTime")
         )
     if "prints" in current:
         result["prints"] = _minus(current["prints"], baseline.get("prints"))

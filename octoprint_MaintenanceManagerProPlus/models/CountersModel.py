@@ -11,6 +11,8 @@ class CountersModel(BaseModel):
     instanceName = CharField(max_length=191, unique=True)
     trackingStarted = DateTimeField()
     printTime = IntegerField(default=0)  # seconds
+    # Seconds the printer was connected, printing or not.
+    powerOnTime = IntegerField(default=0)
     axisX = DoubleField(default=0.0)  # mm
     axisY = DoubleField(default=0.0)
     axisZ = DoubleField(default=0.0)

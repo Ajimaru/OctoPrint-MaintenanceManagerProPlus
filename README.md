@@ -13,8 +13,8 @@
 [![Downloads](https://img.shields.io/github/downloads/Ajimaru/OctoPrint-MaintenanceManagerProPlus/total?style=flat-square&logo=github&logoColor=white)](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases)
 [![Made with Love](https://img.shields.io/badge/made_with-%E2%9D%A4%EF%B8%8F-ff69b4?style=flat-square)](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus)
 
-**An odometer for your printer: print time, heater and fan hours, axis and extruder travel, tool changes.**\
-**Maintenance tasks on those counters or on days tell you when belts, rails or the nozzle are due.**
+**An odometer for your printer: print and power-on time, heater and fan hours, axis and extruder travel, tool changes.**\
+**Maintenance tasks on those counters, or on days, tell you when belts, rails or the nozzle are due.**
 
 <!-- markdownlint-disable MD033 -->
 <p align="center">
@@ -35,10 +35,10 @@
 
 ## Highlights
 
-- ⏱️ **Counts everything** – print time, heater and fan run times, X/Y/Z travel, CoreXY motor travel, extruder travel and tool changes per tool head, filament changes, on serial, Klipper and Bambu printers
+- ⏱️ **Counts everything** – print time, power-on time, heater and fan run times, X/Y/Z travel, CoreXY motor travel, extruder travel and tool changes per tool head, filament changes, on serial, Klipper and Bambu printers
 - 🌬️ **Air filters** – run time per filter from a fan, a heater, the print, a Panda Breath, the printer's own counter or a switch, with a replacement task
 - 🔩 **Parts** – single parts such as `#1 Nozzle 0.4`, in stock (also several equal spares), installed or retired, with what each counted while installed; tasks count on them, *Done* swaps them
-- 🧰 **Maintenance tasks** – every so many hours, metres or days, whichever comes first; with the parts they use, kept in the history when done
+- 🧰 **Maintenance tasks** – every so many hours or metres, or at the latest after so many days; with the parts they use, kept in the history when done
 - 🗂️ **Task history** – who did what and when, searchable by task, note, part and user, by date; export as CSV, Excel or PDF
 - 📖 **Guides** – links to manuals, maintenance guides, videos and support pages, linked to tasks and parts and shown where the work is done
 - 🛠️ **Maintenance mode** – blocks loading files and print starts while the printer is serviced, and stays off while a job is loaded; navbar, tab, API and a Home Assistant switch

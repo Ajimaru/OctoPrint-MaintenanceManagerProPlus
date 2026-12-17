@@ -441,6 +441,23 @@ test("the prints are a count, shown last once counted", () => {
     assert.deepEqual(shown[shown.length - 1], {label: "Prints", text: "12"});
 });
 
+test("the power-on time is a time, shown after the print time once counted", () => {
+    assert.equal(format.counterKind("powerOnTime"), "time");
+    assert.equal(format.dialogUnit("powerOnTime"), "h");
+    const labels = {powerOnTime: "Power-on time"};
+    assert.equal(format.counterLabel("powerOnTime", labels), "Power-on time");
+    const plain = rows(COUNTERS);
+    const shown = rows(Object.assign({powerOnTime: 185}, COUNTERS));
+    assert.equal(shown.length, plain.length + 1);
+    assert.equal(shown[1].text, "3m 05s");
+});
+
+test("a new task starts on the power-on time if it is counted", () => {
+    assert.equal(format.defaultTaskCounter(["printTime", "powerOnTime"]), "powerOnTime");
+    assert.equal(format.defaultTaskCounter(["printTime"]), "");
+    assert.equal(format.defaultTaskCounter(null), "");
+});
+
 test("tool and filament changes are counts", () => {
     assert.equal(format.counterKind("toolChanges:tool2"), "count");
     assert.equal(format.counterKind("filamentChanges"), "count");

@@ -148,6 +148,14 @@ def test_counters_message():
     assert "_timestamp" in message
 
 
+def test_the_power_on_time_is_published_once_counted():
+    assert "power_on_time" not in mqttpayloads.countersMessage(VALUES)
+    values = {**VALUES, "powerOnTime": 7200}
+    assert mqttpayloads.countersMessage(values)["power_on_time"] == 7200
+    message = mqttpayloads.countersMessage(values, active=["printTime"])
+    assert "power_on_time" not in message
+
+
 def test_counters_message_before_the_first_print_has_no_job():
     message = mqttpayloads.countersMessage(VALUES, {**TRIPS, "job": None})
     assert message["job"] is None
@@ -244,6 +252,7 @@ def test_the_config_topics():
             prefix + name + "/config"
             for name in (
                 "print_time",
+                "power_on_time",
                 "prints",
                 "axis_x",
                 "axis_y",
@@ -391,8 +400,9 @@ def test_entities_follow_the_counted_keys():
     assert "extruder" not in names
 
     every = [objectId for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False)]
-    assert every[:6] == [
+    assert every[:7] == [
         "print_time",
+        "power_on_time",
         "prints",
         "axis_x",
         "axis_y",

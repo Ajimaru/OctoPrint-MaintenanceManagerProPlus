@@ -8,6 +8,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import primaryMetric
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
+    POWER_ON,
     PRINTS,
     extrusionIndex,
     toolChangesIndex,
@@ -170,6 +171,21 @@ def entities(heaters, tasks, alerts, active=None, fans=None, filters=None, parts
                     "duration",
                     "s",
                     "mdi:printer-3d",
+                ),
+            )
+        )
+    if counted(POWER_ON):
+        result.append(
+            (
+                "sensor",
+                "power_on_time",
+                "state",
+                _counter(
+                    "Power-on time",
+                    "{{ value_json.power_on_time }}",
+                    "duration",
+                    "s",
+                    "mdi:power",
                 ),
             )
         )

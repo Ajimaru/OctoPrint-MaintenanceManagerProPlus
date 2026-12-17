@@ -28,6 +28,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Counter | What it adds up |
 | --- | --- |
 | Print time | all prints from start to end or cancel; pauses are not counted |
+| Power-on time | how long the printer was connected to OctoPrint, idle, printing or paused (see below) |
 | Prints | how many prints started, finished or not |
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |
 | Fan run time | how long each fan ran at any speed above zero, printing or not |
@@ -56,6 +57,14 @@ Fans come from the connection:
 - Serial: fans switched by `M106`/`M107` that OctoPrint sends (`P0` is the part cooling
   fan). A hotend fan the firmware runs by itself never shows in the G-code; it is assumed
   to run while its hotend is at 50 °C or more, as Marlin does by default.
+
+The power-on time is the time OctoPrint was connected to the printer, since no connection
+tells whether the printer has power:
+
+- A printer that runs while OctoPrint is off or disconnected is not counted.
+- A serial board that keeps its USB power after the printer is switched off stays
+  connected and is counted on.
+- While the printer is idle the value moves in steps of five minutes.
 
 Which counters run is set in the [printer setup](Configuration.md#printer-setup).
 
@@ -176,13 +185,23 @@ for the filament and hours for the heaters (see [Display](Configuration.md#displ
 The list shows the maintenance tasks, most urgent first, each with a progress bar per
 trigger:
 
-- **Counter**: print time, a heater, a fan, an air filter, an axis, a motor, an extruder,
+- **Counter**: print time, power-on time, a heater, a fan, an air filter, an axis, a motor, an extruder,
   the tool or filament changes, or what a tracked part counted (see [Parts](#parts)), every
   so many hours, metres or changes (or the units picked in
   [Display](Configuration.md#display)) since the task was last done.
-- **Days**: every so many days.
+- **Days**: at the latest after so many days. They go on while the printer is off.
 - **Both**: the task is due on whichever comes first, such as "nozzle: every 500 hotend
-  hours or every 180 days".
+  hours, at the latest after 180 days".
+
+A printer that is off does not wear, so a counter fits most tasks better than days:
+
+| Work | Counter that fits |
+| --- | --- |
+| Clean or replace a fan | the run time of that fan |
+| Grease rails and lead screws, tension belts | the travel of that axis or motor |
+| Nozzle, extruder gears | the extruder travel or the hotend heater's time |
+| Mainboard, power supply, general checks | the power-on time |
+| What ages or gets dusty anyway: grease, desiccant | days |
 
 A task turns orange from 90 % and red when it is due. The sub-tab shows the counts as
 badges, and the navbar icon takes the colour of the most urgent task.
@@ -194,9 +213,9 @@ badges, and the navbar icon takes the colour of the most urgent task.
 | Field | Meaning |
 | --- | --- |
 | Name | shown everywhere, also in MQTT and Home Assistant |
-| Counter | the counter the interval runs on, or none for days only |
+| Counter | the counter the interval runs on, or none for days only; a new task starts on the power-on time |
 | Every | the interval in the counter's unit: hours or metres, or the unit picked in [Display](Configuration.md#display) |
-| Or every … days | due on whichever comes first; the counter interval, the days or both are enough (a counter without an interval counts as none) |
+| At the latest after … days | optional, also counts while the printer is off; due on whichever comes first. The counter interval, the days or both are enough (a counter without an interval counts as none) |
 | Last done on | new tasks only: when it was last done, for the days |
 | Recurring | on: *Done* starts the task again; off: a one-time task, completed once it is done |
 | Alerts | off: no notice and no print start warning for this task; it still shows when due |
@@ -492,7 +511,8 @@ task on the day it falls due.
 - A task on days has an exact date.
 - For a counter the date is projected from how much that counter was used per day over the
   last 30 days, marked `≈`, so it moves with how much the printer is used. Until the plugin
-  has kept a week of daily values, the average since the tracking start is taken.
+  has kept a week of daily values, the average since the tracking start is taken. A counter
+  that came later is averaged from its first day and has no date on that day.
 - A due task stays on today until it is done.
 
 Clicking an entry opens its details: when the task is due and why, both triggers, how long
@@ -605,7 +625,7 @@ right corner. It is off by default and switched on in [Display](Configuration.md
 
 The counters are saved at most once a minute while they change, and at once when a print
 is paused or ends and when OctoPrint shuts down, so a crash or power cut loses at most the
-last minute. An unreadable database is renamed to
+last minute, and up to five minutes of an idle printer's power-on time. An unreadable database is renamed to
 `maintenanceManagerProPlus.db.damaged-<date>` and a new one is started.
 
 The data can also be kept in an external MySQL or MariaDB database that several OctoPrint

@@ -250,3 +250,23 @@ def test_an_upgrade_adds_the_part_quantity(tmp_path, settings):
     assert k9.loadParts()[0]["quantity"] == 1
     assert k9.createPart({**PART, "quantity": 5})["quantity"] == 5
     k9.close()
+
+
+def test_an_upgrade_adds_the_power_on_time(tmp_path, settings):
+    first = manager(tmp_path, settings)
+    first.saveCounters(VALUES)
+    first.close()
+    database = dbbackend.buildMySQL(settings, pooled=False)
+    with database.connection_context():
+        database.execute_sql("ALTER TABLE `mmpp_countersmodel` DROP COLUMN `powerOnTime`")
+        PluginMetaDataModel.update(value="21").bind(database).execute()
+    database.close()
+    k9 = manager(tmp_path, settings)
+    assert k9.status == STATUS_UPGRADE_NEEDED
+
+    k9.upgradeExternalScheme()
+
+    assert k9.loadCounters() == {**VALUES, "powerOnTime": 0}
+    k9.saveCounters({**VALUES, "powerOnTime": 7200})
+    assert k9.loadCounters()["powerOnTime"] == 7200
+    k9.close()

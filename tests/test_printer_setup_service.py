@@ -121,6 +121,7 @@ def test_initialize_applies_the_stored_setup():
     assert plugin.changes == [
         [
             "printTime",
+            "powerOnTime",
             "prints",
             "axisX",
             "axisY",
@@ -170,6 +171,7 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
     assert service.payload()["toolsDetected"] == 4
     assert plugin.changes[-1] == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",
@@ -252,6 +254,7 @@ def test_detect_reads_the_bambu_connector():
     }
     assert plugin.changes[-1] == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",

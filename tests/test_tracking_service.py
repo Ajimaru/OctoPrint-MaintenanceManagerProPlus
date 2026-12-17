@@ -57,6 +57,7 @@ class FakePlugin:
         self.republish = False
         self.mqttTicks = 0
         self.filterTicks = 0
+        self.printerConnected = False
         # Called on every filter tick, as the air filter service would.
         self.onFilterTick = None
 
@@ -64,6 +65,9 @@ class FakePlugin:
         self.filterTicks += 1
         if self.onFilterTick is not None:
             self.onFilterTick()
+
+    def printer_connected(self):
+        return self.printerConnected
 
     def mqtt_tick(self):
         self.mqttTicks += 1
@@ -1412,3 +1416,116 @@ def test_recovery_keeps_running_job_and_rebases_only_stored_totals(
     job = service.stopTracking()
     assert job["baseline"]["printTime"] == (500 if populated else 0)
     assert job["final"]["printTime"] == (510 if populated else 40)
+
+
+# ~~ power-on time
+
+
+def run(service, timers, clock, seconds, step=1):
+    for _ in range(seconds // step):
+        clock.advance(step)
+        tick(timers)
+
+
+def test_the_power_on_time_counts_while_the_printer_is_connected(
+    make_service, clock, timers
+):
+    service = make_service()
+    run(service, timers, clock, 600)
+    assert service.getCounters()["powerOnTime"] == 0
+
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 600)
+    service.maintenance_manager.printerConnected = False
+    run(service, timers, clock, 3600)
+
+    assert service.powerOnTime == 600
+    assert service.getCounters()["powerOnTime"] == 600
+
+
+def test_pauses_count_as_power_on_time_and_the_job_is_exact(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 47)
+    service.startTracking()
+    run(service, timers, clock, 100)
+    service.pauseTracking()
+    run(service, timers, clock, 23)
+    service.stopTracking()
+
+    assert job(service)["counters"]["printTime"] == 100
+    assert job(service)["counters"]["powerOnTime"] == 123
+    # What is shown never goes back once the print is over.
+    run(service, timers, clock, 10)
+    assert service.getCounters()["powerOnTime"] == 170
+
+
+def test_an_idle_printer_is_not_pushed_or_saved_every_second(
+    make_service, clock, timers, writes
+):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    pushed = len(service.maintenance_manager.pushed)
+    published = len(service.maintenance_manager.published)
+    saved = len(writes)
+
+    run(service, timers, clock, 900)
+
+    assert len(service.maintenance_manager.pushed) == pushed + 3
+    assert len(service.maintenance_manager.published) == published + 3
+    assert len(writes) == saved + 3
+
+
+def test_a_restart_loses_no_power_on_time(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 250)
+    assert service.getCounters()["powerOnTime"] == 0
+    service.shutdown()
+
+    assert stored(service)["powerOnTime"] == 250
+    assert make_service().getCounters()["powerOnTime"] == 250
+
+
+def test_a_stalled_timer_counts_no_more_than_the_longest_gap(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    clock.advance(86400)
+    tick(timers)
+
+    assert service.powerOnTime == service.POWER_ON_MAX_GAP
+
+
+def test_the_power_on_time_off_in_the_printer_setup_is_not_counted(
+    make_service, clock, timers
+):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 300)
+    service.setActiveCounters(["printTime"])
+    run(service, timers, clock, 600)
+    service.setActiveCounters(["powerOnTime"])
+    run(service, timers, clock, 301)
+
+    assert service.getCounters()["powerOnTime"] == 600
+
+
+def test_a_failing_connection_check_does_not_stop_the_timer(
+    make_service, clock, timers, monkeypatch
+):
+    service = make_service()
+
+    def fail():
+        raise RuntimeError("no printer")
+
+    monkeypatch.setattr(service.maintenance_manager, "printer_connected", fail)
+    ticks = len(service.maintenance_manager.taskTicks)
+    tick(timers)
+
+    assert len(service.maintenance_manager.taskTicks) == ticks + 1

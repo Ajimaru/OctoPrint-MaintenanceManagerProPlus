@@ -22,6 +22,7 @@ from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
+    POWER_ON,
     PRINTS,
     extrusionKey,
     toolChangesKey,
@@ -40,6 +41,11 @@ class TrackingService:
     SAVE_INTERVAL = 60.0
     # Default for the same rule on MQTT; the plugin sets publishInterval from its settings.
     PUBLISH_INTERVAL = 60.0
+    # An idle printer moves the shown power-on time in steps of this many seconds, so
+    # it causes no push every second and no write every minute.
+    POWER_ON_STEP = 300
+    # Longest time between two ticks that counts in full; more means a stalled timer.
+    POWER_ON_MAX_GAP = 300.0
 
     TRACKING_STATE_STOPPED = "stopped"
     TRACKING_STATE_TRACKING = "tracking"
@@ -53,6 +59,11 @@ class TrackingService:
 
         self.database = None
         self.totalDuration = 0
+        # Seconds the printer was connected: exact, and as shown (POWER_ON_STEP).
+        self.powerOnTime = 0.0
+        self._shownPowerOnTime = 0
+        # When the last tick found the printer connected, else None.
+        self._connectedAt = None
         self.axisTraveling = None
         self.extrusionTraveling = None
         self.toolChanges = None
@@ -79,6 +90,7 @@ class TrackingService:
         self._lock = threading.RLock()
         self._storageTimer = None
         self._lastSavedValues = None
+        self._lastSavedPowerOnTime = None
         self._lastSaveTime = None
         # Set when the stored counters could not be read, so they are never overwritten.
         self._readOnly = False
@@ -451,6 +463,26 @@ class TrackingService:
                         filterId,
                     )
 
+    def processConnection(self, connected):
+        """Takes whether the printer is connected; the time between two ticks counts
+        when it was at both."""
+        timestamp = now()
+        with self._lock:
+            on = bool(connected) and self.counts(POWER_ON)
+            if on and self._connectedAt is not None:
+                elapsed = max(0.0, timestamp - self._connectedAt)
+                self.powerOnTime += min(elapsed, self.POWER_ON_MAX_GAP)
+            self._connectedAt = timestamp if on else None
+            # A running print changes the counters every second anyway.
+            if (
+                self.currentTrackingState != self.TRACKING_STATE_STOPPED
+                or self.powerOnTime - self._shownPowerOnTime >= self.POWER_ON_STEP
+            ):
+                self._showPowerOnTime()
+
+    def _showPowerOnTime(self):
+        self._shownPowerOnTime = int(self.powerOnTime)
+
     def addFilter(self, filterId):
         """Starts counting a new air filter from zero."""
         with self._lock:
@@ -521,6 +553,7 @@ class TrackingService:
         with self._lock:
             if self._readOnly:
                 raise CountersReadOnly(key)
+            self._showPowerOnTime()
             entry = {
                 "startedAt": datetime.now(),
                 "endedAt": None,
@@ -551,6 +584,7 @@ class TrackingService:
         return {
             "trackingStarted": self.trackingStartedDateTime,
             "printTime": self.getCurrentTotalDuration(),
+            "powerOnTime": self._shownPowerOnTime,
             "axisX": axis.x,
             "axisY": axis.y,
             "axisZ": axis.z,
@@ -577,6 +611,7 @@ class TrackingService:
     # ~~ job
 
     def _startJob(self):
+        self._showPowerOnTime()
         self.trips[JOB] = {
             "startedAt": datetime.now(),
             "endedAt": None,
@@ -589,6 +624,7 @@ class TrackingService:
         job = self.trips.get(JOB)
         if job is None or job["final"] is not None:
             return None
+        self._showPowerOnTime()
         self.trips[JOB] = {
             **job,
             "endedAt": endedAt or datetime.now(),
@@ -621,6 +657,10 @@ class TrackingService:
             self.maintenance_manager.filter_tick()
         except Exception:
             self._logger.exception("Counting the air filters failed")
+        try:
+            self.processConnection(self.maintenance_manager.printer_connected())
+        except Exception:
+            self._logger.exception("Counting the power-on time failed")
         try:
             self._saveValues()
             if self.maintenance_manager.mqtt_tick():
@@ -704,6 +744,8 @@ class TrackingService:
 
         self.trackingStartedDateTime = values["trackingStarted"]
         self.totalDuration = values["printTime"]
+        self.powerOnTime = float(values.get("powerOnTime") or 0)
+        self._showPowerOnTime()
         self.axisTraveling = Vector3D(values["axisX"], values["axisY"], values["axisZ"])
         self.extrusionTraveling = list(values["extrusion"])
         self.toolChanges = list(values.get("toolChanges") or [])
@@ -749,7 +791,11 @@ class TrackingService:
                 values = self._snapshot()
                 # The printer counter readings go with the seconds they belong to.
                 bases = self.filterTime.bases()
-            if values == self._lastSavedValues:
+                # Stored exactly, so a restart loses none of it.
+                powerOnTime = int(self.powerOnTime)
+            if values == self._lastSavedValues and not (
+                force and powerOnTime != self._lastSavedPowerOnTime
+            ):
                 return
             if (
                 not force
@@ -761,7 +807,9 @@ class TrackingService:
             # A failed write is retried after SAVE_INTERVAL, not on every tick.
             self._lastSaveTime = now()
             try:
-                self.database.saveCounters({**values, "filterBases": bases})
+                self.database.saveCounters(
+                    {**values, "powerOnTime": powerOnTime, "filterBases": bases}
+                )
             except DatabaseUnavailable as error:
                 if not self._unavailableLogged:
                     self._logger.warning("The counters are not saved: %s", error)
@@ -772,3 +820,4 @@ class TrackingService:
                 return
             self._unavailableLogged = False
             self._lastSavedValues = values
+            self._lastSavedPowerOnTime = powerOnTime

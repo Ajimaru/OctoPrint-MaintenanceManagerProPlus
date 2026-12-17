@@ -59,7 +59,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, trigger
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 21
+CURRENT_DATABASE_SCHEME_VERSION = 22
 
 MODELS = [
     PluginMetaDataModel,
@@ -121,6 +121,8 @@ SCHEME_18_PART_COLUMNS = ("vendor", "purchasedAt", "price", "lifetime", "lifetim
 SCHEME_19_LOG_COLUMNS = ("user",)
 # The pieces of a part in stock, added by scheme 21.
 SCHEME_21_PART_COLUMNS = ("quantity",)
+# The time the printer was connected, added by scheme 22.
+SCHEME_22_COUNTER_COLUMNS = ("powerOnTime",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the counters.
@@ -673,6 +675,7 @@ class DatabaseManager:
         return {
             "trackingStarted": row.trackingStarted,
             "printTime": row.printTime,
+            "powerOnTime": row.powerOnTime,
             "axisX": row.axisX,
             "axisY": row.axisY,
             "axisZ": row.axisZ,
@@ -698,6 +701,7 @@ class DatabaseManager:
         fields = {
             "trackingStarted": values["trackingStarted"],
             "printTime": values["printTime"],
+            "powerOnTime": values.get("powerOnTime") or 0,
             "axisX": values["axisX"],
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
@@ -847,7 +851,9 @@ class DatabaseManager:
 
         That is the newest day row saved before it; without one, the oldest row.
         Counters are only saved when they change, so no row in between means no
-        use. Returns {"updated": datetime, "counters": dict} or None.
+        use. added holds the counters that row lacks, as first stored after it.
+        Returns {"updated": datetime, "counters": dict, "added": {key: {"updated":
+        datetime, "value": number}}} or None.
         """
         own = UsageDayModel.instanceName == self.instanceName
         with self._session():
@@ -866,7 +872,34 @@ class DatabaseManager:
                 )
             if row is None:
                 return None
-            return {"updated": row.updated, "counters": json.loads(row.counters or "{}")}
+            counters = json.loads(row.counters or "{}")
+            return {
+                "updated": row.updated,
+                "counters": counters,
+                "added": self._countersAddedAfter(row.updated, counters),
+            }
+
+    def _countersAddedAfter(self, moment, known):
+        # Called within a session.
+        later = UsageDayModel.select().where(
+            (UsageDayModel.instanceName == self.instanceName)
+            & (UsageDayModel.updated > moment)
+        )
+        newest = later.order_by(UsageDayModel.updated.desc()).first()
+        if newest is None:
+            return {}
+        missing = set(json.loads(newest.counters or "{}")) - set(known)
+        added = {}
+        if not missing:
+            return added
+        for row in later.order_by(UsageDayModel.updated):
+            counters = json.loads(row.counters or "{}")
+            for key in missing & set(counters):
+                added[key] = {"updated": row.updated, "value": counters[key]}
+            missing -= set(added)
+            if not missing:
+                break
+        return added
 
     def loadUsageBefore(self, moment):
         """The stored counters of the newest day row saved before moment (a datetime).
@@ -1938,6 +1971,7 @@ class DatabaseManager:
             18: self._upgradeFrom18To19,
             19: self._upgradeFrom19To20,
             20: self._upgradeFrom20To21,
+            21: self._upgradeFrom21To22,
         }
 
     def _upgradeScheme(self, fromVersion, row):
@@ -2134,6 +2168,10 @@ class DatabaseManager:
     def _upgradeFrom20To21(self):
         # The pieces of a part in stock; parts stored before are one piece each.
         self._addMissingColumns(PartModel, SCHEME_21_PART_COLUMNS)
+
+    def _upgradeFrom21To22(self):
+        # The time the printer was connected; it starts from zero.
+        self._addMissingColumns(CountersModel, SCHEME_22_COUNTER_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

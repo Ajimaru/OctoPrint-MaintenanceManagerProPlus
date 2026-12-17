@@ -21,7 +21,15 @@ STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 # "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
 # Tracked parts count as "part:<id>:<metric>" (utils/parts.py); their values come
 # with the counters as "partMetrics" by part id.
-FIXED_COUNTERS = ("printTime", "prints", "axisX", "axisY", "axisZ", "extrusion")
+FIXED_COUNTERS = (
+    "printTime",
+    "powerOnTime",
+    "prints",
+    "axisX",
+    "axisY",
+    "axisZ",
+    "extrusion",
+)
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
 MOTOR_PREFIX = "motor:"
@@ -33,6 +41,8 @@ TOOL_CHANGES_PREFIX = "toolChanges:"
 FILAMENT_CHANGES = "filamentChanges"
 # Prints started, whatever their end.
 PRINTS = "prints"
+# How long the printer was connected, printing or not.
+POWER_ON = "powerOnTime"
 TOOL_PREFIX = "tool"
 
 NAME_MAX_LENGTH = 100

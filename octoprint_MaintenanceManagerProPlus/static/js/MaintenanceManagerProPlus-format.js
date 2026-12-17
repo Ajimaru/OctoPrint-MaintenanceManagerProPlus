@@ -170,6 +170,8 @@
     var TOOL_CHANGES_PREFIX = "toolChanges:";
     var FILAMENT_CHANGES = "filamentChanges";
     var PRINTS = "prints";
+    // How long the printer was connected, printing or not.
+    var POWER_ON = "powerOnTime";
     var PART_PREFIX = "part:";
     // What a tracked part counts, in display order (utils/parts.py METRICS).
     var PART_METRICS = [
@@ -416,6 +418,16 @@
                 value: field("printTime")
             }
         ];
+        if (Array.isArray(active) || counters[POWER_ON] !== undefined) {
+            specs.push({
+                key: POWER_ON,
+                label: labels.powerOnTime,
+                kind: "time",
+                value: function (values) {
+                    return values[POWER_ON] || 0;
+                }
+            });
+        }
         if (hasHeater(heaters, "bed")) {
             specs.push({
                 key: "heater:bed",
@@ -718,6 +730,7 @@
         }
         if (
             key === "printTime" ||
+            key === POWER_ON ||
             String(key).indexOf(HEATER_PREFIX) === 0 ||
             String(key).indexOf(FAN_PREFIX) === 0 ||
             String(key).indexOf(FILTER_PREFIX) === 0
@@ -756,6 +769,14 @@
         return {factor: UNITS[unit].factor, unit: unit};
     }
 
+    /**
+     * The counter a new task starts with: the power-on time, which stands still while
+     * the printer is off. None when it is not counted.
+     */
+    function defaultTaskCounter(available) {
+        return (available || []).indexOf(POWER_ON) !== -1 ? POWER_ON : "";
+    }
+
     function taskUnit(key, units) {
         return measureUnit(counterMeasure(key), units);
     }
@@ -767,6 +788,7 @@
     function counterLabel(key, labels, tools) {
         var fixed = {
             printTime: labels.printTime,
+            powerOnTime: labels.powerOnTime,
             prints: labels.prints,
             axisX: labels.axisX,
             axisY: labels.axisY,
@@ -2230,6 +2252,7 @@
 
     var api = {
         dateInputValue: dateInputValue,
+        defaultTaskCounter: defaultTaskCounter,
         dateInputToTimestamp: dateInputToTimestamp,
         isBadDateInput: isBadDateInput,
         formatDistance: formatDistance,

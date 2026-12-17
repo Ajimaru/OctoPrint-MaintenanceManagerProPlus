@@ -184,3 +184,20 @@ def test_an_air_filter_added_later_counts_from_zero():
     assert core(current)["filterTime"] == {"1": 3600, "2": 50}
     # Counters stored before air filters were counted have none.
     assert difference(NOW, {**BASE, "filterTime": {"1": 5}})["filterTime"] == {}
+
+
+def test_the_power_on_time_counts_from_zero_for_older_trips():
+    current = {
+        "printTime": 10,
+        "axisX": 0.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [0.0],
+        "heaterTime": {},
+        "powerOnTime": 500,
+    }
+    assert core(current)["powerOnTime"] == 500
+    assert difference(current, {})["powerOnTime"] == 500
+    assert difference(current, {"powerOnTime": 200})["powerOnTime"] == 300
+    older = {key: value for key, value in current.items() if key != "powerOnTime"}
+    assert "powerOnTime" not in difference(older, {})

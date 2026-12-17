@@ -88,7 +88,8 @@ in each slicer.
 ### Parts and counters
 
 Every counter can be switched off here; the tab tells how many tasks use each counter.
-The whole printer has *Print time* and *Prints*, the number of prints started.
+The whole printer has *Print time*, *Power-on time* (how long it was connected) and
+*Prints*, the number of prints started.
 
 - Part cooling and hotend fans are counted from the start; every other fan (chamber,
   exhaust, mainboard, …) starts switched off.

@@ -151,6 +151,11 @@ class JobTravelService:
                 self._close(previous)
         self._spawn(self._prepare, job)
 
+    def isFollowing(self):
+        """Whether a print is followed, or its file still fetched for that."""
+        with self._lock:
+            return self._job is not None
+
     # Both book at once, so the job counter ends with the print's travel.
 
     def jobDone(self):

@@ -297,9 +297,11 @@ class AirFilterService:
         return getattr(printer, "current_connection", None) is not None
 
     def _printing(self):
-        # A paused print keeps its filters running.
+        # A paused print keeps its filters running, one the printer does not work on not.
         state = getattr(self._tracking, "currentTrackingState", None)
-        return state is not None and state != self._tracking.TRACKING_STATE_STOPPED
+        if state is None or getattr(self._tracking, "suspended", False):
+            return False
+        return state != self._tracking.TRACKING_STATE_STOPPED
 
     def _sorted(self):
         return [self._filters[filterId] for filterId in sorted(self._filters, key=int)]

@@ -27,7 +27,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 
 | Counter | What it adds up |
 | --- | --- |
-| Print time | all prints from start to end or cancel; pauses are not counted |
+| Print time | all prints from start to end or cancel; pauses are not counted, nor the time a Bambu printer waits for the print options |
 | Power-on time | how long the printer was connected to OctoPrint, idle, printing or paused (see below) |
 | Prints | how many prints started, finished or not |
 | Heater time | how long the bed, each hotend and the chamber heater had a target above zero, printing or not, so preheating counts as well |

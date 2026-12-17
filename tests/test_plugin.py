@@ -750,8 +750,8 @@ class FakeTracking:
     def getCounters(self):
         return dict(self.values)
 
-    def startTracking(self):
-        pass
+    def startTracking(self, file=None):
+        return True
 
 
 def make_task_plugin(tmp_path, canManage=True, mqtt=None, **settings):

@@ -132,6 +132,7 @@ class MaintenanceManagerProPlusPlugin(
         self.chamberHeaterService = None
         self.fanService = None
         self.jobTravelService = None
+        self._startedPrint = {}
         self.sdUploadService = None
         self.maintenanceModeService = None
         self._instanceName = None
@@ -1013,8 +1014,24 @@ class MaintenanceManagerProPlusPlugin(
         if event in (Events.FILE_ADDED, Events.FILE_REMOVED, Events.TRANSFER_FAILED):
             self._noteSdUpload(event, payload or {})
             return
+        if event == Events.PRINTER_STATE_CHANGED:
+            if self.trackingService.notePrinterState((payload or {}).get("state_id")):
+                self._logger.info("The print was cancelled during a pause")
+                self._printEnded(Events.PRINT_CANCELLED, self._startedPrint)
+            return
         if event == Events.PRINT_STARTED:
-            self.trackingService.startTracking()
+            started = {key: (payload or {}).get(key) for key in ("path", "origin")}
+            if not self.trackingService.startTracking(started["path"]):
+                # A print started at the printer may have begun without its file.
+                self._startedPrint = started
+                # A resumed print: its travel is followed already, unless the connection
+                # was lost in between.
+                travel = self.jobTravelService
+                if travel is not None and not travel.isFollowing():
+                    travel.jobStarted()
+                return
+            # For an end that no event reports.
+            self._startedPrint = started
             # Before the travel, which hands the print file on to the build plate check.
             if self.buildPlateService is not None:
                 self.buildPlateService.jobStarted(
@@ -1036,14 +1053,18 @@ class MaintenanceManagerProPlusPlugin(
             or event == Events.PRINT_FAILED
             or event == Events.PRINT_CANCELLED
         ):
-            if self.jobTravelService is not None:
-                if event == Events.PRINT_DONE:
-                    self.jobTravelService.jobDone()
-                else:
-                    self.jobTravelService.jobStopped()
-            job = self.trackingService.stopTracking()
-            self._reportJob(job, event, payload or {})
+            self._printEnded(event, payload or {})
             return
+
+    def _printEnded(self, event, payload):
+        if self.jobTravelService is not None:
+            # An end reported before the print began is the one of the print before.
+            if event == Events.PRINT_DONE and self.trackingService.printed:
+                self.jobTravelService.jobDone()
+            else:
+                self.jobTravelService.jobStopped()
+        job = self.trackingService.stopTracking()
+        self._reportJob(job, event, payload)
 
     def _reportJob(self, job, event, payload):
         """Fires the maintenance report of a print that just ended."""

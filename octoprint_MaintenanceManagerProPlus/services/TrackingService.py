@@ -51,8 +51,29 @@ class TrackingService:
     TRACKING_STATE_TRACKING = "tracking"
     TRACKING_STATE_PAUSE = "pause"
 
+    # OctoPrint's names of the printer states followed by notePrinterState().
+    PRINTER_PRINTING = "PRINTING"
+    PRINTER_PAUSED = "PAUSED"
+    PRINTER_IDLE = "OPERATIONAL"
+    # While the Bambu connector asks for the print options it may report the end of the
+    # print before as the end of the new one. The longest such print and the longest wait
+    # for the options, in seconds.
+    OPTIONS_PRINT = 60.0
+    OPTIONS_WAIT = 600.0
+
     def __init__(self, plugin_reference):
         self.currentTrackingState = self.TRACKING_STATE_STOPPED
+        # The last printer state and whether the running print got as far as printing.
+        self._printerState = None
+        self._printed = False
+        # The file of the print and when it started; (file, time) of the last one that
+        # ended before it printed.
+        self._file = None
+        self._startedAt = None
+        self._unprinted = None
+        # Set while the printer is idle although the print has not ended, as while the
+        # Bambu connector asks for the print options.
+        self.suspended = False
         self.trackingStartedDateTime = None
         self.startTime = None
         self.odometer = None
@@ -197,28 +218,91 @@ class TrackingService:
 
     # ~~ tracking state
 
-    def startTracking(self):
+    @property
+    def printed(self):
+        """Whether the print got as far as printing; before that it moved nothing."""
+        return self._printed
+
+    def startTracking(self, file=None):
+        """Starts a print; returns False when the running one only goes on.
+
+        Some connectors report a resumed print as started again, and everything twice
+        while a lost connection lingers.
+        """
         if not self._isInitiallized:
             raise AssertionError("Call 'initialize' before tracking")
         with self._lock:
-            if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
-                self._logger.warning(
-                    "Print started while tracking is %s, ignored",
-                    self.currentTrackingState,
-                )
-                return
+            if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
+                self._logger.info("Print started while tracking is running, ignored")
+                return False
+            if (
+                self.currentTrackingState == self.TRACKING_STATE_PAUSE
+                and not self.suspended
+            ):
+                self.resumeTracking()
+                return False
+            # Started before, but the printer went idle before it printed: the same print.
+            again = not self._printed if self.suspended else self._endedInOptions(file)
+            if self.suspended and self._printed:
+                self._endJob()
+            self.suspended = False
+            self._unprinted = None
+            self._file = file
+            self._startedAt = now()
+            self._printed = self._printerState in (
+                self.PRINTER_PRINTING,
+                self.PRINTER_PAUSED,
+            )
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
             self.startTime = now() if self.counts("printTime") else None
             # A print selects its first tool itself; that is no change.
             self.odometer.forgetTool()
             # The job's baseline goes without this print, so the job counts it.
-            self._startJob()
-            if self.counts(PRINTS):
+            self._startJob(again=again)
+            if self.counts(PRINTS) and not again:
                 self.prints += 1
         self._logger.info("Tracking started")
+        return True
+
+    def _endedInOptions(self, file):
+        if file is None or self._unprinted is None:
+            return False
+        lastFile, endedAt = self._unprinted
+        return file == lastFile and now() - endedAt < self.OPTIONS_WAIT
+
+    def notePrinterState(self, stateId):
+        """Follows the printer's state; returns True when the print ended unreported.
+
+        A connector may leave out the events of a pause, and the end of a print cancelled
+        during one. The state tells both on every connector. An end that is reported
+        arrives before the printer turns idle.
+        """
+        with self._lock:
+            previous, self._printerState = self._printerState, stateId
+            state = self.currentTrackingState
+            if state == self.TRACKING_STATE_STOPPED:
+                return False
+            if stateId == self.PRINTER_PRINTING:
+                self._printed = True
+                self.suspended = False
+        # Pausing saves and publishes, so it must not happen while holding _lock.
+        if stateId == self.PRINTER_PRINTING:
+            self.resumeTracking()
+        elif stateId == self.PRINTER_PAUSED:
+            self.pauseTracking()
+        elif stateId == self.PRINTER_IDLE:
+            if previous == self.PRINTER_PAUSED:
+                return True
+            if state == self.TRACKING_STATE_TRACKING:
+                self.pauseTracking()
+                self.suspended = True
+        return False
 
     def pauseTracking(self):
         with self._lock:
+            if self.currentTrackingState == self.TRACKING_STATE_PAUSE:
+                # The event and the state both tell about a pause.
+                return
             if self.currentTrackingState != self.TRACKING_STATE_TRACKING:
                 self._logger.warning(
                     "Print paused while tracking is %s, ignored",
@@ -234,6 +318,8 @@ class TrackingService:
 
     def resumeTracking(self):
         with self._lock:
+            if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
+                return
             if self.currentTrackingState != self.TRACKING_STATE_PAUSE:
                 self._logger.warning(
                     "Print resumed while tracking is %s, ignored",
@@ -255,7 +341,10 @@ class TrackingService:
             if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
                 self.totalDuration = self._calcTotalDuration()
             self.currentTrackingState = self.TRACKING_STATE_STOPPED
+            self.suspended = False
             self.startTime = None
+            if not self._printed and now() - self._startedAt < self.OPTIONS_PRINT:
+                self._unprinted = (self._file, now())
             job = self._endJob()
         self._saveValues(force=True)
         self._logger.info("Tracking stopped")
@@ -610,12 +699,17 @@ class TrackingService:
 
     # ~~ job
 
-    def _startJob(self):
+    def _startJob(self, again=False):
+        """Starts the job; again keeps the print it has counted already."""
         self._showPowerOnTime()
+        baseline = core(self._snapshot())
+        before = (self.trips.get(JOB) or {}).get("baseline") or {}
+        if again and PRINTS in before:
+            baseline[PRINTS] = before[PRINTS]
         self.trips[JOB] = {
             "startedAt": datetime.now(),
             "endedAt": None,
-            "baseline": core(self._snapshot()),
+            "baseline": baseline,
             "final": None,
         }
         self._writeTrip(JOB)

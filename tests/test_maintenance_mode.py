@@ -435,7 +435,7 @@ def test_a_print_started_on_the_printer_is_only_noted():
 
     plugin.on_event("PrintStarted", {})
 
-    plugin.trackingService.startTracking.assert_called_once_with()
+    plugin.trackingService.startTracking.assert_called_once_with(None)
     assert messages(plugin) == [{"maintenancePrintStarted": True}]
 
 

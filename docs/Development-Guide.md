@@ -105,6 +105,14 @@ flowchart LR
   changed counters (at most once a minute, at once on pause, end and shutdown), publishes
   via MQTT within the minimum interval, pushes changed counters to the browsers and lets
   `TaskService` check task states and alerts, since the day intervals move with the time.
+- **Pauses:** the Bambu connector sends neither `PrintPaused` nor `PrintResumed`, reports a
+  resumed print as `PrintStarted` again and no end at all for a print cancelled during a
+  pause. `TrackingService.notePrinterState` therefore follows `PrinterStateChanged`:
+  `PAUSED` pauses, a start while paused resumes, and `PAUSED` straight to `OPERATIONAL`
+  ends the print as cancelled. A print that goes idle before it printed (the dialog for the
+  print options) is suspended, and the next start goes on with it. The connector may also
+  report the end of the print before during that dialog: such an end books no travel, and
+  the next start of the same file is not counted as another print.
 - **Counters by key:** `printTime`, `powerOnTime`, `prints`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
   head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
   `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which

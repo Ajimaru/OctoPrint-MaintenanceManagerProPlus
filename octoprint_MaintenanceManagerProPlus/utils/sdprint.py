@@ -3,13 +3,15 @@
 A serial printer cannot hand a file on its card back, so the upload is run through an
 odometer on its way to the card. Support points tie offsets on the card to the totals
 reached there. OctoPrint streams each line without its comment and drops blank lines;
-the firmware ends each line on the card with its own line end.
+the firmware ends each line on the card with its own line end. The M106/M107 commands
+are kept with their own offsets, as OctoPrint never sees them during the print.
 """
 
 import bisect
 import math
 import os
 
+from octoprint_MaintenanceManagerProPlus.utils import fantime
 from octoprint_MaintenanceManagerProPlus.utils.gcodefile import travelDelta
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
 
@@ -24,6 +26,8 @@ MAX_LINE_END = 8.0
 # Fields of a support point: the totals after that line. Points stored before motors
 # were counted end with FILAMENT_CHANGES.
 BYTES, LINES, X, Y, Z, EXTRUSION, TOOL_CHANGES, FILAMENT_CHANGES, MOTORS = range(9)
+# Fields of a fan command; BYTES and LINES as above, after its line.
+FAN_ID, FAN_SPEED = 2, 3
 
 
 def stripComment(line):
@@ -49,7 +53,8 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=No
     """Runs a G-code file through an odometer and returns its support points.
 
     The result: bytes and lines sent to the card (without line ends), the tool setup
-    and motor model used, and the points, the last one at the end of the file.
+    and motor model used, the points, the last one at the end of the file, and the
+    commands that switch a fan on or off; a mere change of speed is left out.
     """
     odometer = Odometer(
         tools=tools, filamentChanger=filamentChanger, kinematicsModel=motorModel
@@ -61,6 +66,8 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=No
     lines = 0
     nextAt = step
     points = []
+    fans = []
+    fansOn = {}
     # Opened as OctoPrint opens a file it streams, so lines split the same way.
     with open(path, encoding="utf-8-sig", errors="replace", newline="") as source:
         for line in source:
@@ -71,6 +78,13 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=No
             content += len(command.encode("utf-8"))
             lines += 1
             odometer.processGCodeLine(command)
+            fan = fantime.parseFanCommand(command)
+            if fan is not None:
+                fanId, speed = fan
+                on = fantime.isOn(speed)
+                if fansOn.get(fanId) is not on:
+                    fansOn[fanId] = on
+                    fans.append([content, lines, fanId, round(speed, 3) if on else 0.0])
             if read >= nextAt:
                 points.append(_point(odometer, content, lines))
                 nextAt = read + step
@@ -83,6 +97,7 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=No
         "changer": odometer.filamentChanger,
         "motorModel": odometer.kinematics,
         "points": points,
+        "fans": fans,
     }
 
 
@@ -119,7 +134,8 @@ class PointCursor:
     """Hands out the travel up to an offset on the card, like gcodefile.GCodeCursor.
 
     Axes and extrusion are interpolated between support points; tool and filament
-    changes count once the point after them is passed.
+    changes count once the point after them is passed. Fan commands come with
+    takeFans().
     """
 
     path = None
@@ -130,6 +146,14 @@ class PointCursor:
         self.size = int(math.ceil(self._offsets[-1])) if self._offsets else 0
         self.offset = 0
         self._taken = self._totalsAt(0)
+        # None for a file analysed before fan commands were kept.
+        fans = analysis.get("fans")
+        self.hasFans = fans is not None
+        self._fans = [
+            (fan[BYTES] + fan[LINES] * end, fan[FAN_ID], fan[FAN_SPEED])
+            for fan in fans or []
+        ]
+        self._nextFan = 0
 
     def close(self):
         pass
@@ -141,7 +165,10 @@ class PointCursor:
         self.offset = self.size
 
     def skipTo(self, target):
-        """Moves to target without handing out what it covered."""
+        """Moves to target without handing out the travel it covered.
+
+        The fan commands stay: they tell which fans run at target.
+        """
         self.advanceTo(target)
         self._taken = self._totalsAt(self.offset)
 
@@ -151,6 +178,18 @@ class PointCursor:
         before = self._taken
         self._taken = totals
         return travelDelta(totals, before)
+
+    def takeFans(self):
+        """The last speed of each fan switched since the last call, by fan id."""
+        speeds = {}
+        while self._nextFan < len(self._fans):
+            offset, fanId, speed = self._fans[self._nextFan]
+            # The size is rounded up, so the last command is always reached.
+            if offset > self.offset:
+                break
+            speeds[fanId] = speed
+            self._nextFan += 1
+        return speeds
 
     def _totalsAt(self, offset):
         if not self._points:

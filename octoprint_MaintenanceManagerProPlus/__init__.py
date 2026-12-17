@@ -242,6 +242,7 @@ class MaintenanceManagerProPlusPlugin(
             self._logger,
             sdUploads=self.sdUploadService,
             buildPlates=self.buildPlateService,
+            fans=self.fanService,
         )
         self.temperatureListener = TemperatureListener(
             self.trackingService,

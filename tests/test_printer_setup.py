@@ -316,6 +316,7 @@ def test_serial_counts_travel_from_the_gcode_it_sends():
     for key in setup.GCODE_COUNTERS:
         assert entries[key]["enabled"] is True
         assert entries[key]["note"] is None
+    assert entries["fan:fan0"]["note"] is None
     assert entries["printTime"]["note"] is None
 
 
@@ -325,6 +326,9 @@ def test_serial_with_an_sd_card_says_which_sd_prints_count():
         entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial", **facts}))
         for key in setup.GCODE_COUNTERS:
             assert entries[key]["note"] == setup.NOTE_SD_UPLOAD
+        assert entries["fan:fan0"]["note"] == setup.NOTE_SD_UPLOAD
+        # The firmware runs the hotend fan; its time follows the temperature.
+        assert entries["fan:hotend0"]["note"] is None
         assert entries["printTime"]["note"] is None
 
 

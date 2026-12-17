@@ -708,7 +708,7 @@ def counterAvailable(key, connector):
 
 def counterNote(key, connector, facts=None):
     """What to know about where the counter comes from on this connection, or None."""
-    if not isGcodeCounter(key):
+    if not isGcodeCounter(key) and not _isSerialFanCounter(key, connector):
         return None
     if connector in FILE_CONNECTORS:
         return NOTE_PRINT_FILE
@@ -716,6 +716,15 @@ def counterNote(key, connector, facts=None):
     if connector == CONNECTOR_SERIAL and (facts or {}).get("sdCard") is not False:
         return NOTE_SD_UPLOAD
     return None
+
+
+def _isSerialFanCounter(key, connector):
+    """Whether the counter is a fan of a serial printer switched by M106/M107."""
+    return (
+        connector == CONNECTOR_SERIAL
+        and key.startswith(FAN_PREFIX)
+        and fantime.serialFanIndex(key[len(FAN_PREFIX) :]) is not None
+    )
 
 
 def effectiveProperty(facts, overrides, name):

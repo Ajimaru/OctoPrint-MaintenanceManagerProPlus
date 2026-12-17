@@ -641,6 +641,101 @@ def test_sd_card_print_without_the_upload_service_counts_nothing(tmp_path):
     assert service._job is None
 
 
+# ~~ fans of SD card prints
+
+FAN_ON = ["G28\n", "M106 S255\n"]
+FAN_MOVES = ["G1 X5\n", "G1 X10\n"]
+FAN_LINES = FAN_ON + FAN_MOVES + ["M107\n"]
+
+
+class FakeFans:
+    def __init__(self, error=None):
+        self.speeds = []
+        self.error = error
+
+    def noteFans(self, speeds):
+        self.speeds.append(dict(speeds))
+        if self.error is not None:
+            raise self.error
+
+
+def makeFans(tmp_path, pos=0, elapsed=0.0, fans=None, change=None):
+    """An SD print of FAN_LINES; change(analysis) alters what the upload left."""
+    connection, _ = sdCard(tmp_path, pos, elapsed, size=cardSize(FAN_LINES))
+    upload = tmp_path / "fans.gcode"
+    upload.write_text("".join(FAN_LINES))
+    analysis = service_module.sdprint.analyse(str(upload))
+    if change is not None:
+        change(analysis)
+    uploads = FakeUploads({"print.gco": analysis})
+    service, tracking = makeSd(tmp_path, connection, uploads)
+    service._fans = fans or FakeFans()
+    return service, tracking, connection, service._fans
+
+
+def test_sd_card_print_switches_the_fans_of_its_file(tmp_path):
+    service, _, connection, fans = makeFans(tmp_path)
+    service.jobStarted()
+    assert fans.speeds == []
+
+    connection.job_progress.pos = cardSize(FAN_ON)
+    service.poll()
+    connection.job_progress.pos = cardSize(FAN_ON + FAN_MOVES)
+    service.poll()
+    assert fans.speeds == [{"fan0": 1.0}]
+
+    service.jobDone()
+    assert fans.speeds == [{"fan0": 1.0}, {"fan0": 0.0}]
+
+
+def test_cancelling_an_sd_card_print_stops_its_fans(tmp_path):
+    service, _, connection, fans = makeFans(tmp_path)
+    service.jobStarted()
+    connection.job_progress.pos = cardSize(FAN_ON)
+    service.poll()
+
+    service.jobStopped()
+    assert fans.speeds == [{"fan0": 1.0}, {"fan0": 0.0}]
+
+
+def test_cancelling_an_sd_card_print_starts_no_fan(tmp_path):
+    service, _, connection, fans = makeFans(tmp_path)
+    service.jobStarted()
+
+    # Passed after the last poll; the cancel script has stopped the fan already.
+    connection.job_progress.pos = cardSize(FAN_ON)
+    service.jobStopped()
+    assert fans.speeds == []
+
+
+def test_sd_card_print_found_running_takes_the_fans_that_run(tmp_path):
+    service, _, _, fans = makeFans(tmp_path, pos=cardSize(FAN_ON), elapsed=600.0)
+    service.jobStarted()
+    assert fans.speeds == [{"fan0": 1.0}]
+
+
+def test_an_upload_analysed_without_fans_still_counts_the_travel(tmp_path, caplog):
+    service, tracking, _, fans = makeFans(tmp_path, change=lambda a: a.pop("fans"))
+    with caplog.at_level("INFO"):
+        service.jobStarted()
+    service.jobDone()
+    assert fans.speeds == []
+    assert counted(tracking) == [10, 0, 0, 0]
+    assert "upload it again to count the fan run time" in caplog.text
+
+
+def test_failing_fans_keep_the_travel(tmp_path, caplog):
+    service, tracking, connection, _ = makeFans(
+        tmp_path, fans=FakeFans(RuntimeError("broken"))
+    )
+    service.jobStarted()
+    connection.job_progress.pos = cardSize(FAN_ON)
+    service.poll()
+    service.jobDone()
+    assert counted(tracking) == [10, 0, 0, 0]
+    assert "Counting the fans of the SD print failed" in caplog.text
+
+
 # ~~ motors of CoreXY and the like
 
 

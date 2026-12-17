@@ -12,6 +12,7 @@ from octoprint_MaintenanceManagerProPlus.utils.fantime import FanTime
 from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     READING_IMPLAUSIBLE,
     READING_RESET,
+    READING_UNCHANGED,
     FilterTime,
 )
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import (
@@ -99,6 +100,8 @@ class TrackingService:
         self.heaterTime = HeaterTime()
         self.fanTime = FanTime()
         self.filterTime = FilterTime()
+        # Air filters whose printer counter ran ahead; logged once until it counts again.
+        self._filtersAhead = set()
         # The stored job and trips by key, see DatabaseManager.loadTrips().
         self.trips = {}
         # Counted keys (printer setup); None counts everything.
@@ -550,16 +553,24 @@ class TrackingService:
             self.filterTime.update(on, timestamp)
             for filterId, raw in (readings or {}).items():
                 result = self.filterTime.addReading(filterId, raw, wallTime)
+                if result == READING_IMPLAUSIBLE:
+                    # Once until the counter counts again, not on every read.
+                    if filterId in self._filtersAhead:
+                        continue
+                    self._filtersAhead.add(filterId)
+                    self._logger.info(
+                        "The printer's counter of air filter %s ran ahead of the clock; "
+                        "that part is not counted",
+                        filterId,
+                    )
+                    continue
+                if result == READING_UNCHANGED:
+                    continue
+                self._filtersAhead.discard(filterId)
                 if result == READING_RESET:
                     self._logger.info(
                         "The printer's counter of air filter %s went back; counting "
                         "goes on from its new value",
-                        filterId,
-                    )
-                elif result == READING_IMPLAUSIBLE:
-                    self._logger.info(
-                        "The printer's counter of air filter %s ran ahead of the clock; "
-                        "that part is not counted",
                         filterId,
                     )
 

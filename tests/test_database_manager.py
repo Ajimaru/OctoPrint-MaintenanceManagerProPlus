@@ -24,6 +24,7 @@ database_module = importlib.import_module(
 VALUES = {
     "trackingStarted": datetime(2026, 11, 28, 16, 21, 55, 789217),
     "printTime": 3600,
+    "powerOnTime": 9000,
     "axisX": 1110.0,
     "axisY": 670.0,
     "axisZ": 12.4,
@@ -663,6 +664,7 @@ def test_each_day_keeps_the_values_of_its_last_save(tmp_path, monkeypatch):
     stored = json_counters(rows[0][2])
     assert stored == {
         "printTime": 200.0,
+        "powerOnTime": 9000.0,
         "prints": 0.0,
         "axisX": 1110.0,
         "axisY": 670.0,
@@ -706,6 +708,21 @@ def test_without_an_older_save_the_baseline_is_the_oldest(tmp_path, monkeypatch)
 
     assert baseline["updated"] == datetime(2026, 11, 2, 18, 0)
     assert baseline["counters"]["printTime"] == 300.0
+
+
+def test_the_baseline_names_the_counters_added_after_it(tmp_path, monkeypatch):
+    manager = open_manager(tmp_path)
+    save_at(manager, monkeypatch, datetime(2026, 10, 28, 18, 0), heaterTime={})
+    save_at(manager, monkeypatch, datetime(2026, 11, 2, 18, 0), heaterTime={"bed": 60})
+    save_at(manager, monkeypatch, datetime(2026, 11, 5, 18, 0), heaterTime={"bed": 90})
+
+    baseline = manager.loadUsageBaseline(datetime(2026, 10, 30))
+
+    assert baseline["added"] == {
+        "heater:bed": {"updated": datetime(2026, 11, 2, 18, 0), "value": 60.0}
+    }
+    later = manager.loadUsageBaseline(datetime(2026, 11, 3))
+    assert later["added"] == {}
 
 
 def test_usage_days_of_each_instance_are_kept_apart(tmp_path, monkeypatch):
@@ -1576,6 +1593,30 @@ def test_a_scheme_15_database_gets_the_print_counter_and_plate_types(tmp_path, c
     assert "prints" in counter_columns(tmp_path)
     assert manager.loadCounters()["prints"] == 0
     assert manager.loadParts()[0]["bedTypes"] == []
+
+
+def test_a_scheme_21_database_gets_the_power_on_time(tmp_path, caplog):
+    manager = open_manager(tmp_path)
+    manager.saveCounters(VALUES)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        connection.execute("ALTER TABLE mmpp_countersmodel DROP COLUMN powerOnTime")
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='21' WHERE key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert (
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
+    assert "powerOnTime" in counter_columns(tmp_path)
+    assert manager.loadCounters() == {**VALUES, "powerOnTime": 0}
 
 
 def test_prints_and_plate_types_round_trip(tmp_path):

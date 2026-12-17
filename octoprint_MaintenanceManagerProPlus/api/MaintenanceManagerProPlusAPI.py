@@ -84,6 +84,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         """The raw counters of a snapshot, a job or a trip."""
         return {
             "printTime": values["printTime"],
+            "powerOnTime": values.get("powerOnTime") or 0,
             "axisX": values["axisX"],
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],

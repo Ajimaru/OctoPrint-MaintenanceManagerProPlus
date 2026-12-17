@@ -284,6 +284,7 @@ def test_a_serial_printer_counts_everything():
     )
     assert setup.activeCounters(K9_PROFILE, {"connector": "serial"}) == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",
@@ -371,6 +372,7 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
     ]
     assert setup.activeCounters(U1_PROFILE, facts) == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",

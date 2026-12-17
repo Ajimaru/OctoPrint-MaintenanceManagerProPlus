@@ -40,6 +40,7 @@ FAN_COUNTERS = {**COUNTERS, "fanTime": {"fan": 3000, "e1_fan": 20}}
 def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
     assert AVAILABLE == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",
@@ -50,6 +51,7 @@ def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
     ]
     assert availableCounters({}) == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",
@@ -142,6 +144,7 @@ def test_tool_head_counter_values(key, value):
 def test_every_tool_head_is_a_trigger_counter():
     assert availableCounters(U1_COUNTERS) == [
         "printTime",
+        "powerOnTime",
         "prints",
         "axisX",
         "axisY",
@@ -566,3 +569,20 @@ def test_done_takes_the_parts_used():
     assert validateDone({"parts": None})[2] is None
     with pytest.raises(TaskValidationError):
         validateDone({"parts": [{"quantity": 1}]})
+
+
+def test_a_task_on_the_power_on_time_stands_still_while_the_printer_is_off():
+    item = {
+        "counter": "powerOnTime",
+        "interval": 36000.0,
+        "reference": 3600.0,
+        "intervalDays": None,
+        "since": 0.0,
+    }
+    counters = {"powerOnTime": 21600}
+
+    evening = taskState(item, counters, 1000.0)
+    morning = taskState(item, counters, 1000.0 + 10 * 3600)
+
+    assert evening["counter"]["progress"] == 0.5
+    assert morning == evening

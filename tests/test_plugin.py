@@ -31,6 +31,7 @@ VALUES = {
 
 JOB_COUNTERS = {
     "printTime": 600,
+    "powerOnTime": 0,
     "axisX": 110.0,
     "axisY": 70.0,
     "axisZ": 2.4,
@@ -399,6 +400,7 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
     assert payload == {
         "trackingStarted": VALUES["trackingStarted"].timestamp(),
         "printTime": 3600,
+        "powerOnTime": 0,
         "axisX": 1110.0,
         "axisY": 670.0,
         "axisZ": 12.4,
@@ -411,6 +413,17 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
         "motorTravel": {"a": 1780.0, "b": 440.0},
         "filterTime": {},
     }
+
+
+def test_the_printer_counts_as_connected_while_it_is_operational():
+    plugin = make_plugin()
+    plugin._printer = mock.Mock()
+    plugin._printer.is_operational.return_value = True
+    assert plugin.printer_connected() is True
+    plugin._printer.is_operational.return_value = False
+    assert plugin.printer_connected() is False
+    plugin._printer = None
+    assert plugin.printer_connected() is False
 
 
 def test_counters_payload_without_a_start_date():

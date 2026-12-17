@@ -73,6 +73,7 @@ $(function () {
 
         self.labels = {
             printTime: gettext("Print time"),
+            powerOnTime: gettext("Power-on time"),
             prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
@@ -1224,7 +1225,11 @@ $(function () {
             var editor = self.editor;
             editor.taskId(task ? task.id : null);
             editor.name(task ? task.name : "");
-            editor.counter(task && task.counter ? task.counter : "");
+            editor.counter(
+                task
+                    ? task.counter || ""
+                    : format.defaultTaskCounter(self.availableCounters())
+            );
             var interval =
                 task && task.counter
                     ? format.toDialogUnits(task.counter, task.interval, self.units())
@@ -2860,6 +2865,7 @@ $(function () {
         var format = MaintenanceManagerProPlusFormat;
         var counterLabels = {
             printTime: gettext("Print time"),
+            powerOnTime: gettext("Power-on time"),
             prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),

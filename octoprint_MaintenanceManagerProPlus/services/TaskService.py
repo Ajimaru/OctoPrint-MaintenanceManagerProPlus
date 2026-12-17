@@ -278,7 +278,14 @@ class TaskService:
         start = windowStart(now)
         baseline = self.database.loadUsageBaseline(datetime.fromtimestamp(start))
         if baseline is not None:
-            baseline = {**baseline, "updated": baseline["updated"].timestamp()}
+            baseline = {
+                **baseline,
+                "updated": baseline["updated"].timestamp(),
+                "added": {
+                    key: {**first, "updated": first["updated"].timestamp()}
+                    for key, first in baseline["added"].items()
+                },
+            }
         trackingStarted = counters.get("trackingStarted")
         rates = usageRates(
             triggerValues(counters),

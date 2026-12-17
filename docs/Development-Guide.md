@@ -105,11 +105,19 @@ flowchart LR
   changed counters (at most once a minute, at once on pause, end and shutdown), publishes
   via MQTT within the minimum interval, pushes changed counters to the browsers and lets
   `TaskService` check task states and alerts, since the day intervals move with the time.
-- **Counters by key:** `printTime`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
+- **Counters by key:** `printTime`, `powerOnTime`, `prints`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
   head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
   `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which
   keys are active; inactive counters keep their value. Per-head values are lists indexed by
   head, stored as one row per head in `mmpp_toolcountersmodel` (database scheme 9).
+- **Power-on time** (database scheme 22): `powerOnTime` in `mmpp_countersmodel` adds up the
+  time between two ticks at which `printer.is_operational()` was true
+  (`TrackingService.processConnection`). While no print runs the snapshot follows in steps
+  of `POWER_ON_STEP`, so an idle printer causes no push every second and no write every
+  minute; the database gets the exact value.
+- **Counters added later:** `DatabaseManager.loadUsageBaseline` names the counters the
+  oldest usage day of the window lacks (`added`), and `utils/forecast.usageRates` averages
+  them from their first stored day.
 - **Air filters:** `mmpp_airfiltermodel` (database scheme 11) holds each filter's
   definition, its seconds, the switch of a filter run by hand and the last reading of the
   printer's own counter. A deleted filter keeps its row (`deleted` set), so its id is never
@@ -243,6 +251,7 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
   "counters": {
     "trackingStarted": 1764347000.0,
     "printTime": 3600,
+    "powerOnTime": 9000,
     "axisX": 1110.0,
     "axisY": 670.0,
     "axisZ": 12.4,
@@ -259,7 +268,7 @@ in seconds and millimetres, the tracking start as a Unix timestamp:
     "a": {"startedAt": 1764403200.0, "counters": {"printTime": 1200, "...": "..."}},
     "b": {"startedAt": 1764347000.0, "counters": {"printTime": 3600, "...": "..."}}
   },
-  "active": ["printTime", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed", "fan:fan0", "fan:hotend0"],
+  "active": ["printTime", "powerOnTime", "prints", "axisX", "axisY", "axisZ", "heater:tool0", "extrusion", "heater:bed", "fan:fan0", "fan:hotend0"],
   "fans": [
     {"id": "fan0", "role": "part", "tool": 0, "assumed": false},
     {"id": "hotend0", "role": "hotend", "tool": 0, "assumed": true}
@@ -320,7 +329,7 @@ of the interval used, above 1 when overdue, and `status` is `ok`, `soon` (from 9
       }
     }
   ],
-  "availableCounters": ["printTime", "axisX", "axisY", "axisZ", "extrusion", "heater:bed", "heater:tool0"],
+  "availableCounters": ["printTime", "powerOnTime", "prints", "axisX", "axisY", "axisZ", "extrusion", "heater:bed", "heater:tool0"],
   "canManage": true
 }
 ```

@@ -10,6 +10,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILTER_PREFIX,
     HEATER_PREFIX,
     MOTOR_PREFIX,
+    POWER_ON,
     PRINTS,
     TOOL_PREFIX,
     availableCounters,
@@ -41,6 +42,8 @@ def mqttCounters(values, active=None):
     payload = {}
     if counted("printTime"):
         payload["total_print_time"] = values["printTime"]
+    if counted(POWER_ON) and POWER_ON in values:
+        payload["power_on_time"] = values[POWER_ON]
     if counted(PRINTS):
         payload["prints"] = values.get(PRINTS) or 0
     axes = {}

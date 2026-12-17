@@ -101,6 +101,7 @@
                 {{ _("Job: the running print, or the last one until the next print starts.") }}
                 {{ _("Trip A and B: since their last reset.") }}
                 {{ _("Moves from the Control tab count as well; a heater counts while its target temperature is above zero and a fan while it runs, printing or not.") }}
+                {{ _("The power-on time counts while the printer is connected, idle or printing.") }}
                 {{ _("An air filter counts while its source runs; one switched by hand runs while its switch is on. Air filters are added in the settings, tab Printer setup.") }}
             </p>
         </div>
@@ -763,7 +764,7 @@
                 </div>
                 <div class="control-group">
                     <label class="control-label"
-                           for="mmpp_task_days">{{ _("Or every") }}</label>
+                           for="mmpp_task_days">{{ _("At the latest after") }}</label>
                     <div class="controls">
                         <div class="input-append">
                             <input type="text"
@@ -773,7 +774,7 @@
                                    data-bind="value: intervalDays">
                             <span class="add-on">{{ _("days") }}</span>
                         </div>
-                        <span class="help-block">{{ _("Fill in the counter interval, the days or both; the task is due on whichever comes first.") }}</span>
+                        <span class="help-block">{{ _("Optional: the days go on while the printer is off. Meant for what ages anyway, such as grease, dust or desiccant; leave the interval empty for days only.") }}</span>
                     </div>
                 </div>
                 <div class="control-group">

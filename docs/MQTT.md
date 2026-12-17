@@ -41,6 +41,7 @@ id, dates in ISO 8601 with the local offset:
 {
   "tracking_started_datetime": "2026-11-28T16:21:55+01:00",
   "total_print_time": 3600,
+  "power_on_time": 9000,
   "prints": 42,
   "axis_movement": {"x": 1110.0, "y": 670.0, "z": 12.4, "e": 152.3},
   "motor_travel": {"a": 1420.6, "b": 980.2},
@@ -67,6 +68,7 @@ id, dates in ISO 8601 with the local offset:
     "ended": "2026-11-29T14:12:00+01:00",
     "running": false,
     "total_print_time": 600,
+    "power_on_time": 600,
     "prints": 1,
     "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
     "heater_on_time": {"bed": 700, "tool0": 650},
@@ -78,6 +80,8 @@ id, dates in ISO 8601 with the local offset:
 }
 ```
 
+`power_on_time` holds the seconds the printer was connected, printing or not; it moves in
+steps of five minutes while the printer is idle.
 `prints` counts the prints started, finished or not; the job has 1. `axis_movement.e` is
 the first tool head; further heads follow in `extrusion`, the tool
 changes per head in `tool_changes` (only with several heads) and the filament changes of a
@@ -152,7 +156,7 @@ with its own broker it never sees the messages.
 With **Announce as a Home Assistant device** on, each OctoPrint instance appears in Home
 Assistant as the device *MaintenanceManagerProPlus (instance)*, with:
 
-- sensors for the print time, the number of prints, the X, Y and Z axis, each motor that drives two axes, each
+- sensors for the print time, the power-on time, the number of prints, the X, Y and Z axis, each motor that drives two axes, each
   extruder, the on-time of every heater and the run time of every counted fan and air
   filter (seconds and millimetres; Home Assistant can show them in hours or metres), the
   tool changes per head and the filament changes, and the tracking start

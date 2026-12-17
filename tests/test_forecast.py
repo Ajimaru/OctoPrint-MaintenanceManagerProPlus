@@ -64,6 +64,30 @@ def test_a_counter_missing_from_the_row_counts_from_zero():
     assert rates["heater:bed"]["perDay"] == pytest.approx(3600.0 * 30 / 30.5)
 
 
+def added(daysAgo, value):
+    return {
+        "updated": START - DAY,
+        "counters": {},
+        "added": {"powerOnTime": {"updated": NOW - daysAgo * DAY, "value": value}},
+    }
+
+
+def test_a_counter_added_later_is_averaged_from_its_first_day():
+    current = {"powerOnTime": 9 * 3600.0}
+    rates = usageRates(current, added(2, 3600.0), NOW - 90 * DAY, NOW, START)
+
+    assert rates["powerOnTime"] == {
+        "perDay": pytest.approx(4 * 3600.0),
+        "days": 2.0,
+        "basis": "recent",
+    }
+
+
+def test_a_counter_added_less_than_a_day_ago_has_no_rate():
+    current = {"powerOnTime": 9 * 3600.0}
+    assert usageRates(current, added(0.5, 0.0), NOW - 90 * DAY, NOW, START) == {}
+
+
 def test_a_counter_that_went_back_counts_as_unused():
     baseline = {"updated": START - DAY, "counters": {"printTime": 5000.0}}
     rates = usageRates({"printTime": 100.0}, baseline, None, NOW, START)

@@ -557,6 +557,11 @@ class MaintenanceManagerProPlusPlugin(
             return None
         return buildPlateService.payload()
 
+    def printer_connected(self):
+        """Whether the printer is connected and answers; this is taken as switched on."""
+        printer = getattr(self, "_printer", None)
+        return printer is not None and bool(printer.is_operational())
+
     def filter_tick(self):
         """Runs on the counter timer: works out which air filters run and hands the
         chamber heater read by the plugin itself on."""

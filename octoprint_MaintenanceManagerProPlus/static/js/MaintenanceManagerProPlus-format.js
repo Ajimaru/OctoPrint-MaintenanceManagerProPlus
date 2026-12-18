@@ -172,7 +172,6 @@
     var PRINTS = "prints";
     // How long the printer was connected, printing or not.
     var POWER_ON = "powerOnTime";
-    var PART_PREFIX = "part:";
     // What a tracked part counts, in display order (utils/parts.py METRICS).
     var PART_METRICS = [
         "printTime",

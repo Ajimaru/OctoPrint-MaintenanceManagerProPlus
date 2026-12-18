@@ -2187,7 +2187,7 @@ $(function () {
         // One notice at a time; new alerts join it.
         self.alertEntries = [];
         self.alertNotice = null;
-        self._alertNoticeToken = null;
+        self._alertNoticeRef = null;
         self._alertNoticeSeen = 0;
 
         self._alertListHtml = function (summary) {
@@ -2273,8 +2273,8 @@ $(function () {
                 return;
             }
             // A notice closed from here has been handled already when PNotify reports it.
-            var token = {};
-            self._alertNoticeToken = token;
+            var noticeRef = {};
+            self._alertNoticeRef = noticeRef;
             self.alertNotice = new PNotify(
                 _.extend(options, {
                     addclass: "mmpp-alert-notice",
@@ -2282,7 +2282,7 @@ $(function () {
                     confirm: self._noticeButtons(),
                     buttons: {closer_hover: false, sticker: false},
                     after_close: function () {
-                        if (self._alertNoticeToken === token) {
+                        if (self._alertNoticeRef === noticeRef) {
                             self._alertNoticeClosed(true);
                         }
                     }
@@ -2297,7 +2297,7 @@ $(function () {
                 );
             }
             self.alertNotice = null;
-            self._alertNoticeToken = null;
+            self._alertNoticeRef = null;
             self.alertEntries = [];
             self._alertNoticeSeen = 0;
         };

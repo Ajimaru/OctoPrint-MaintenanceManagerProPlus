@@ -12,6 +12,7 @@
  * @param {string} pluginId - Plugin identifier.
  * @param {string} baseUrl - OctoPrint's base URL.
  */
+// eslint-disable-next-line no-unused-vars -- used by the plugin's other JS files
 function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
     this.pluginId = pluginId;
     this.baseUrl = baseUrl;

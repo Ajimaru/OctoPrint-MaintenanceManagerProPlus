@@ -12,7 +12,7 @@ plugin_package = "octoprint_MaintenanceManagerProPlus"
 plugin_name = "OctoPrint-MaintenanceManagerProPlus"
 
 # The plugin's version. Can be overwritten within OctoPrint's internal data via __plugin_version__ in the plugin module
-plugin_version = "1.0.0.dev23"
+plugin_version = "0.1.0b1"
 
 # The plugin's description. Can be overwritten within OctoPrint's internal data via __plugin_description__ in the plugin
 # module
@@ -33,7 +33,16 @@ plugin_license = "AGPLv3"
 # Any additional requirements besides OctoPrint should be listed here.
 # OctoPrint itself is left out on purpose: pip would upgrade a 1.x core to 2.x instead of
 # refusing the install. __plugin_check__ declines to load the plugin on 1.x.
-plugin_requires = ["peewee>=3.17,<5"]
+# reportlab 5.1.0 claims Python 3.9 but refuses to import there.
+plugin_requires = [
+    "peewee>=3.17,<5",
+    "openpyxl>=3.1,<4",
+    "reportlab>=4,!=5.1.0,<6",
+    # External MySQL/MariaDB database; pure Python, so no compiler on a Raspberry Pi.
+    "pymysql>=1.2.4",
+    # Needed by PyMySQL for the default authentication of MySQL 8.
+    "cryptography>=44",
+]
 
 ### --------------------------------------------------------------------------------------------------------------------
 ### More advanced options that you usually shouldn't have to touch follow after this point

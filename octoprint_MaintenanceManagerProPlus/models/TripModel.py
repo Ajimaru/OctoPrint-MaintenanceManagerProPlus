@@ -8,7 +8,7 @@ from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 class TripModel(BaseModel):
     """The job and the trip counters of one instance: the counters they start from."""
 
-    instanceName = CharField()
+    instanceName = CharField(max_length=191)
     trip = CharField()  # utils/trips.py KEYS
     startedAt = DateTimeField()
     # Only a job ends; None while it runs and for the trips.

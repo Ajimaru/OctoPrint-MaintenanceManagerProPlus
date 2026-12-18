@@ -58,6 +58,7 @@ STATES = [
         "completed": None,
         "since": datetime(2026, 11, 1),
         "state": state("due", 1.02),
+        "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
     },
     {
         "id": 3,
@@ -102,6 +103,7 @@ def configs(**kwargs):
         "1.0.0",
         kwargs.pop("active", None),
         kwargs.pop("fans", None),
+        kwargs.pop("filters", None),
     )
     return {topic: json.loads(payload) for topic, payload in raw.items()}
 
@@ -136,6 +138,7 @@ def test_counters_message():
         "ended": local(datetime(2026, 11, 29, 14, 12, 0)),
         "running": False,
         "total_print_time": 600,
+        "prints": 0,
         "axis_movement": {"x": 110.0, "y": 70.0, "z": 2.4, "e": 52.3},
         "heater_on_time": {"bed": 700, "tool0": 650},
         "fan_on_time": {},
@@ -143,6 +146,14 @@ def test_counters_message():
     assert message["trip_a"]["since"] == local(datetime(2026, 11, 29, 9, 0, 0))
     assert message["trip_b"]["axis_movement"]["e"] == 152.3
     assert "_timestamp" in message
+
+
+def test_the_power_on_time_is_published_once_counted():
+    assert "power_on_time" not in mqttpayloads.countersMessage(VALUES)
+    values = {**VALUES, "powerOnTime": 7200}
+    assert mqttpayloads.countersMessage(values)["power_on_time"] == 7200
+    message = mqttpayloads.countersMessage(values, active=["printTime"])
+    assert "power_on_time" not in message
 
 
 def test_counters_message_before_the_first_print_has_no_job():
@@ -171,7 +182,9 @@ def test_tasks_message():
         "recurring": True,
         "alerts": True,
         "since": local(datetime(2026, 11, 1)),
+        "parts": [{"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"}],
     }
+    assert message["tasks"]["3"]["parts"] == []
     assert message["tasks"]["4"]["status"] == "completed"
     assert message["tasks"]["4"]["progress"] is None
     assert message["tasks"]["3"]["due_at"] is None
@@ -184,6 +197,17 @@ def test_the_tasks_signature_ignores_the_progress():
 
     assert mqttpayloads.tasksSignature(moved) == signature
     assert mqttpayloads.tasksSignature(renamed) != signature
+
+
+def test_the_tasks_signature_follows_the_parts():
+    more = [dict(STATES[0], parts=STATES[0]["parts"] * 2)] + STATES[1:]
+    counted = [
+        dict(STATES[0], parts=[{**STATES[0]["parts"][0], "quantity": 2.0}])
+    ] + STATES[1:]
+    signature = mqttpayloads.tasksSignature(STATES)
+
+    assert mqttpayloads.tasksSignature(more) != signature
+    assert mqttpayloads.tasksSignature(counted) != signature
 
 
 def test_alert_message_is_a_home_assistant_event():
@@ -228,6 +252,8 @@ def test_the_config_topics():
             prefix + name + "/config"
             for name in (
                 "print_time",
+                "power_on_time",
+                "prints",
                 "axis_x",
                 "axis_y",
                 "axis_z",
@@ -240,7 +266,10 @@ def test_the_config_topics():
                 "task_3",
             )
         ]
-        + ["homeassistant/event/mmpp_k9/alert/config"]
+        + [
+            "homeassistant/event/mmpp_k9/alert/config",
+            "homeassistant/switch/mmpp_k9/maintenance_mode/config",
+        ]
     )
     assert "homeassistant/event/mmpp_k9/alert/config" not in configs(alerts=False)
 
@@ -371,7 +400,15 @@ def test_entities_follow_the_counted_keys():
     assert "extruder" not in names
 
     every = [objectId for _, objectId, _, _ in hadiscovery.entities(["bed"], [], False)]
-    assert every[:5] == ["print_time", "axis_x", "axis_y", "axis_z", "extruder"]
+    assert every[:7] == [
+        "print_time",
+        "power_on_time",
+        "prints",
+        "axis_x",
+        "axis_y",
+        "axis_z",
+        "extruder",
+    ]
 
 
 def test_counter_payload_leaves_out_what_is_not_counted():
@@ -426,3 +463,193 @@ def test_fan_labels_follow_the_tab():
     assert fanLabel(fanEntry("aux", "aux"), 1) == "Auxiliary fan"
     assert fanLabel(fanEntry("fan2", "other"), 1) == "Fan 2"
     assert fanLabel(fanEntry("cavity_fan", "other"), 4) == "cavity_fan"
+
+
+# ~~ tool heads
+
+U1_ACTIVE = [
+    "printTime",
+    "heater:tool0",
+    "extrusion",
+    "toolChanges:tool0",
+    "heater:tool1",
+    "extrusion:tool1",
+    "toolChanges:tool1",
+]
+U1_VALUES = {
+    **VALUES,
+    "extrusion": [152.3, 20.5],
+    "toolChanges": [3, 4],
+    "filamentChanges": 0,
+}
+
+
+def test_the_counter_payload_has_each_tool_head():
+    payload = mqttpayloads.mqttCounters(U1_VALUES, U1_ACTIVE)
+
+    assert payload["axis_movement"] == {"e": 152.3}
+    assert payload["extrusion"] == {"tool1": 20.5}
+    assert payload["tool_changes"] == {"tool0": 3, "tool1": 4}
+    assert "filament_changes" not in payload
+
+
+def test_one_head_has_neither_head_extrusion_nor_changes_in_the_payload():
+    values = {**VALUES, "toolChanges": [0], "filamentChanges": 0}
+    payload = mqttpayloads.mqttCounters(values)
+
+    assert payload["axis_movement"]["e"] == 152.3
+    assert "extrusion" not in payload
+    assert "tool_changes" not in payload
+    assert "filament_changes" not in payload
+    assert mqttpayloads.mqttCounters(values, ["filamentChanges"]) == {
+        "heater_on_time": {},
+        "fan_on_time": {},
+        "filament_changes": 0,
+    }
+
+
+def test_one_sensor_per_tool_head_and_change_counter():
+    found = configs(heaters=["tool0", "tool1"], active=U1_ACTIVE)
+    sensor = "homeassistant/sensor/mmpp_k9/"
+    counters = json.loads(json.dumps(mqttpayloads.countersMessage(U1_VALUES)))
+
+    first = found[sensor + "extruder/config"]
+    second = found[sensor + "extruder_tool1/config"]
+    changes = found[sensor + "tool_changes_tool1/config"]
+    assert first["name"] == "Extruder 1"
+    assert second["name"] == "Extruder 2"
+    assert second["unit_of_measurement"] == "mm"
+    assert changes["name"] == "Tool changes 2"
+    assert "unit_of_measurement" not in changes
+    assert "device_class" not in changes
+    assert changes["state_class"] == "total_increasing"
+    assert render(second["value_template"], counters) == "20.5"
+    assert render(changes["value_template"], counters) == "4"
+    assert render(changes["value_template"], {}) == "None"
+    assert not any("filament_changes" in topic for topic in found)
+
+
+def test_a_filament_changer_has_one_sensor():
+    found = configs(active=["extrusion", "filamentChanges"])
+    sensor = found["homeassistant/sensor/mmpp_k9/filament_changes/config"]
+    counters = json.loads(
+        json.dumps(mqttpayloads.countersMessage({**VALUES, "filamentChanges": 5}))
+    )
+    assert sensor["name"] == "Filament changes"
+    assert found["homeassistant/sensor/mmpp_k9/extruder/config"]["name"] == "Extruder"
+    assert render(sensor["value_template"], counters) == "5"
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_counted_motors_are_in_the_message():
+    values = {
+        "printTime": 10,
+        "axisX": 1.0,
+        "axisY": 2.0,
+        "axisZ": 3.0,
+        "extrusion": [4.0],
+        "heaterTime": {},
+        "fanTime": {},
+        "motorTravel": {"a": 30.0, "b": 10.0},
+    }
+    assert mqttpayloads.mqttCounters(values, ["motor:a"])["motor_travel"] == {"a": 30.0}
+    assert mqttpayloads.mqttCounters(values)["motor_travel"] == {"a": 30.0, "b": 10.0}
+    assert "motor_travel" not in mqttpayloads.mqttCounters({**values, "motorTravel": {}})
+
+
+def test_one_sensor_per_counted_motor():
+    found = configs(active=["axisX", "motor:a", "motor:b"])
+
+    motor = found["homeassistant/sensor/mmpp_k9/motor_a/config"]
+    assert motor["name"] == "Motor A"
+    assert motor["device_class"] == "distance"
+    assert motor["unit_of_measurement"] == "mm"
+    assert motor["state_class"] == "total_increasing"
+    assert render(motor["value_template"], {"motor_travel": {"a": 1200.5}}) == "1200.5"
+    assert "homeassistant/sensor/mmpp_k9/motor_b/config" in found
+    assert not any("/motor_" in topic for topic in configs(active=["axisX"]))
+
+
+# ~~ air filters
+
+
+def test_an_air_filter_sensor_reads_its_run_time():
+    result = configs(filters=[("3", "HEPA (lid)", False)])
+    config = result["homeassistant/sensor/mmpp_k9/filter_3/config"]
+
+    assert config["name"] == "HEPA (lid)"
+    assert config["unique_id"] == "mmpp_k9_filter_3"
+    assert config["unit_of_measurement"] == "s"
+    assert config["state_class"] == "total_increasing"
+    assert config["icon"] == "mdi:air-filter"
+    template = config["value_template"]
+    assert render(template, {"filter_on_time": {"3": 7200}}) == "7200"
+    assert render(template, {}) == "None"
+    assert "homeassistant/switch/mmpp_k9/filter_3_switch/config" not in result
+
+
+def test_an_air_filter_run_by_hand_gets_a_switch():
+    config = configs(filters=[("3", "HEPA", True)])[
+        "homeassistant/switch/mmpp_k9/filter_3_switch/config"
+    ]
+
+    assert config["command_topic"].endswith("/filter/3/set")
+    assert config["payload_on"] == "ON"
+    assert config["state_off"] == "OFF"
+    assert render(config["value_template"], {"filter_switch": {"3": "ON"}}) == "ON"
+
+
+def test_the_maintenance_mode_is_a_switch_with_its_own_command_topic():
+    config = configs()["homeassistant/switch/mmpp_k9/maintenance_mode/config"]
+
+    assert config["name"] == "Maintenance mode"
+    assert config["command_topic"] == identity().topic + "/maintenance_mode/set"
+    assert config["state_topic"] == identity().topic
+    assert config["payload_on"] == "ON"
+    assert config["state_off"] == "OFF"
+    assert "_commandMaintenance" not in config
+    assert render(config["value_template"], {"maintenance_mode": "ON"}) == "ON"
+    assert hadiscovery.filterCommandId(identity(), config["command_topic"]) is None
+
+
+def test_the_counters_message_has_the_maintenance_mode():
+    on = mqttpayloads.countersMessage(VALUES, maintenance=True)
+    off = mqttpayloads.countersMessage(VALUES, maintenance=False)
+
+    assert on["maintenance_mode"] == "ON"
+    assert off["maintenance_mode"] == "OFF"
+    assert "maintenance_mode" not in mqttpayloads.countersMessage(VALUES)
+
+
+def test_command_topics_name_their_filter():
+    ident = identity()
+
+    assert (
+        hadiscovery.filterCommandId(ident, hadiscovery.filterCommandTopic(ident, 12))
+        == "12"
+    )
+    assert hadiscovery.filterCommandWildcard(ident) == ident.topic + "/filter/+/set"
+    assert hadiscovery.filterCommandId(ident, ident.topic + "/filter/x/set") is None
+    assert hadiscovery.filterCommandId(ident, ident.topic + "/filter/1/get") is None
+    assert hadiscovery.filterCommandId(ident, "other/filter/1/set") is None
+
+
+def test_the_payload_lists_counted_filters_and_their_switches():
+    values = {
+        "printTime": 1,
+        "axisX": 0.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [0.0],
+        "heaterTime": {},
+        "filterTime": {"1": 60, "2": 5},
+    }
+    filters = [{"id": "1", "manual": False}, {"id": "2", "manual": None}]
+
+    payload = mqttpayloads.mqttCounters(values, active=["filter:1"])
+    assert payload["filter_on_time"] == {"1": 60}
+    assert mqttpayloads.filterSwitches(filters) == {"1": "OFF"}
+    assert mqttpayloads.filterSwitches(filters, active=["filter:2"]) == {}
+    assert "filter_on_time" not in mqttpayloads.mqttCounters({**values, "filterTime": {}})

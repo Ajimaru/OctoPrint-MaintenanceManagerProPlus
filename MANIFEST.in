@@ -1,4 +1,6 @@
 include README.md
+include THIRD_PARTY_NOTICES.md
+recursive-include 3rdPartySoftware *
 recursive-include octoprint_MaintenanceManagerProPlus/templates *
 recursive-include octoprint_MaintenanceManagerProPlus/translations *
 recursive-include octoprint_MaintenanceManagerProPlus/static *

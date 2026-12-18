@@ -150,3 +150,26 @@ def test_an_odd_extruder_count_falls_back_to_one():
 
 def test_without_a_profile_every_heater_counts():
     assert profileHeaters(None) is None
+
+
+def test_sources_keep_their_own_intervals():
+    heaters = HeaterTime()
+    heaters.update(temps(bed=60.0), 100.0)
+    heaters.update({"chamber": {"target": 1.0}}, 100.0, source="chamber")
+    # A temperature update without the chamber leaves the chamber's interval open.
+    heaters.update(temps(bed=60.0), 110.0)
+    heaters.update({"chamber": {"target": 0.0}}, 120.0, source="chamber")
+    heaters.update(temps(bed=0.0), 120.0)
+
+    assert heaters.totals() == {"bed": 20.0, "chamber": 20.0}
+
+
+def test_an_empty_update_closes_only_its_own_source():
+    heaters = HeaterTime()
+    heaters.update(temps(bed=60.0), 100.0)
+    heaters.update({"chamber": {"target": 1.0}}, 100.0, source="chamber")
+    heaters.update({}, 110.0, source="chamber")
+    heaters.update({}, 130.0, source="chamber")
+    heaters.update(temps(bed=60.0), 130.0)
+
+    assert heaters.totals() == {"bed": 30.0, "chamber": 10.0}

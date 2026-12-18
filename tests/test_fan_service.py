@@ -74,6 +74,22 @@ def test_a_further_m106_fan_is_reported_to_the_setup():
     assert tracking.speeds == [{"fan0": 0.0, "hotend0": 0.0}]
 
 
+def test_fans_read_in_a_file_count_like_sent_ones():
+    service, tracking, setup = make(SERIAL, fantime.serialFans(1))
+
+    service.noteFans({"fan0": 0.5, "fan2": 1.0})
+    service.noteFans({"fan0": 0.5})
+    service.noteFans({})
+    # The last command wins, wherever it came from.
+    service.noteGCode("M107")
+
+    assert setup.serialFans == [2]
+    assert tracking.speeds == [
+        {"fan0": 0.5, "hotend0": 0.0},
+        {"fan0": 0.0, "hotend0": 0.0},
+    ]
+
+
 def test_the_assumed_hotend_fan_follows_the_temperature():
     service, tracking, _ = make(SERIAL, fantime.serialFans(1))
 
@@ -257,3 +273,231 @@ def test_shutdown_closes_the_intervals():
     service.shutdown()
 
     assert tracking.speeds == [{}]
+
+
+# ~~ air filters
+
+
+class FakeAirFilters:
+    def __init__(self, fanIds=(), objects=None):
+        self.fanIds = set(fanIds)
+        self.objects = objects or {}
+        self.speeds = []
+        self.statuses = []
+
+    def sourceFanIds(self):
+        return set(self.fanIds)
+
+    def klipperObjects(self):
+        return dict(self.objects)
+
+    def noteFanSpeeds(self, speeds):
+        self.speeds.append(dict(speeds))
+
+    def noteKlipperStatus(self, status, names=None):
+        self.statuses.append((status, names))
+
+
+class SetupWithAllFans(FakeSetup):
+    def __init__(self, counted, every):
+        super().__init__(counted)
+        self.every = every
+
+    def countedFans(self):
+        return list(self.fans)
+
+    def allFans(self):
+        return list(self.every)
+
+
+def make_with_filters(connection, counted, every, airFilters):
+    plugin = SimpleNamespace(_printer=SimpleNamespace(current_connection=connection))
+    tracking = FakeTracking()
+    setup = SetupWithAllFans(counted, every)
+    # The service asks the setup for every fan only for the air filters.
+    setup_fans = setup.allFans
+    service = FanService(plugin, tracking, setup, airFilters=airFilters)
+    setup.fans = counted
+    service._setupService = SimpleNamespace(
+        countedFans=setup.countedFans,
+        fans=setup_fans,
+        noteSerialFan=setup.noteSerialFan,
+    )
+    return service, tracking
+
+
+def test_a_fan_an_air_filter_runs_on_is_read_but_not_counted():
+    calls = []
+
+    def call_method(method, params=None):
+        calls.append((method, params))
+        if method == "printer.objects.list":
+            return done({"objects": ["fan", "fan_generic Nevermore", "purifier"]})
+        return done(
+            {
+                "status": {
+                    "fan": {"speed": 0.25},
+                    "fan_generic Nevermore": {"speed": 0.8},
+                    "purifier": {"inner_fan_work_time": 120.5},
+                }
+            }
+        )
+
+    nevermore = fantime.fanEntry(
+        "nevermore", fantime.ROLE_OTHER, None, "fan_generic nevermore"
+    )
+    airFilters = FakeAirFilters(
+        fanIds={"nevermore"}, objects={"purifier": ["inner_fan_work_time"]}
+    )
+    service, tracking = make_with_filters(
+        moonraker(call_method), [FANS[0]], [FANS[0], nevermore], airFilters
+    )
+
+    service.poll()
+
+    # One query for the fans and the air filters' objects.
+    assert calls[1] == (
+        "printer.objects.query",
+        {
+            "objects": {
+                "fan": ["speed"],
+                "fan_generic Nevermore": ["speed"],
+                "purifier": ["inner_fan_work_time"],
+            }
+        },
+    )
+    assert tracking.speeds == [{"fan": 0.25}]
+    assert airFilters.speeds == [{"fan": 0.25, "nevermore": 0.8}]
+    status, names = airFilters.statuses[-1]
+    assert status["purifier"] == {"inner_fan_work_time": 120.5}
+    assert names["fan_generic nevermore"] == "fan_generic Nevermore"
+
+
+def test_klipper_objects_are_queried_without_counted_fans():
+    def call_method(method, params=None):
+        if method == "printer.objects.list":
+            return done({"objects": ["panda_breath"]})
+        return done({"status": {"panda_breath": {"work_on": True}}})
+
+    airFilters = FakeAirFilters(objects={"panda_breath": ["work_on"]})
+    service, tracking = make_with_filters(moonraker(call_method), [], [], airFilters)
+
+    service.poll()
+
+    assert tracking.speeds == [{}]
+    assert airFilters.statuses[-1][0] == {"panda_breath": {"work_on": True}}
+
+
+def test_a_failed_query_clears_what_klipper_reported(monkeypatch):
+    def call_method(method, params=None):
+        raise RuntimeError("not connected")
+
+    monkeypatch.setattr(
+        moonraker_module.requests, "request", mock.Mock(side_effect=OSError("down"))
+    )
+    airFilters = FakeAirFilters(objects={"purifier": ["inner_fan_work_time"]})
+    service, _ = make_with_filters(moonraker(call_method), [], [], airFilters)
+
+    service.poll()
+
+    assert airFilters.statuses[-1][0] is None
+
+
+def test_a_serial_air_filter_fan_follows_m106_without_being_counted():
+    fans = fantime.serialFans(1, [2])
+    airFilters = FakeAirFilters(fanIds={"fan2"})
+    service, tracking = make_with_filters(SERIAL, fans[:2], fans, airFilters)
+
+    service.noteGCode("M106 P2 S255")
+
+    assert tracking.speeds[-1] == {"fan0": 0.0, "hotend0": 0.0}
+    assert airFilters.speeds[-1]["fan2"] == 1.0
+
+
+def test_bambu_reads_the_chamber_fan_for_an_air_filter():
+    climate = SimpleNamespace(
+        part_cooling_fan_speed_percent=0,
+        heatbreak_fan_speed_percent=100,
+        exhaust_fan_speed_percent=60,
+    )
+    connection = SimpleNamespace(
+        connector="bambu",
+        _client=SimpleNamespace(printer_state=SimpleNamespace(climate=climate)),
+    )
+    fans = fantime.bambuFans("p1s")
+    counted = [fan for fan in fans if fan["defaultOn"]]
+    airFilters = FakeAirFilters(fanIds={"chamber"})
+    service, tracking = make_with_filters(connection, counted, fans, airFilters)
+
+    service.poll()
+
+    assert "chamber" not in tracking.speeds[-1]
+    assert airFilters.speeds[-1]["chamber"] == 0.6
+    assert airFilters.statuses[-1] == (None, None)
+
+
+def test_the_chamber_heater_joins_the_query_of_the_air_filters():
+    calls = []
+
+    def call_method(method, params=None):
+        calls.append((method, params))
+        if method == "printer.objects.list":
+            return done({"objects": ["panda_breath", "heater_generic Panda_Breath"]})
+        return done(
+            {
+                "status": {
+                    "panda_breath": {"work_on": True},
+                    "heater_generic Panda_Breath": {"target": 40.0},
+                }
+            }
+        )
+
+    airFilters = FakeAirFilters(objects={"panda_breath": ["work_on"]})
+    chamber = FakeAirFilters(
+        objects={
+            "heater_generic panda_breath": ["target"],
+            "panda_breath": ["work_on", "work_mode"],
+        }
+    )
+    plugin = SimpleNamespace(
+        _printer=SimpleNamespace(current_connection=moonraker(call_method))
+    )
+    service = FanService(
+        plugin,
+        FakeTracking(),
+        FakeSetup([]),
+        airFilters=airFilters,
+        klipperReaders=(chamber,),
+    )
+
+    service.poll()
+
+    assert calls[1] == (
+        "printer.objects.query",
+        {
+            "objects": {
+                "panda_breath": ["work_on", "work_mode"],
+                "heater_generic Panda_Breath": ["target"],
+            }
+        },
+    )
+    assert chamber.statuses[-1][0]["heater_generic Panda_Breath"] == {"target": 40.0}
+    assert airFilters.statuses[-1] == chamber.statuses[-1]
+
+
+def test_a_failing_klipper_reader_leaves_the_others_alone():
+    broken = mock.Mock()
+    broken.klipperObjects.side_effect = RuntimeError("boom")
+    broken.noteKlipperStatus.side_effect = RuntimeError("boom")
+    airFilters = FakeAirFilters(objects={"purifier": ["inner_fan_work_time"]})
+    service = FanService(
+        SimpleNamespace(_printer=SimpleNamespace(current_connection=SERIAL)),
+        FakeTracking(),
+        FakeSetup([]),
+        airFilters=airFilters,
+        klipperReaders=(broken,),
+    )
+
+    assert service._klipperObjects() == {"purifier": ["inner_fan_work_time"]}
+    service.poll()
+    assert airFilters.statuses[-1] == (None, None)

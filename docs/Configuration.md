@@ -1,0 +1,298 @@
+# Configuration
+
+All settings live in **Settings → MaintenanceManagerProPlus**, in five tabs. Changes apply
+when the settings are saved; air filters are the exception, they are stored at once, and the
+database settings apply after a restart of OctoPrint.
+
+## Printer setup
+
+![Printer setup tab of the plugin settings](../assets/img/settings-setup.png)
+
+The tab shows the parts of the printer and the counter each part feeds. The status line at
+the top names the connection, the printer model, the printer profile and when the printer
+was last read; **Detect again** reads the connected printer once more.
+
+### What the plugin knows about the printer
+
+- **Printer profile**: the number of extruders (one for a shared nozzle), *Heated bed* and
+  *Heated chamber*. Tool heads and bed follow the profile, as OctoPrint reports
+  temperatures by it; where the printer reports other parts, the tab says so. The chamber
+  heater whose on-time counts is picked under *Printer properties* (see below).
+- **Connection**, read after every connect and with *Detect again*:
+  - serial: the firmware name, and from its `M115` answer the number of extruders and
+    whether it has a chamber heater. Marlin does not report its kinematics: a rectangular
+    bed in the printer profile is taken as Cartesian (shown as assumed), a round one as
+    delta.
+  - Bambu: the model, and with it the kinematics, the number of nozzles and whether there
+    is a chamber heater; the AMS units and an air filter.
+  - Klipper (Moonraker): kinematics, extruders, heaters (every `[heater_generic]` by
+    name; a Panda Breath and a DragonBreath are recognised), filament changers, air filters
+    (a `[purifier]` or a fan named like a filter: nevermore, bento, filter, scrubber) and
+    fans from Klipper's configuration. `[fan]` is the part cooling fan of the first tool
+    head; a `[heater_fan]` for a single extruder is that tool head's hotend fan, and a
+    `[fan_generic]` on the same tool board its part cooling fan.
+- **OctoPrint-PandaBreath**, once it is set up: an external chamber heater.
+
+### Printer properties
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Kinematics | Auto | Cartesian, CoreXY, delta or other, where the detection is wrong or the printer cannot tell; CoreXY adds the motor counters |
+| Filament changer | Auto | present or not present; on a single nozzle it adds the filament change counter |
+| External chamber heater | Auto | the device: Panda Breath, DragonBreath, other or not present |
+| Counted chamber heater | Auto | which heater's on-time counts as the chamber heater, often the external one (see below) |
+| Air filter | Auto | present or not present; *Not present* hides the suggested air filters, filters you added stay |
+| Tool heads | – | shown only: the number of heads from the printer profile (one for a shared nozzle); Klipper and Bambu printers confirm it or show what they report |
+| Heated bed | – | shown only: present or not, from the printer profile; Klipper printers confirm it or show what they report |
+
+*Auto* takes the detected value. Tool heads and the heated bed are set in OctoPrint's
+printer profile (Settings → Printer Profiles); a printer that reports otherwise gets a
+warning at the top of the tab. A part that nothing reports, such as an air filter on a
+serial printer, counts as not present. A filament changer chosen here counts once the
+settings are saved; on a printer with several tool heads it has no counter.
+
+*External chamber heater* names the device that is fitted; **Counted chamber heater**
+picks the one heater whose on-time counts as *Chamber heater*. Both rows often mean the
+same device, such as a Panda Breath that Klipper runs as its `panda_breath` heater: it is
+counted once, and the tab says *Same device as the external chamber heater*. It counts
+whether or not the printer profile has *Heated chamber*. The choices depend on the
+printer:
+
+- **Klipper heater *name***: any `[heater_generic]` of Klipper's configuration, read by the
+  plugin itself every five seconds (on while its target is above zero). *Auto* takes a
+  heater named like `chamber`, else a DragonBreath, else a Panda Breath.
+- **Reported by the printer** (serial and Bambu): the chamber heater OctoPrint reports.
+  *Auto* takes it where the printer profile has *Heated chamber* or the Bambu model has a
+  chamber heater (X1E, H2S, H2D).
+- **Panda Breath (OctoPrint-PandaBreath)**, once that plugin is set up: on while the Panda
+  Breath is switched on and works (manual and dry mode, in auto mode once the bed is as warm
+  as its filter threshold). The device does not report when its heater draws power, so this
+  is the time it runs. *Auto* takes it where the printer has no chamber heater of its own.
+- **Not present**: no chamber heater is counted.
+
+A heater picked for another printer stays set; the tab marks it as not on this printer and
+nothing is counted until it is there again.
+
+### Build plate
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Detection | Warn until the plate is swapped | *Off* does not read the print file; *Warn* shows a lasting browser notice when the file asks for another plate than the installed one; *Swap automatically* installs that plate for the print |
+| Use the plate type of the slicer | on | takes the plate type OrcaSlicer and Bambu Studio write; off, only the mark `mmpp_plate` counts |
+
+Below the settings the tab shows the installed plates and what the last print
+file asked for. The plates themselves are parts (Maintenance tab → *Parts*); see
+[Build plates](User-Guide.md#build-plates) for how a file names its plate and what to set
+in each slicer.
+
+### Parts and counters
+
+Every counter can be switched off here; the tab tells how many tasks use each counter.
+The whole printer has *Print time*, *Power-on time* (how long it was connected) and
+*Prints*, the number of prints started.
+
+- Part cooling and hotend fans are counted from the start; every other fan (chamber,
+  exhaust, mainboard, …) starts switched off.
+- A counter that is off is not counted and leaves the navbar, the Maintenance tab, MQTT and
+  Home Assistant. Its value is kept and goes on from there when it is switched on again.
+- A maintenance task on a switched-off counter shows *Counter off* and waits on its days
+  only.
+- Each tool head has its extruder; with several heads also its tool change counter. The
+  filament changer has the filament change counter.
+- On CoreXY, CoreXZ and hybrid kinematics the motion system also has a counter for each
+  motor that drives two axes, with the axes it follows (*Motor A (X+Y)*). Klipper names the
+  kinematics; choosing CoreXY here counts like a CoreXY. Motor counters start at zero, as
+  the earlier axis travel cannot be split into motor travel; delta printers have none yet.
+  They follow the position the G-code gives, so jog moves before homing are counted from
+  an assumed position.
+- On Bambu and Moonraker connections, axis and extruder travel, motor travel, tool and
+  filament changes come from the print file; manual moves are not counted. Bambu has no per-head counters:
+  its print files name filament slots, not nozzles.
+- On a serial printer, prints from its SD card count these counters and the fans switched
+  by `M106` only for files uploaded through OctoPrint; the note shows unless the firmware
+  reports no SD card.
+
+### Air filters
+
+![Editor for a new air filter with a replacement task](../assets/img/settings-air-filter.png)
+
+The *Air filters* row lists every air filter with its counter switch and what it runs on.
+**Add air filter** opens the editor below the table; filters the printer reports appear as
+*Detected:* with an **Add** button that fills in the source:
+
+| Detected | Suggested source |
+| --- | --- |
+| Klipper `[purifier]` (Snapmaker U1) | the printer's own counter |
+| Klipper fan named like a filter | that fan |
+| Bambu printer with air filtration and a chamber fan | the chamber (exhaust) fan |
+| Panda Breath (Klipper or OctoPrint-PandaBreath) | its filter fan |
+
+| Field | Effect |
+| --- | --- |
+| Name, Place | how the filter is named everywhere, such as *HEPA (lid)* |
+| Runs | the source, see [Air filters](User-Guide.md#air-filters); a fan or a heater is picked from the printer setup |
+| Replace after | optional, only when adding: a recurring maintenance task on the filter's run time, with the filter as its part; needs the permission *Manage maintenance* |
+| Already ran | how long the filter in place has run so far; the task counts it; prefilled with the printer's own counter |
+
+Both run times are entered in the time unit picked in [Display](#display), in hours while
+it is automatic.
+| Task name | defaults to *Replace &lt;name&gt;* |
+
+Air filters are added, changed and deleted at once, without saving the settings. A changed
+source keeps the run time. Deleting a filter deletes its run time; tasks on it stay and wait
+on their days only. A filter whose source the printer no longer offers stays counted and
+says so.
+
+## Display
+
+![Display tab of the plugin settings](../assets/img/settings-display.png)
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Show the counters in a popup | off | adds a popup in the lower right corner, as in the original plugin, next to the navbar menu and the Maintenance tab |
+| Distances | Automatic | unit of the axes and motors: automatic (`mm` below a metre, `m`, `km` above), or always `mm`, `cm`, `m` or `km` |
+| Extrusion | Automatic | the same for the extruders |
+| Times | Automatic (`1d 04h 05m 09s`) | print time, heaters, fans and air filters: automatic as `1d 04h 05m 09s` or `28:05:09`, or always `min`, `h` or `d` |
+| Week starts on | By language | first day of the week in the schedule: by OctoPrint's UI language, Monday or Sunday |
+| Currency symbol | `€` | shown with part prices and costs; the maintenance report sends it along with the costs of a print |
+
+The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance
+tasks; the task dialog and the air filter editor take intervals in them too. With
+*Automatic*, tasks use hours and metres. The stored values don't change, so switching a
+unit never moves a task. MQTT and Home Assistant keep seconds and millimetres; Home
+Assistant can show another unit per entity.
+
+## Alerts
+
+![Alerts tab of the plugin settings](../assets/img/settings-alerts.png)
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Maintenance alerts | off | a notice in every open browser and an MQTT message when a task becomes due soon (90 %) or due, once each time |
+| Warn at print start | off | asks before a print started in OctoPrint while tasks are due; a print started elsewhere gets a notice once it runs |
+
+A task with *Alerts* turned off in the task dialog raises neither. See
+[Maintenance alerts](User-Guide.md#maintenance-alerts) for how the notices behave.
+
+## MQTT
+
+![MQTT tab of the plugin settings](../assets/img/settings-mqtt.png)
+
+Publishing needs the [OctoPrint-MQTT](https://plugins.octoprint.org/plugins/mqtt/) plugin,
+which holds the broker connection (host, login, TLS). Without it the settings are kept but
+have no effect; the status line at the top of the tab says so. **Refresh** reads the status
+again.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Publish via MQTT | off | turns publishing on: counters, task states and alerts |
+| Base topic | `octoprint/plugin/MaintenanceManagerProPlus` | first part of every topic |
+| Append the instance name | on | adds `/<instance>` to the base topic |
+| Instance name | appearance title, else the host name | must be unique on the broker |
+| QoS | 0 | 0, 1 or 2 |
+| Retain state messages | on | new subscribers such as Home Assistant get the last values right away |
+| Minimum interval | 60 s | changed values go out at most once per interval while printing, at once at a pause or the end of a print |
+| Announce as a Home Assistant device | off | MQTT discovery, see [MQTT](MQTT.md#home-assistant) |
+| Discovery prefix | `homeassistant` | Home Assistant's discovery prefix |
+
+The tab looks and works the same in SpoolManagerExtended, TempETA and this plugin. Topics
+and payloads are described on the [MQTT](MQTT.md) page. Via MQTT only air filters switched
+by hand can be switched.
+
+## Permissions
+
+The plugin adds the permission **Manage maintenance** (by default the admins group, see
+OctoPrint's *Access Control*). It is needed to add, change, delete or complete tasks, to
+add, install, remove and delete tracked parts, to reset the trips and to switch air filters
+run by hand. Adding, changing and deleting air
+filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
+logged-in user sees the counters, the tasks and the parts.
+
+## Database
+
+![Database tab of the plugin settings with an external MariaDB shared by three instances](../assets/img/settings-database.png)
+
+Where the counters, tasks, parts, guides and history are kept. Every change on this tab
+applies after a restart of OctoPrint, since the plugin holds its data in memory while it
+runs.
+
+| Setting | Meaning |
+| --- | --- |
+| Instance name | Names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
+| Storage | *Local SQLite database* (default) or *External MySQL or MariaDB database*. |
+| Host, Port, Database name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
+| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and the instances that use it. |
+| Copy the local data into the external database at the next start | See below. |
+
+### Local SQLite database
+
+`data/MaintenanceManagerProPlus/maintenanceManagerProPlus.db` inside OctoPrint's base folder
+(`~/.octoprint` on OctoPi). It is part of OctoPrint's backup.
+
+### External MySQL or MariaDB database
+
+Several OctoPrint instances can share one database, for example one MariaDB for all
+printers of a workshop. Each row carries the instance name, so every instance sees and
+changes only its own data. The plugin's tables start with `mmpp_`, so the database can be
+shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtended.
+
+- **Server**: MySQL 5.7.9 or newer, or MariaDB 10.2.2 or newer. The tables are made with
+  `utf8mb4`, so notes keep any character. The plugin needs PyMySQL and cryptography, which
+  are installed with it. The connection is not encrypted, like the ones of
+  SpoolManagerExtended and PrintJobHistoryExtended: keep the database in a trusted network.
+- **Set up**, for example on MariaDB:
+
+  ```sql
+  CREATE DATABASE maintenancemanager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  CREATE USER 'mmpp'@'%' IDENTIFIED BY 'a-password';
+  GRANT ALL PRIVILEGES ON maintenancemanager.* TO 'mmpp'@'%';
+  ```
+
+  Enter the connection on the *Database* tab, test it, save and restart OctoPrint. The
+  first start makes the tables.
+- **Instance names**: a second running instance with the same name (names differing only
+  in case count as the same) does not use the database. It shows *Instance name in use*
+  until the other one stops or it gets a name of its own. A stopped instance frees its name
+  at once; one that was cut off frees it after three minutes.
+- **Not reachable**: when the database cannot be reached at the start (for example a
+  MariaDB on the same Raspberry Pi that starts later), the plugin tries again every
+  30 seconds and loads its data once it can. What was counted meanwhile is dropped; it is
+  usually only the seconds after a boot. Until then, and while a scheme upgrade waits, no
+  counters and tasks go out over MQTT, so Home Assistant keeps the last values (with *Retain
+  state messages*) instead of seeing a reset to zero. Later outages lose nothing: the
+  counters stay in memory and are saved once the database answers again.
+- **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
+  server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
+  dump* (administrators).
+
+### Copying the local data
+
+Tick *Copy the local data into the external database at the next start*, save and restart.
+At the start, before anything is loaded, the plugin copies this instance's rows from the
+local file into the external database and reports the outcome in the settings and as a
+notice. The local file stays as it is.
+
+- It refuses when the external database already holds tasks, history, parts, guides or air
+  filters of this instance name. The counters there are replaced by the local ones.
+- The copied rows get new numbers. Every reference is rewritten (task counters, guides,
+  part swaps in the history, counter switches, the build plate state), but:
+  - Home Assistant entities of parts, air filters and tasks are made anew; their history
+    stays with the old entities, and automations that name them need the new ones.
+  - A build plate mark with a part number (`mmpp_plate = #12`) in a slicer profile or a
+    print file must be changed to the new number. The notice lists the new part numbers.
+
+External instance names are limited to 191 characters. To copy the data of a longer local
+name, set `databaseCopySourceName` to that name in the plugin settings in `config.yaml`,
+give `instanceName` a shorter one and tick the copy as above. The copied rows get the new
+name; the source name is cleared after the copy.
+
+### Scheme upgrades
+
+The local file is upgraded on its own when the plugin is updated. An external database is
+not, since other instances share it: after an update the instance shows *Database scheme is
+outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
+*Database* tab. The browser first downloads an SQL dump as a backup, and the server saves
+one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
+upgrade); two instances cannot upgrade at the same time. Update the plugin on every
+instance: an instance with an older plugin can only read an upgraded database (*Database
+scheme is newer than this plugin*).

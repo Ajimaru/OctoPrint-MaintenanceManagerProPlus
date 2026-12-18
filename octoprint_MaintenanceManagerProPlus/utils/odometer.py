@@ -1,6 +1,8 @@
 import math
 import re
 
+from octoprint_MaintenanceManagerProPlus.utils import kinematics
+
 # copied from gcodeinterpreter.py Version OP 1.7.2
 
 
@@ -119,6 +121,14 @@ regex_command = re.compile(
 )
 """Regex for a GCODE command."""
 
+# Klipper's own tool selection, as some print files use it instead of T<n>.
+regex_activate_extruder = re.compile(
+    r"^\s*ACTIVATE_EXTRUDER\b.*\bEXTRUDER=extruder(?P<tool>\d*)\b", re.IGNORECASE
+)
+
+# Higher tool numbers select no filament slot but firmware functions (Bambu T255, T1000).
+MAX_FILAMENT_SLOT = 254
+
 # Arc planes as in Marlin: first axis, second axis, linear axis and the offset codes
 # of the first and second axis.
 ARC_PLANES = {
@@ -131,38 +141,21 @@ ARC_PLANES = {
 ARC_EPSILON = 0.000001
 
 
-def _arcTravel(radius, startAngle, sweep):
-    """Distance covered on each of the two plane axes by a circular arc.
-
-    Between multiples of 90 degrees both coordinates change monotonically, so the arc
-    is split there and the coordinate changes of the pieces are summed up.
-    """
-    low, high = sorted((startAngle, startAngle + sweep))
-    quarter = math.pi / 2
-    angles = [low]
-    k = math.floor(low / quarter) + 1
-    while k * quarter < high:
-        angles.append(k * quarter)
-        k += 1
-    angles.append(high)
-
-    first = second = 0.0
-    for a, b in zip(angles, angles[1:]):
-        first += abs(math.cos(b) - math.cos(a))
-        second += abs(math.sin(b) - math.sin(a))
-    return first * radius, second * radius
-
-
 class Odometer:
     def __init__(
         self,
         extrusionChangedListener=None,
         totalAxisTraveling=None,
         totalExtrusionTraveleing=None,
+        toolChanges=None,
+        filamentChanges=0,
+        tools=1,
+        filamentChanger=False,
+        motorTravel=None,
+        kinematicsModel=None,
     ):
         # self._logger = logging.getLogger(__name__)
         self.extrusionChangedListener = extrusionChangedListener
-        self.max_extruders = 10
         self.g90_extruder = False
 
         self.scale = 1.0  # mm or inch
@@ -174,7 +167,42 @@ class Odometer:
             self.totalExtrusionTraveleing = [0.0]
         else:
             self.totalExtrusionTraveleing = totalExtrusionTraveleing
+        # How often each tool head was picked up, and filament changes on one nozzle.
+        self.toolChanges = list(toolChanges) if toolChanges else [0]
+        self.filamentChanges = filamentChanges or 0
+        self.tools = 1
+        self.filamentChanger = False
+        # Travel per motor id, for kinematics whose motors drive several axes.
+        self.totalMotorTravel = dict(motorTravel or {})
+        self.kinematics = None
+        self._motors = ()
         self.reset()
+        self.setTools(tools, filamentChanger)
+        self.setKinematics(kinematicsModel)
+
+    def setTools(self, tools=1, filamentChanger=False):
+        """Sets the tool heads and whether one nozzle takes filament from a changer.
+
+        With several heads T<n> picks up head n; with one head and a changer it
+        selects a filament slot; otherwise it is ignored.
+        """
+        self.tools = max(1, int(tools or 1))
+        self.filamentChanger = bool(filamentChanger) and self.tools == 1
+        self._ensureTools(self.tools)
+        if self.currentExtruder >= self.tools:
+            self.currentExtruder = 0
+        self.forgetTool()
+
+    def setKinematics(self, model=None):
+        """Sets the motor model (utils/kinematics.py); None counts the axes only."""
+        self._motors = kinematics.motors(model)
+        self.kinematics = model if self._motors else None
+        for motor, _ in self._motors:
+            self.totalMotorTravel.setdefault(motor, 0.0)
+
+    def forgetTool(self):
+        """The selected head or slot is unknown again: the next T<n> only sets it."""
+        self.activeTool = None
 
     def set_g90_extruder(self, flag=False):
         self.g90_extruder = flag
@@ -184,7 +212,9 @@ class Odometer:
         self.totalExtrusion = [0.0]
         self.lastTotalExtrusion = [0.0]
         self.maxExtrusion = [0.0]
-        self.currentExtruder = 0  # Tool Id
+        self.currentExtruder = 0  # Tool head the extrusion is booked on
+        # Selected head or filament slot, None while unknown.
+        self.activeTool = None
         self.relativeE = False
         self.relativeMode = False
         self.duplicationMode = False
@@ -192,6 +222,7 @@ class Odometer:
         self.arcPlane = "G17"
         self.lastPos = Vector3D(0.0, 0.0, 0.0)
         self.pos = Vector3D(0.0, 0.0, 0.0)
+        self._ensureTools(self.tools)
         # self.totalAxisTraveling = Vector3D(0.0, 0.0, 0.0)
         # self.totalExtrusionTraveleing = [0.0]
         # self._fireExtrusionChangedEvent()
@@ -204,6 +235,34 @@ class Odometer:
         # 	self.totalExtrusion[toolIndex] = 0.0
         # yes, it it changed, but the UI should present last used value self._fireExtrusionChangedEvent()
         pass
+
+    def _ensureTools(self, count):
+        """Makes every per-head list at least count long."""
+        for values in (
+            self.currentE,
+            self.totalExtrusion,
+            self.lastTotalExtrusion,
+            self.maxExtrusion,
+            self.totalExtrusionTraveleing,
+        ):
+            values.extend([0.0] * (count - len(values)))
+        self.toolChanges.extend([0] * (count - len(self.toolChanges)))
+
+    def _selectTool(self, number):
+        """T<n>: picks up head n or selects filament slot n; counts a real change."""
+        if self.tools > 1:
+            if number >= self.tools:
+                return
+            if self.activeTool is not None and number != self.activeTool:
+                self.toolChanges[number] += 1
+            self.activeTool = number
+            self.currentExtruder = number
+        elif self.filamentChanger:
+            if number > MAX_FILAMENT_SLOT:
+                return
+            if self.activeTool is not None and number != self.activeTool:
+                self.filamentChanges += 1
+            self.activeTool = number
 
     def processGCodeLine(self, line):
 
@@ -223,21 +282,38 @@ class Odometer:
                 gcode = values["codeT"]
 
         # G codes
-        if gcode in ("G0", "G1"):  # Move
+        if gcode == "T":  # Tool change
+            self._selectTool(int(values["tool"]))
+        elif gcode is None and self.tools > 1:
+            activate = regex_activate_extruder.search(line)
+            if activate:
+                self._selectTool(int(activate.group("tool") or 0))
+        elif gcode in ("G0", "G1"):  # Move
             x = self._getCodeFloat(line, "X")
             y = self._getCodeFloat(line, "Y")
             z = self._getCodeFloat(line, "Z")
 
             self.pos = self._targetPosition(x, y, z)
             if x is not None or y is not None or z is not None:
-                travel = abs(self.pos - self.lastPos)
+                delta = self.pos - self.lastPos
+                travel = abs(delta)
+                if self._motors:
+                    self._addMotorTravel(
+                        {
+                            motor: kinematics.lineTravel(
+                                coefficients, (delta.x, delta.y, delta.z)
+                            )
+                            for motor, coefficients in self._motors
+                        }
+                    )
             self._processExtrusion(self._getCodeFloat(line, "E"))
 
         elif gcode in ("G2", "G3"):  # Arc move, G2 clockwise
             arc = self._processArc(gcode == "G2", line)
             # The firmware rejects an arc without a valid center, so nothing moves
             if arc is not None:
-                self.pos, travel = arc
+                self.pos, travel, motorTravel = arc
+                self._addMotorTravel(motorTravel)
                 self._processExtrusion(self._getCodeFloat(line, "E"))
 
         elif gcode in ARC_PLANES:  # Plane for arcs
@@ -345,8 +421,13 @@ class Odometer:
                 self.currentE[i] += e
                 self.maxExtrusion[i] = max(self.maxExtrusion[i], self.totalExtrusion[i])
 
+    def _addMotorTravel(self, travel):
+        for motor, mm in travel.items():
+            self.totalMotorTravel[motor] = self.totalMotorTravel.get(motor, 0.0) + mm
+
     def _processArc(self, clockwise, line):
-        """End point and per-axis travel of a G2/G3 arc, None if the arc is invalid.
+        """End point, per-axis and per-motor travel of a G2/G3 arc, None if the arc
+        is invalid.
 
         Follows Marlin: I/J/K are relative to the start, R > 0 takes the short way,
         R < 0 the long way, and an arc ending at its start is a full circle.
@@ -396,7 +477,7 @@ class Odometer:
             elif not clockwise and sweep < 0:
                 sweep += 2 * math.pi
 
-        travelP, travelQ = _arcTravel(radius, startAngle, sweep)
+        travelP, travelQ = kinematics.arcAxisTravel(radius, startAngle, sweep)
         # The firmware ends with a straight segment if the target is not on the circle
         endAngle = startAngle + sweep
         travelP += abs(p1 - (centerP + radius * math.cos(endAngle)))
@@ -406,13 +487,35 @@ class Odometer:
         setattr(travel, first, travelP)
         setattr(travel, second, travelQ)
         setattr(travel, linear, abs(getattr(target, linear) - getattr(start, linear)))
-        return target, travel
+        motorTravel = {
+            motor: kinematics.arcTravel(
+                coefficients,
+                (first, second, linear),
+                (centerP, centerQ),
+                radius,
+                startAngle,
+                sweep,
+                start,
+                target,
+            )
+            for motor, coefficients in self._motors
+        }
+        return target, travel, motorTravel
 
     def getTotalAxisTraveling(self):
         return self.totalAxisTraveling
 
     def getTotalExtrusionTraveling(self):
         return self.totalExtrusionTraveleing
+
+    def getMotorTravel(self):
+        return self.totalMotorTravel
+
+    def getToolChanges(self):
+        return self.toolChanges
+
+    def getFilamentChanges(self):
+        return self.filamentChanges
 
     def _fireExtrusionChangedEvent(self):
         if self.extrusionChangedListener != None:
@@ -422,18 +525,22 @@ class Odometer:
         result = []
         for toolIndex in range(len(totalExtrusion)):
             total = totalExtrusion[toolIndex]
-            last = lastTotalExtrusion[toolIndex]
+            last = (
+                lastTotalExtrusion[toolIndex]
+                if toolIndex < len(lastTotalExtrusion)
+                else 0.0
+            )
             result.append(abs(last - total))
         return result
 
     def _calcTotalExtrusionTraveling(
         self, currentExtrusionTraveling, totalExtrusionTraveleing
     ):
-        result = []
-        for toolIndex in range(len(currentExtrusionTraveling)):
-            currentTravel = currentExtrusionTraveling[toolIndex]
-            totalTravel = totalExtrusionTraveleing[toolIndex]
-            result.append(totalTravel + currentTravel)
+        # Heads beyond either list keep their total or count from zero.
+        result = list(totalExtrusionTraveleing)
+        result.extend([0.0] * (len(currentExtrusionTraveling) - len(result)))
+        for toolIndex, currentTravel in enumerate(currentExtrusionTraveling):
+            result[toolIndex] += currentTravel
         return result
 
     def _getCodeInt(self, line, code):

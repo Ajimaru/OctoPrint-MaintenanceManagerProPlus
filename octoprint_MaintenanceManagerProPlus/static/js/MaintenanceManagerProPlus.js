@@ -1,19 +1,32 @@
-/*
+/**
  * View model for MaintenanceManagerProPlus: navbar menu, tab with the counters, the
- * schedule and the maintenance tasks, and the optional popup.
+ * schedule and the maintenance tasks, the alerts and the optional popup; plus the
+ * settings view model that binds the printer setup and MQTT tabs.
  *
  * Author: Ajimaru, based on work of OllisGit
  * License: AGPLv3
  */
 $(function () {
+    /**
+     * Navbar menu, Maintenance tab, dialogs, alerts and popup.
+     *
+     * @constructor
+     * @param {Array} parameters - settingsViewModel, loginStateViewModel,
+     *     printerStateViewModel and filesViewModel.
+     */
     function MaintenanceManagerProPlusViewModel(parameters) {
         var PLUGIN_ID = "MaintenanceManagerProPlus"; // from setup.py plugin_identifier
         var TAB_ID = "#tab_plugin_" + PLUGIN_ID;
         // Sub-tabs of the Maintenance tab.
         var SCHEDULE_TAB = "#mmpp_tab_schedule";
         var TASKS_TAB = "#mmpp_tab_tasks";
+        var PARTS_TAB = "#mmpp_tab_parts";
+        var GUIDES_TAB = "#mmpp_tab_guides";
         var HISTORY_TAB = "#mmpp_tab_history";
         var format = MaintenanceManagerProPlusFormat;
+        var notes = MaintenanceManagerProPlusNotes;
+        var partsModule = MaintenanceManagerProPlusParts;
+        var guidesModule = MaintenanceManagerProPlusGuides;
         var self = this;
 
         self.settingsViewModel = parameters[0];
@@ -27,6 +40,8 @@ $(function () {
         self.activeCounters = ko.observable(null);
         // The fans of the printer setup (id, role, tool, assumed), for their names.
         self.fans = ko.observableArray([]);
+        // The air filters (id, name, place, source, ref, manual, running).
+        self.filters = ko.observableArray([]);
 
         self._pluginSettings = function () {
             var settings = self.settingsViewModel.settings;
@@ -36,17 +51,30 @@ $(function () {
             return settings.plugins[PLUGIN_ID];
         };
 
+        self._setting = function (name, fallback) {
+            var settings = self._pluginSettings();
+            return settings && settings[name] ? settings[name]() : fallback;
+        };
+
         self._locale = function () {
             return typeof LOCALE !== "undefined" && LOCALE ? LOCALE : undefined;
         };
 
-        self.timeFormat = ko.pureComputed(function () {
-            var settings = self._pluginSettings();
-            return settings ? settings.timeFormat() : "dhms";
-        });
+        // The picked display units; "auto" (times: "dhms" or "hms") picks per value.
+        // A function, not a computed: read inside the computeds that format, it makes
+        // them follow the settings once those are loaded.
+        self.units = function () {
+            return {
+                distance: self._setting("distanceUnit", "auto"),
+                extrusion: self._setting("extrusionUnit", "auto"),
+                time: self._setting("timeUnit", "dhms")
+            };
+        };
 
         self.labels = {
             printTime: gettext("Print time"),
+            powerOnTime: gettext("Power-on time"),
+            prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),
@@ -58,25 +86,75 @@ $(function () {
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
+            motor: gettext("Motor"),
             extruder: gettext("Extruder"),
+            toolChanges: gettext("Tool changes"),
+            filamentChanges: gettext("Filament changes"),
+            airFilter: gettext("Air filter"),
+            removedFilter: gettext("Deleted air filter"),
             counterOff: gettext("Counter off"),
             days: gettext("Days"),
             noCounter: gettext("None (days only)"),
             rateRecent: gettext("Ø %(amount)s per day, last %(days)s days"),
             rateLifetime: gettext("Ø %(amount)s per day since tracking started"),
-            left: gettext("%(amount)s left")
+            left: gettext("%(amount)s left"),
+            removedPart: gettext("Deleted part"),
+            metrics: {
+                printTime: gettext("Print time"),
+                prints: gettext("Prints"),
+                heaterTime: gettext("Heater time"),
+                extrusion: gettext("Extrusion"),
+                travel: gettext("Travel"),
+                fanTime: gettext("Fan time"),
+                toolChanges: gettext("Tool changes"),
+                filamentChanges: gettext("Filament changes")
+            },
+            places: {
+                printer: gettext("Whole printer"),
+                toolHead: gettext("Tool head"),
+                bed: gettext("Bed"),
+                chamber: gettext("Heated chamber"),
+                filamentChanger: gettext("Filament changer")
+            },
+            statuses: {
+                installed: gettext("Installed"),
+                stock: gettext("In stock"),
+                retired: gettext("Retired")
+            },
+            // Where a part went at the end of an install period.
+            history: {
+                toStock: gettext("→ stock"),
+                toRetired: gettext("→ retired"),
+                moved: gettext("→ moved"),
+                forPart: gettext("for %(part)s")
+            },
+            inStock: gettext("%(count)s in stock"),
+            // Unused spares of an installed part.
+            spares: {
+                one: gettext("1 spare in stock"),
+                many: gettext("%(count)s spares in stock")
+            },
+            // Price and expected life of a part.
+            cost: {
+                each: gettext("%(price)s each"),
+                wear: gettext("%(used)s used · %(left)s left")
+            }
         };
 
-        // The labels with the fans of the printer setup, which name the fan counters.
+        // The labels with the fans, air filters and tracked parts, which name their counters.
         self.formatLabels = ko.pureComputed(function () {
-            return _.extend({}, self.labels, {fans: self.fans()});
+            return _.extend({}, self.labels, {
+                fans: self.fans(),
+                filters: self.filters(),
+                parts: self.parts ? self.parts.names() : []
+            });
         });
 
         self.rows = ko.pureComputed(function () {
             return format.counterRows(self.counters(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
-                timeFormat: self.timeFormat(),
+                units: self.units(),
                 active: self.activeCounters()
             });
         });
@@ -98,7 +176,7 @@ $(function () {
             return format.counterTable(self.counters(), self.trips(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
-                timeFormat: self.timeFormat(),
+                units: self.units(),
                 active: self.activeCounters()
             });
         });
@@ -123,6 +201,11 @@ $(function () {
             });
         });
 
+        /**
+         * Asks, then starts a trip from zero (permission Manage maintenance).
+         *
+         * @param {Object} column - Trip column of the counter table.
+         */
         self.resetTrip = function (column) {
             showConfirmationDialog({
                 title: gettext("Reset trip counter"),
@@ -150,13 +233,280 @@ $(function () {
             });
         };
 
+        /**
+         * Switches an air filter run by hand (permission Manage maintenance).
+         *
+         * @param {Object} row - Counter row of the filter.
+         */
+        self.toggleFilter = function (row) {
+            if (!row || row.manual === null || !self.canManage()) {
+                return;
+            }
+            self.apiClient
+                .setFilterManual(row.filterId, !row.manual)
+                .done(function (data) {
+                    if (data && data.filters) {
+                        self.filters(data.filters);
+                    }
+                })
+                .fail(function (jqXHR) {
+                    self._notifyError(jqXHR, gettext("Air filter"));
+                });
+        };
+
+        self.filterSwitchTitle = function (row) {
+            return row.manual
+                ? gettext("Running: click to switch off")
+                : gettext("Off: click to switch on");
+        };
+
+        // ~~ database
+
+        var DATABASE = MaintenanceManagerProPlusDatabase;
+        // Last copy result seen in this browser (its time), so it pops up once.
+        var COPY_RESULT_SEEN_KEY = "MaintenanceManagerProPlus.copyResultSeen";
+        // As sent by the server: the database in use and its state.
+        self.databaseStatus = ko.observable(null);
+        self.databaseNotice = ko.pureComputed(function () {
+            return DATABASE.statusNotice(self.databaseStatus(), gettext);
+        });
+        self._databaseNoticeShown = "";
+        self._restartNoticeShown = false;
+
+        self._applyDatabase = function (database) {
+            if (database === undefined) {
+                return;
+            }
+            self.databaseStatus(database || null);
+            if (!database || !self.loginState.loggedIn()) {
+                return;
+            }
+            var key = DATABASE.noticeKey(database);
+            if (key && key !== self._databaseNoticeShown) {
+                var notice = DATABASE.statusNotice(database, gettext);
+                new PNotify({
+                    title: notice.title,
+                    text: _.escape(notice.text),
+                    type: notice.level === "error" ? "error" : "notice",
+                    hide: false
+                });
+            }
+            self._databaseNoticeShown = key;
+            if (database.restartRequired && !self._restartNoticeShown) {
+                self._restartNoticeShown = true;
+                new PNotify({
+                    title: gettext("Restart needed"),
+                    text: _.escape(
+                        gettext(
+                            "The database settings of Maintenance Manager Pro Plus apply after a restart of OctoPrint."
+                        )
+                    ),
+                    type: "notice",
+                    hide: false
+                });
+            }
+            self._showCopyResult(database.copyResult);
+        };
+
+        self._showCopyResult = function (result) {
+            if (!result || !result.at) {
+                return;
+            }
+            try {
+                if (
+                    window.localStorage.getItem(COPY_RESULT_SEEN_KEY) ===
+                    String(result.at)
+                ) {
+                    return;
+                }
+                window.localStorage.setItem(COPY_RESULT_SEEN_KEY, String(result.at));
+            } catch (error) {
+                // Without storage it shows on every page load, which is acceptable.
+            }
+            new PNotify({
+                title: gettext("Copy of the local data"),
+                text: _.escape(DATABASE.copyText(result, gettext)),
+                type: result.success ? "success" : "error",
+                hide: !!result.success
+            });
+        };
+
+        // ~~ maintenance mode
+
+        // As sent by the server: active, since (last switch, Unix time) and user.
+        self.maintenanceMode = ko.observable({active: false, since: null, user: null});
+        self.maintenanceSwitching = ko.observable(false);
+        self.maintenanceActive = ko.pureComputed(function () {
+            return self.maintenanceMode().active;
+        });
+
+        self._applyMaintenanceMode = function (mode) {
+            if (mode && (mode.active === null || typeof mode.active === "boolean")) {
+                self.maintenanceMode(mode);
+            }
+        };
+
+        // "since 7.12.2026 14:02 (robby)"; empty while off.
+        self.maintenanceSince = ko.pureComputed(function () {
+            var mode = self.maintenanceMode();
+            if (!mode.active || !mode.since) {
+                return "";
+            }
+            var since = _.sprintf(gettext("since %(date)s"), {
+                date: formatDate(mode.since)
+            });
+            return mode.user ? since + " (" + mode.user + ")" : since;
+        });
+
+        self.maintenanceButtonText = ko.pureComputed(function () {
+            return self.maintenanceActive()
+                ? gettext("Turn off")
+                : gettext("Turn on maintenance mode");
+        });
+
+        /**
+         * Switches the maintenance mode (permission Manage maintenance).
+         *
+         * @param {boolean} on - Block loading files and print starts.
+         * @param {boolean} [unload] - Take a loaded file out first.
+         * @returns {Promise} Request, resolved once the new state is applied.
+         */
+        self.setMaintenanceMode = function (on, unload) {
+            self.maintenanceSwitching(true);
+            return self.apiClient
+                .setMaintenanceMode(on, unload)
+                .done(function (data) {
+                    self._applyMaintenanceMode(data && data.maintenanceMode);
+                })
+                .fail(function (jqXHR) {
+                    var job =
+                        jqXHR.status === 409 &&
+                        jqXHR.responseJSON &&
+                        jqXHR.responseJSON.job;
+                    if (job) {
+                        self._showJobLoadedDialog(job, unload);
+                    } else {
+                        self._notifyError(jqXHR, gettext("Maintenance mode"));
+                    }
+                })
+                .always(function () {
+                    self.maintenanceSwitching(false);
+                });
+        };
+
+        /** Why a job keeps the maintenance mode off; escaped. */
+        self._jobLoadedText = function (job) {
+            return job.printing
+                ? _.escape(
+                      gettext(
+                          "A print is running or paused. Finish or cancel it before turning the maintenance mode on."
+                      )
+                  )
+                : _.sprintf(
+                      _.escape(gettext('The file "%(file)s" is loaded for printing.')),
+                      {file: _.escape(job.file || "?")}
+                  );
+        };
+
+        // A loaded file can be taken out right here, as OctoPrint has no button for it.
+        self._showJobLoadedDialog = function (job, unloadTried) {
+            var title = gettext("Maintenance mode stays off");
+            var text = self._jobLoadedText(job);
+            if (job.printing || unloadTried) {
+                if (!job.printing) {
+                    text +=
+                        " " +
+                        _.escape(
+                            gettext(
+                                "It could not be unloaded. Disconnect the printer, then turn the maintenance mode on."
+                            )
+                        );
+                }
+                showMessageDialog({title: title, message: text, nofade: true});
+                return;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    text +
+                    "</p><p>" +
+                    _.escape(gettext("Unload it and turn the maintenance mode on?")) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Unload and turn on"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(true, true);
+                }
+            });
+        };
+
+        self.toggleMaintenanceMode = function () {
+            if (!self.canManage() || self.maintenanceSwitching()) {
+                return;
+            }
+            self.setMaintenanceMode(!self.maintenanceActive());
+        };
+
+        /**
+         * Greys out OctoPrint's load and print buttons while the maintenance mode is on.
+         * Wrapped before binding, so the buttons bind the wrappers; another plugin's
+         * onBeforePrintStart dialog could otherwise come first and hide ours.
+         *
+         * @param {Object} printerState - OctoPrint's printerStateViewModel.
+         * @param {Object} files - OctoPrint's filesViewModel.
+         */
+        self._guardPrintButtons = function (printerState, files) {
+            if (printerState && ko.isObservable(printerState.enablePrint)) {
+                var enablePrint = printerState.enablePrint;
+                printerState.enablePrint = ko.pureComputed(function () {
+                    return enablePrint() && self.maintenanceActive() === false;
+                });
+            }
+            if (printerState && ko.isObservable(printerState.titlePrintButton)) {
+                // OctoPrint sets the title itself, so writes go to its observable.
+                var title = printerState.titlePrintButton;
+                printerState.titlePrintButton = ko.pureComputed({
+                    read: function () {
+                        if (self.maintenanceActive() === null) {
+                            return gettext(
+                                "Loading files and print starts are blocked: maintenance mode status is unavailable."
+                            );
+                        }
+                        return self.maintenanceActive()
+                            ? gettext(
+                                  "Maintenance mode is on: loading files and print starts are blocked."
+                              )
+                            : title();
+                    },
+                    write: title
+                });
+            }
+            ["enableSelect", "enablePrint", "enableSelectAndPrint"].forEach(
+                function (name) {
+                    if (files && typeof files[name] === "function") {
+                        var enable = files[name];
+                        files[name] = function () {
+                            return (
+                                self.maintenanceActive() === false &&
+                                enable.apply(files, arguments)
+                            );
+                        };
+                    }
+                }
+            );
+        };
+        self._guardPrintButtons(parameters[2], parameters[3]);
+
         // ~~ maintenance tasks
 
         // Tasks as sent by the server, each with its due state.
         self.tasks = ko.observableArray([]);
         self.availableCounters = ko.observableArray([]);
         self.canManage = ko.observable(false);
-        // Log entries, newest first; the history sub-tab filters them by task.
+        // The latest log entries, newest first: what parts were used, for suggestions.
         self.history = ko.observableArray([]);
         self.HISTORY_LIMIT = 500;
 
@@ -164,6 +514,7 @@ $(function () {
             var rows = format.taskRows(self.tasks(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters()
             });
             // Most urgent first; tasks without a known progress last.
@@ -202,27 +553,124 @@ $(function () {
                 : _.sprintf(gettext("%(count)d tasks due soon"), {count: count});
         });
 
-        self.historyFilter = ko.observable("");
+        // ~~ task history sub-tab: one page of entries, filtered on the server
+
+        // The page size this browser picked; storage may be blocked.
+        var HISTORY_PAGE_SIZE_KEY = PLUGIN_ID + ".historyPageSize";
+        self._loadHistoryPageSize = function () {
+            try {
+                var size = Number(window.localStorage.getItem(HISTORY_PAGE_SIZE_KEY));
+                if ([25, 50, 100].indexOf(size) >= 0) {
+                    return size;
+                }
+            } catch (ignored) {
+                // The default then.
+            }
+            return 25;
+        };
+        self._storeHistoryPageSize = function (size) {
+            try {
+                window.localStorage.setItem(HISTORY_PAGE_SIZE_KEY, String(size));
+            } catch (ignored) {
+                // Kept for this page only.
+            }
+        };
+
+        self.historyPage = ko.observableArray([]);
+        self.historyTotal = ko.observable(0);
+        self.historyOffset = ko.observable(0);
+        self.historyLoaded = ko.observable(false);
+        // Filter options (one per logged task), entries that can repeat their task,
+        // and the counters the whole log names (for the export columns).
+        self.historyTasks = ko.observableArray([]);
+        self.historyRepeatable = ko.observable({});
+        self.historyCounterKeys = ko.observableArray([]);
+        self.historyQuery = ko.observable("").extend({
+            rateLimit: {timeout: 300, method: "notifyWhenChangesStop"}
+        });
+        self.historyTask = ko.observable("");
+        // Dates as <input type="date"> gives them (yyyy-mm-dd), both days included.
+        self.historyFrom = ko.observable("");
+        self.historyTo = ko.observable("");
+        self.HISTORY_PAGE_SIZES = [25, 50, 100];
+        self.historyPageSize = ko.observable(self._loadHistoryPageSize());
+        self.historyExporting = ko.observable(false);
+
         self.historyFilterOptions = ko.pureComputed(function () {
             return [{value: "", text: gettext("All tasks")}].concat(
-                format.historyFilterOptions(self.history())
+                self.historyTasks().map(function (task) {
+                    return {value: task.key, text: task.name};
+                })
             );
         });
+        self.historyFiltered = ko.pureComputed(function () {
+            return Boolean(
+                self.historyQuery().trim() ||
+                self.historyTask() ||
+                self.historyFrom() ||
+                self.historyTo()
+            );
+        });
+        self.historySpanError = ko.pureComputed(function () {
+            var span = self._historySpan();
+            return span.from !== null && span.to !== null && span.to <= span.from;
+        });
+        self.historyRangeText = ko.pureComputed(function () {
+            var total = self.historyTotal();
+            var first = Math.min(total, self.historyOffset() + 1);
+            var last = Math.min(total, self.historyOffset() + self.historyPage().length);
+            return _.sprintf(gettext("%(first)d–%(last)d of %(total)d"), {
+                first: first,
+                last: last,
+                total: total
+            });
+        });
+        self.historyHasPrevious = ko.pureComputed(function () {
+            return self.historyOffset() > 0;
+        });
+        self.historyHasNext = ko.pureComputed(function () {
+            return self.historyOffset() + self.historyPage().length < self.historyTotal();
+        });
+        // Part names and numbers of the tasks, the history and the tracked parts,
+        // offered while typing a part.
+        self.partNames = ko.pureComputed(function () {
+            return format.partNames(self.tasks(), self.history(), self.parts.parts());
+        });
+        self.partRefs = ko.pureComputed(function () {
+            return format.partRefs(self.tasks(), self.history(), self.parts.parts());
+        });
+        self.partVendors = ko.pureComputed(function () {
+            return format.partSuggestions("vendor", [], [], self.parts.parts());
+        });
+        self._refForName = function (name) {
+            return format.refForName(
+                name,
+                self.tasks(),
+                self.history(),
+                self.parts.parts()
+            );
+        };
         self.historyRows = ko.pureComputed(function () {
             var options = {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
-            return format
-                .historyRows(self.history(), options, self.historyFilter())
-                .map(function (row) {
-                    row.date = row.doneAt ? formatDate(row.doneAt) : "-";
-                    return row;
-                });
+            options.repeatable = self.historyRepeatable();
+            return format.historyRows(self.historyPage(), options).map(function (row) {
+                row.date = row.doneAt ? formatDate(row.doneAt) : "-";
+                return row;
+            });
         });
 
+        /**
+         * Date and time of a Unix timestamp, `-` without one.
+         *
+         * @param {?number} timestamp - Unix timestamp.
+         * @returns {string} Text.
+         */
         self.formatSince = function (timestamp) {
             return timestamp ? formatDate(timestamp) : "-";
         };
@@ -242,6 +690,7 @@ $(function () {
             }
         };
 
+        /** Loads the tasks and shows alerts this browser has not seen yet. */
         self.loadTasks = function () {
             self.apiClient.callTasks().done(function (data) {
                 self._applyTasks(data);
@@ -249,12 +698,220 @@ $(function () {
             });
         };
 
+        /** Loads the shown history page and the latest entries for the suggestions. */
         self.loadHistory = function () {
-            self.apiClient.callLog(self.HISTORY_LIMIT).done(function (data) {
+            self.loadHistoryPage();
+            self.apiClient.callLog({limit: self.HISTORY_LIMIT}).done(function (data) {
                 if (data && data.log) {
                     self.history(data.log);
                 }
             });
+        };
+
+        /**
+         * The day span of the date filter as Unix timestamps (local midnight), the
+         * end day included; null where a date is missing.
+         *
+         * @returns {{from: ?number, to: ?number}} Span.
+         */
+        self._historySpan = function () {
+            var day = function (text, next) {
+                var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
+                if (!match) {
+                    return null;
+                }
+                var date = new Date(
+                    Number(match[1]),
+                    Number(match[2]) - 1,
+                    Number(match[3]) + (next ? 1 : 0)
+                );
+                return date.getTime() / 1000;
+            };
+            return {
+                from: day(self.historyFrom(), false),
+                to: day(self.historyTo(), true)
+            };
+        };
+
+        /** The filter of the history as the server takes it. */
+        self._historyFilter = function () {
+            var span = self._historySpan();
+            var filter = {};
+            if (self.historyQuery().trim()) {
+                filter.q = self.historyQuery().trim();
+            }
+            if (self.historyTask()) {
+                filter.task = self.historyTask();
+            }
+            if (span.from !== null) {
+                filter.from = span.from;
+            }
+            if (span.to !== null) {
+                filter.to = span.to;
+            }
+            return filter;
+        };
+
+        // Answers to older requests are dropped when the filter changed meanwhile.
+        self._historyRequest = 0;
+
+        /** Loads the history page at historyOffset with the current filter. */
+        self.loadHistoryPage = function () {
+            if (self.historySpanError()) {
+                return;
+            }
+            var request = ++self._historyRequest;
+            var params = _.extend(self._historyFilter(), {
+                limit: self.historyPageSize(),
+                offset: self.historyOffset()
+            });
+            self.apiClient
+                .callLog(params)
+                .done(function (data) {
+                    if (request !== self._historyRequest || !data || !data.log) {
+                        return;
+                    }
+                    // A page past the end (entries deleted elsewhere) goes back one.
+                    if (!data.log.length && data.total && self.historyOffset() > 0) {
+                        self.historyOffset(
+                            Math.max(0, self.historyOffset() - self.historyPageSize())
+                        );
+                        self.loadHistoryPage();
+                        return;
+                    }
+                    self.historyPage(data.log);
+                    self.historyTotal(data.total || 0);
+                    self.historyTasks(data.tasks || []);
+                    self.historyRepeatable(data.repeatable || {});
+                    self.historyCounterKeys(data.counterKeys || []);
+                    self.historyLoaded(true);
+                })
+                .fail(function (jqXHR) {
+                    if (request === self._historyRequest) {
+                        self._notifyError(jqXHR, gettext("Task history"));
+                    }
+                });
+        };
+
+        self._historyFilterChanged = function () {
+            self.historyOffset(0);
+            self.loadHistoryPage();
+        };
+        [
+            self.historyQuery,
+            self.historyTask,
+            self.historyFrom,
+            self.historyTo,
+            self.historyPageSize
+        ].forEach(function (observable) {
+            observable.subscribe(self._historyFilterChanged);
+        });
+        self.historyPageSize.subscribe(function (size) {
+            self._storeHistoryPageSize(size);
+        });
+
+        self.historyPrevious = function () {
+            self.historyOffset(
+                Math.max(0, self.historyOffset() - self.historyPageSize())
+            );
+            self.loadHistoryPage();
+        };
+        self.historyNext = function () {
+            self.historyOffset(self.historyOffset() + self.historyPageSize());
+            self.loadHistoryPage();
+        };
+        self.resetHistoryFilter = function () {
+            self.historyQuery("");
+            self.historyTask("");
+            self.historyFrom("");
+            self.historyTo("");
+        };
+
+        /** What the history export is filtered by, for the file's subtitle. */
+        self._historyFilterText = function () {
+            var texts = [];
+            var query = self.historyQuery().trim();
+            if (query) {
+                texts.push(_.sprintf(gettext("Search: %(text)s"), {text: query}));
+            }
+            var task = self.historyFilterOptions().filter(function (option) {
+                return option.value && option.value === self.historyTask();
+            })[0];
+            if (task) {
+                texts.push(_.sprintf(gettext("Task: %(name)s"), {name: task.text}));
+            }
+            if (self.historyFrom() || self.historyTo()) {
+                texts.push(
+                    (self.historyFrom() || "…") + " – " + (self.historyTo() || "…")
+                );
+            }
+            return texts.join(" · ");
+        };
+
+        /**
+         * Downloads the filtered history (all pages) as a CSV, XLSX or PDF file.
+         *
+         * @param {string} fileFormat - "csv", "xlsx" or "pdf".
+         */
+        self.exportHistory = function (fileFormat) {
+            if (self.historyExporting() || self.historySpanError()) {
+                return;
+            }
+            var body = _.extend(self._historyFilter(), {
+                format: fileFormat,
+                texts: {
+                    date: gettext("Date"),
+                    task: gettext("Task"),
+                    oneTime: gettext("One-time"),
+                    counter: gettext("Counter"),
+                    used: gettext("Used"),
+                    unit: gettext("Unit"),
+                    days: gettext("Days"),
+                    parts: gettext("Parts"),
+                    swap: gettext("Part swap"),
+                    user: gettext("Done by"),
+                    note: gettext("Note"),
+                    yes: gettext("yes"),
+                    no: gettext("no"),
+                    title: gettext("Maintenance history"),
+                    filter: self._historyFilterText(),
+                    generated: gettext("Generated")
+                },
+                counters: format.exportCounters(self.historyCounterKeys(), {
+                    labels: self.formatLabels(),
+                    units: self.units(),
+                    counters: self.availableCounters()
+                })
+            });
+            self.historyExporting(true);
+            self.apiClient
+                .exportLog(body)
+                .then(function (file) {
+                    var link = document.createElement("a");
+                    var href = URL.createObjectURL(file.blob);
+                    link.href = href;
+                    link.download = file.name;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () {
+                        URL.revokeObjectURL(href);
+                    }, 1000);
+                })
+                .catch(function (error) {
+                    new PNotify({
+                        title: gettext("Task history"),
+                        text: _.escape(
+                            (error && error.message) ||
+                                gettext("The request failed, please try again.")
+                        ),
+                        type: "error",
+                        hide: true
+                    });
+                })
+                .then(function () {
+                    self.historyExporting(false);
+                });
         };
 
         self._errorMessages = function (jqXHR) {
@@ -268,6 +925,234 @@ $(function () {
             return [gettext("The request failed, please try again.")];
         };
 
+        // ~~ tracked parts (sub-tab Parts)
+
+        /** Names the first shown date field of a dialog without a usable day, or "". */
+        self._dateError = function (dialog) {
+            var field = $(dialog)
+                .find('input[type="date"]:visible')
+                .filter(function () {
+                    return format.isBadDateInput(this.value, this.validity.badInput);
+                })[0];
+            return field
+                ? _.sprintf(
+                      gettext(
+                          "%(field)s: this date is not complete or does not exist. Check day, month and the year with four digits."
+                      ),
+                      {
+                          field: $('label[for="' + field.id + '"]')
+                              .text()
+                              .trim()
+                      }
+                  )
+                : "";
+        };
+
+        var PART_DIALOGS = {
+            editor: "#mmpp_part_dialog",
+            install: "#mmpp_install_dialog",
+            remove: "#mmpp_remove_dialog"
+        };
+
+        self.parts = partsModule.createParts(ko, {
+            format: format,
+            gettext: gettext,
+            labels: function () {
+                return self.formatLabels();
+            },
+            units: self.units,
+            locale: self._locale,
+            currency: function () {
+                return self._setting("currencySymbol", "");
+            },
+            // The interval of a task counting on the part, to suggest its expected life.
+            taskLife: function (partId) {
+                var found = null;
+                self.tasks().forEach(function (task) {
+                    var key = format.parsePartKey(task.counter);
+                    if (
+                        !found &&
+                        key &&
+                        key.id === partId &&
+                        typeof task.interval === "number" &&
+                        task.interval > 0
+                    ) {
+                        found = {metric: key.metric, value: task.interval};
+                    }
+                });
+                return found;
+            },
+            // The day is enough; the table is narrow.
+            dateText: function (timestamp) {
+                return self._dateText(timestamp);
+            },
+            dateInput: format.dateInputValue,
+            dateToTimestamp: format.dateInputToTimestamp,
+            dateError: function (name) {
+                return self._dateError(PART_DIALOGS[name]);
+            },
+            refForName: function (name) {
+                return self._refForName(name);
+            },
+            errorMessages: function (jqXHR) {
+                return self._errorMessages(jqXHR);
+            },
+            notifyError: function (jqXHR) {
+                self._notifyError(jqXHR, gettext("Tracked parts"));
+            },
+            confirm: showConfirmationDialog,
+            modal: function (name, action) {
+                $(PART_DIALOGS[name]).modal(action);
+            },
+            notes: {
+                load: function (text, delta) {
+                    if (self._partNotes) {
+                        notes.load(self._partNotes, text || "", delta || "");
+                    }
+                },
+                read: function () {
+                    return self._partNotes
+                        ? notes.read(self._partNotes)
+                        : {text: "", delta: "", html: ""};
+                }
+            },
+            changed: function () {
+                // Part counters come and go with the parts.
+                self.loadTasks();
+            },
+            api: {
+                list: function () {
+                    return self.apiClient.callParts();
+                },
+                create: function (data) {
+                    return self.apiClient.createPart(data);
+                },
+                update: function (partId, data) {
+                    return self.apiClient.updatePart(partId, data);
+                },
+                remove: function (partId) {
+                    return self.apiClient.deletePart(partId);
+                },
+                install: function (partId, data) {
+                    return self.apiClient.installPart(partId, data);
+                },
+                take: function (partId, data) {
+                    return self.apiClient.removePart(partId, data);
+                }
+            }
+        });
+
+        // ~~ guides (sub-tab Guides)
+
+        var GUIDE_DIALOGS = {
+            editor: "#mmpp_guide_dialog"
+        };
+
+        self.guides = guidesModule.createGuides(ko, {
+            gettext: gettext,
+            tasks: function () {
+                return self.tasks();
+            },
+            parts: function () {
+                return self.parts.parts();
+            },
+            errorMessages: function (jqXHR) {
+                return self._errorMessages(jqXHR);
+            },
+            notifyError: function (jqXHR) {
+                self._notifyError(jqXHR, gettext("Guides"));
+            },
+            confirm: showConfirmationDialog,
+            modal: function (name, action) {
+                $(GUIDE_DIALOGS[name]).modal(action);
+            },
+            notes: {
+                load: function (text, delta) {
+                    if (self._guideNotes) {
+                        notes.load(self._guideNotes, text || "", delta || "");
+                    }
+                },
+                read: function () {
+                    return self._guideNotes
+                        ? notes.read(self._guideNotes)
+                        : {text: "", delta: "", html: ""};
+                }
+            },
+            changed: function () {
+                // A deleted guide leaves the tasks and parts that linked to it.
+                self.loadTasks();
+                self.parts.load();
+            },
+            api: {
+                list: function () {
+                    return self.apiClient.callGuides();
+                },
+                create: function (data) {
+                    return self.apiClient.createGuide(data);
+                },
+                update: function (guideId, data) {
+                    return self.apiClient.updateGuide(guideId, data);
+                },
+                remove: function (guideId) {
+                    return self.apiClient.deleteGuide(guideId);
+                }
+            }
+        });
+
+        /** The guide links of a task, a part or an alert entry's task. */
+        self.guideLinks = function (ids) {
+            return self.guides.linksFor(ids);
+        };
+
+        self._guideLinksHtml = function (taskId) {
+            var task = _.find(self.tasks(), function (item) {
+                return item.id === taskId;
+            });
+            var links = task ? self.guides.linksFor(task.guides) : [];
+            return links.length
+                ? '<div class="mmpp-guide-links">' +
+                      guidesModule.linksHtml(links, _.escape) +
+                      "</div>"
+                : "";
+        };
+
+        // ~~ part lists of the task and done dialogs
+
+        /**
+         * One row of a part list; every row has every bound field.
+         *
+         * @param {Object} [part] - Part with `name`, `quantity` and `ref`.
+         * @returns {Object} Row with observables.
+         */
+        self.partRow = function (part) {
+            var row = {
+                quantity: ko.observable(
+                    part && typeof part.quantity === "number"
+                        ? String(Math.round(part.quantity * 1000) / 1000)
+                        : "1"
+                ),
+                name: ko.observable(part ? part.name || "" : ""),
+                ref: ko.observable(part ? part.ref || "" : ""),
+                used: ko.observable(true)
+            };
+            row.link = ko.pureComputed(function () {
+                return format.partLink(row.ref());
+            });
+            return row;
+        };
+
+        /** The plain values of part rows, as format.cleanParts takes them. */
+        self.partValues = function (rows) {
+            return rows.map(function (row) {
+                return {
+                    quantity: row.quantity(),
+                    name: row.name(),
+                    ref: row.ref(),
+                    used: row.used()
+                };
+            });
+        };
+
         // ~~ task dialog (add and edit)
 
         self.TASK_DIALOG = "#mmpp_task_dialog";
@@ -278,12 +1163,16 @@ $(function () {
             interval: ko.observable(""),
             intervalDays: ko.observable(""),
             durationMinutes: ko.observable(""),
-            notes: ko.observable(""),
+            parts: ko.observableArray([]),
+            guides: ko.observableArray([]),
             recurring: ko.observable(true),
             alerts: ko.observable(true),
             lastDone: ko.observable(""),
             errors: ko.observableArray([]),
-            saving: ko.observable(false)
+            saving: ko.observable(false),
+            // The interval as loaded, kept when it is saved unchanged, so converting
+            // to a display unit and back never shifts it.
+            loaded: null
         };
         self.editor.isNew = ko.pureComputed(function () {
             return self.editor.taskId() === null;
@@ -294,7 +1183,9 @@ $(function () {
                 : gettext("Edit maintenance task");
         });
         self.editor.unit = ko.pureComputed(function () {
-            return self.editor.counter() ? format.dialogUnit(self.editor.counter()) : "";
+            return self.editor.counter()
+                ? format.dialogUnit(self.editor.counter(), self.units())
+                : "";
         });
         self.editor.counterOptions = ko.pureComputed(function () {
             var keys = self.availableCounters().slice();
@@ -325,25 +1216,46 @@ $(function () {
             return isFinite(number) ? number : text;
         };
 
+        /**
+         * Opens the task dialog, empty for a new task.
+         *
+         * @param {Object} [task] - Task to edit.
+         */
         self.showTaskDialog = function (task) {
             var editor = self.editor;
             editor.taskId(task ? task.id : null);
             editor.name(task ? task.name : "");
-            editor.counter(task && task.counter ? task.counter : "");
+            editor.counter(
+                task
+                    ? task.counter || ""
+                    : format.defaultTaskCounter(self.availableCounters())
+            );
             var interval =
                 task && task.counter
-                    ? format.toDialogUnits(task.counter, task.interval)
+                    ? format.toDialogUnits(task.counter, task.interval, self.units())
                     : null;
-            editor.interval(
-                interval === null ? "" : String(Math.round(interval * 1000) / 1000)
-            );
+            var text =
+                interval === null ? "" : String(Math.round(interval * 1000) / 1000);
+            editor.interval(text);
+            editor.loaded =
+                interval === null
+                    ? null
+                    : {counter: task.counter, text: text, value: task.interval};
             editor.intervalDays(
                 task && task.intervalDays ? String(task.intervalDays) : ""
             );
             editor.durationMinutes(
                 task && task.durationMinutes ? String(task.durationMinutes) : ""
             );
-            editor.notes(task ? task.notes || "" : "");
+            editor.parts(((task && task.parts) || []).map(self.partRow));
+            editor.guides(((task && task.guides) || []).slice());
+            if (self._taskNotes) {
+                notes.load(
+                    self._taskNotes,
+                    task ? task.notes : "",
+                    task ? task.notesDelta : ""
+                );
+            }
             editor.recurring(task ? task.recurring !== false : true);
             editor.alerts(task ? task.alerts !== false : true);
             editor.lastDone("");
@@ -352,27 +1264,67 @@ $(function () {
             $(self.TASK_DIALOG).modal("show");
         };
 
+        /** Adds an empty part row to the task dialog. */
+        self.addTaskPart = function () {
+            self.editor.parts.push(self.partRow());
+        };
+
+        /**
+         * Removes a part row from the task dialog.
+         *
+         * @param {Object} row - Part row.
+         */
+        self.removeTaskPart = function (row) {
+            self.editor.parts.remove(row);
+        };
+
+        /**
+         * Opens the task dialog for a row of the task list.
+         *
+         * @param {Object} row - Task row.
+         */
         self.editTask = function (row) {
             self.showTaskDialog(row.task);
         };
 
+        /** Validates the task dialog and creates or updates the task. */
         self.saveTask = function () {
             var editor = self.editor;
+            var dateError = self._dateError("#mmpp_task_dialog");
+            if (dateError) {
+                editor.errors([dateError]);
+                return;
+            }
             var counter = editor.counter() || null;
             var interval = null;
-            if (counter) {
+            var loaded = editor.loaded;
+            if (
+                counter &&
+                loaded &&
+                loaded.counter === counter &&
+                String(editor.interval()).trim() === loaded.text
+            ) {
+                interval = loaded.value;
+            } else if (counter) {
                 interval = numberOrNull(editor.interval());
                 if (typeof interval === "number") {
-                    interval = format.fromDialogUnits(counter, interval);
+                    interval = format.fromDialogUnits(counter, interval, self.units());
                 }
             }
+            var note = self._taskNotes
+                ? notes.read(self._taskNotes)
+                : {text: "", delta: "", html: ""};
             var data = {
                 name: editor.name(),
                 counter: counter,
                 interval: interval,
                 intervalDays: numberOrNull(editor.intervalDays()),
                 durationMinutes: numberOrNull(editor.durationMinutes()),
-                notes: editor.notes(),
+                notes: note.text,
+                notesDelta: note.delta,
+                notesHtml: note.html,
+                parts: format.cleanParts(self.partValues(editor.parts())),
+                guides: editor.guides().map(Number),
                 recurring: Boolean(editor.recurring()),
                 alerts: Boolean(editor.alerts())
             };
@@ -400,16 +1352,28 @@ $(function () {
                 });
         };
 
-        // A completed one-time task (a history row) comes back and counts from now.
+        /**
+         * A completed one-time task (a history row) comes back and counts from now.
+         *
+         * @param {Object} row - History row.
+         */
         self.repeatTask = function (row) {
             self.apiClient
                 .repeatTask(row.taskId)
-                .done(self._applyTasks)
+                .done(function (response) {
+                    self._applyTasks(response);
+                    self.loadHistoryPage();
+                })
                 .fail(function (jqXHR) {
                     self._notifyError(jqXHR);
                 });
         };
 
+        /**
+         * Asks, then deletes a task; its history stays.
+         *
+         * @param {Object} row - Task row.
+         */
         self.deleteTask = function (row) {
             showConfirmationDialog({
                 title: gettext("Delete maintenance task"),
@@ -447,19 +1411,76 @@ $(function () {
             taskId: ko.observable(null),
             name: ko.observable(""),
             recurring: ko.observable(true),
-            note: ko.observable(""),
+            parts: ko.observableArray([]),
+            // Links to the task's guides, for doing the work.
+            guideLinks: ko.observableArray([]),
             date: ko.observable(""),
             today: ko.observable(""),
+            task: null,
+            // The tracked part swapped: the one taken out ("" for none), what goes in
+            // (a part id or "new") and where the old one goes.
+            swapOut: ko.observable(""),
+            swapIn: ko.observable(partsModule.NEW_PART),
+            swapOutTo: ko.observable("retired"),
             errors: ko.observableArray([]),
             saving: ko.observable(false)
         };
+        self.done.swapOutOptions = ko.pureComputed(function () {
+            return [{value: "", text: gettext("No part")}].concat(
+                partsModule.swapOutOptions(
+                    self.parts.parts(),
+                    self.done.task,
+                    format,
+                    self.formatLabels(),
+                    self.parts.tools()
+                )
+            );
+        });
+        self.done.canSwap = ko.pureComputed(function () {
+            return self.done.swapOutOptions().length > 1;
+        });
+        self.done.swapInOptions = ko.pureComputed(function () {
+            return partsModule.swapInOptions(
+                self.parts.parts(),
+                self.parts.find(self.done.swapOut()),
+                format,
+                gettext,
+                self.labels
+            );
+        });
+        self.done.swapOutToOptions = [
+            {value: "retired", text: gettext("Retire it")},
+            {value: "stock", text: gettext("Back to stock")}
+        ];
+        self.done.swapOut.subscribe(function (value) {
+            self.done.swapIn(
+                partsModule.defaultSwapIn(self.parts.parts(), self.parts.find(value))
+            );
+        });
 
+        /**
+         * Opens the done dialog with today's date.
+         *
+         * @param {Object} row - Task row or task with `id`, `name`, `recurring` and `parts`.
+         */
         self.showDoneDialog = function (row) {
             var today = format.dateInputValue(new Date());
+            var task = row.task || row;
             self.done.taskId(row.id);
             self.done.name(row.name);
             self.done.recurring(row.recurring !== false);
-            self.done.note("");
+            // The task's parts, ticked; untick what was not used, add what else was.
+            self.done.parts((task.parts || []).map(self.partRow));
+            self.done.guideLinks(self.guides.linksFor(task.guides));
+            // A task on a part counter offers to swap that part.
+            self.done.task = task;
+            var own = partsModule.taskPartId(task, format);
+            var installed = own !== null ? self.parts.find(own) : null;
+            self.done.swapOut(installed && installed.status === "installed" ? own : "");
+            self.done.swapOutTo("retired");
+            if (self._doneNotes) {
+                notes.load(self._doneNotes, "", "");
+            }
             self.done.today(today);
             self.done.date(today);
             self.done.errors([]);
@@ -467,18 +1488,58 @@ $(function () {
             $(self.DONE_DIALOG).modal("show");
         };
 
+        /** Adds an empty part row to the done dialog. */
+        self.addDonePart = function () {
+            self.done.parts.push(self.partRow());
+        };
+
+        /**
+         * Removes a part row the user added to the done dialog.
+         *
+         * @param {Object} row - Part row.
+         */
+        self.removeDonePart = function (row) {
+            self.done.parts.remove(row);
+        };
+
+        /** Marks the task of the done dialog as done. */
         self.saveDone = function () {
             var done = self.done;
+            var dateError = self._dateError("#mmpp_done_dialog");
+            if (dateError) {
+                done.errors([dateError]);
+                return;
+            }
+            var note = self._doneNotes
+                ? notes.read(self._doneNotes)
+                : {text: "", delta: "", html: ""};
+            var data = {
+                note: note.text,
+                noteDelta: note.delta,
+                noteHtml: note.html,
+                parts: format.cleanParts(self.partValues(done.parts())),
+                doneAt: format.dateInputToTimestamp(done.date(), new Date())
+            };
+            var swap = partsModule.swapRequest(
+                done.swapOut(),
+                done.swapIn(),
+                done.swapOutTo()
+            );
+            if (swap) {
+                data.swap = swap;
+            }
             done.saving(true);
             done.errors([]);
             self.apiClient
-                .markTaskDone(done.taskId(), {
-                    note: done.note(),
-                    doneAt: format.dateInputToTimestamp(done.date(), new Date())
-                })
+                .markTaskDone(done.taskId(), data)
                 .done(function (response) {
                     self._applyTasks(response);
                     self.loadHistory();
+                    if (swap) {
+                        // The tasks offer the counters of the new part now.
+                        self.parts.load();
+                        self.loadTasks();
+                    }
                     $(self.DONE_DIALOG).modal("hide");
                 })
                 .fail(function (jqXHR) {
@@ -561,6 +1622,42 @@ $(function () {
             return timestamp ? moment.unix(timestamp).format(self._dateFormat) : "-";
         };
 
+        // ~~ job report for other plugins
+
+        var REPORT_TEXTS = {
+            file: gettext("File"),
+            result: gettext("Result"),
+            results: {
+                success: gettext("Finished"),
+                failed: gettext("Failed"),
+                canceled: gettext("Cancelled")
+            },
+            started: gettext("Started"),
+            ended: gettext("Ended"),
+            wear: gettext("Wear of this print"),
+            noWear: gettext("Nothing counted"),
+            tasks: gettext("Maintenance tasks"),
+            noTasks: gettext("No task moved by this print"),
+            parts: gettext("Tracked parts"),
+            buildPlate: gettext("Build plate"),
+            partsCost: gettext("Spare parts cost"),
+            statuses: STATUS_TEXT
+        };
+
+        // Other plugins show the report MMPP fires at the end of a print through this.
+        window.MaintenanceManagerProPlusReport = {
+            apiVersion: 1,
+            text: function (report) {
+                return format.jobReportText(report, {
+                    labels: self.formatLabels(),
+                    locale: self._locale(),
+                    units: self.units(),
+                    dateText: formatDate,
+                    texts: REPORT_TEXTS
+                });
+            }
+        };
+
         self._relativeDay = function (timestamp) {
             var days = format.dayDifference(timestamp, new Date());
             if (days === 0) {
@@ -620,6 +1717,7 @@ $(function () {
 
         // Answers to an earlier request are dropped, so a fast month change shows the last one.
         self._scheduleRequest = 0;
+        /** Loads the done entries and open tasks of the shown month. */
         self.loadSchedule = function () {
             if (!self.loginState.loggedIn()) {
                 return;
@@ -687,6 +1785,7 @@ $(function () {
             return {
                 labels: self.formatLabels(),
                 locale: self._locale(),
+                units: self.units(),
                 counters: self.availableCounters(),
                 tasks: self.tasks()
             };
@@ -729,7 +1828,9 @@ $(function () {
                           minutes: task.durationMinutes
                       })
                     : "",
-                notes: task.notes || "",
+                notes: notes.displayHtml(task.notes, task.notesHtml),
+                partItems: format.partItems(task.parts, self._locale()),
+                guideLinks: self.guides.linksFor(task.guides),
                 repeats:
                     task.recurring !== false
                         ? gettext("Recurring: Done starts it again")
@@ -749,11 +1850,18 @@ $(function () {
                 statusText: STATUS_TEXT.done,
                 date: formatDate(entry.doneAt),
                 used: format.usedText(entry, self._formatOptions()),
-                note: entry.note || "",
+                note: notes.displayHtml(entry.note, entry.noteHtml),
+                partItems: format.partItems(entry.parts, self._locale()),
+                user: entry.user || "",
                 next: open ? self._dueText(open) : ""
             };
         };
 
+        /**
+         * Opens the details of a schedule entry.
+         *
+         * @param {Object} chip - Schedule entry as bound in the calendar.
+         */
         self.showScheduleDetail = function (chip) {
             var entry = chip.entry;
             self.scheduleDetail(
@@ -769,17 +1877,20 @@ $(function () {
             $(self.SCHEDULE_DIALOG).one("hidden", action).modal("hide");
         };
 
+        /** Opens the done dialog for the task shown in the schedule details. */
         self.scheduleDone = function () {
             var task = self.scheduleDetail().task;
             self._afterScheduleDialog(function () {
                 self.showDoneDialog({
                     id: task.id,
                     name: task.name,
-                    recurring: task.recurring
+                    recurring: task.recurring,
+                    parts: task.parts
                 });
             });
         };
 
+        /** Opens the task dialog for the task shown in the schedule details. */
         self.scheduleEdit = function () {
             var task = self.scheduleDetail().task;
             self._afterScheduleDialog(function () {
@@ -787,6 +1898,7 @@ $(function () {
             });
         };
 
+        /** Loads the counters, trips, active counters and fans. */
         self.loadCounters = function () {
             self.apiClient.callCounters(function (data) {
                 if (data && data.counters) {
@@ -794,17 +1906,172 @@ $(function () {
                     self.trips(data.trips || null);
                     self.activeCounters(data.active || null);
                     self.fans(data.fans || []);
+                    self.filters(data.filters || []);
+                    self.parts.applyLive(data.partMetrics);
                 }
+                self._applyMaintenanceMode(data && data.maintenanceMode);
+                self._applyDatabase(data && data.database);
             });
         };
 
+        /** Shows the Maintenance tab. */
         self.openTab = function () {
             $('#tabs a[href="' + TAB_ID + '"]').tab("show");
         };
 
+        /** Shows the task list of the Maintenance tab. */
         self.openTasks = function () {
             self.openTab();
             $('#mmpp_tabs a[href="' + TASKS_TAB + '"]').tab("show");
+        };
+
+        /** Shows the parts of the Maintenance tab. */
+        self.openParts = function () {
+            self.openTab();
+            $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').tab("show");
+        };
+
+        // ~~ build plate warning; it stays until the plate is swapped or dismissed
+
+        self.plateNotice = null;
+        self._plateNoticeKey = null;
+        self._lastBuildPlate = null;
+
+        self.loadBuildPlate = function () {
+            self.apiClient.callBuildPlate().done(function (data) {
+                self._applyBuildPlate(data && data.buildPlate);
+            });
+        };
+
+        self._closePlateNotice = function () {
+            var notice = self.plateNotice;
+            self.plateNotice = null;
+            self._plateNoticeKey = null;
+            if (notice) {
+                notice.remove();
+            }
+        };
+
+        self._plateTitle = function (plate) {
+            return plate && plate.id !== null && plate.id !== undefined
+                ? format.partTitle(plate)
+                : "";
+        };
+
+        self._plateMismatchHtml = function (mismatch) {
+            var asked = [];
+            if (mismatch.bedType) {
+                asked.push(
+                    _.sprintf(gettext("plate type %(type)s"), {
+                        type: _.escape(mismatch.bedType)
+                    })
+                );
+            }
+            if (mismatch.plateRef) {
+                asked.push(
+                    _.sprintf(gettext("mark %(mark)s"), {
+                        mark: _.escape(mismatch.plateRef)
+                    })
+                );
+            }
+            var installed = (mismatch.installed || [])
+                .map(function (plate) {
+                    return _.escape(self._plateTitle(plate));
+                })
+                .join(", ");
+            return (
+                "<p>" +
+                _.sprintf(
+                    gettext(
+                        "%(file)s was sliced for %(plate)s (%(asked)s). Installed: %(installed)s."
+                    ),
+                    {
+                        file: "<strong>" + _.escape(mismatch.path || "") + "</strong>",
+                        plate:
+                            "<strong>" +
+                            _.escape(self._plateTitle(mismatch.expected)) +
+                            "</strong>",
+                        asked: asked.join(", "),
+                        installed: installed || _.escape(gettext("no build plate"))
+                    }
+                ) +
+                "</p>"
+            );
+        };
+
+        self._applyBuildPlate = function (plate) {
+            self._lastBuildPlate = plate;
+            var mismatch = plate && plate.mismatch;
+            if (!mismatch) {
+                self._closePlateNotice();
+                return;
+            }
+            // The buttons follow the permission, which may load later.
+            var key = [mismatch.startedAt, mismatch.partId, self.canManage()].join(":");
+            if (self.plateNotice && self._plateNoticeKey === key) {
+                return;
+            }
+            self._closePlateNotice();
+            var buttons = [
+                {
+                    text: gettext("Open parts"),
+                    addClass: "btn-primary",
+                    click: function () {
+                        self.openParts();
+                    }
+                }
+            ];
+            if (self.canManage()) {
+                buttons.push({
+                    text: gettext("Ignore"),
+                    click: function () {
+                        self.apiClient.dismissBuildPlate().done(function (data) {
+                            self._applyBuildPlate(data && data.buildPlate);
+                        });
+                    }
+                });
+            }
+            self._plateNoticeKey = key;
+            self.plateNotice = new PNotify({
+                title: gettext("Other build plate expected"),
+                text: self._plateMismatchHtml(mismatch),
+                type: "error",
+                addclass: "mmpp-alert-notice",
+                hide: false,
+                confirm: {confirm: true, buttons: buttons},
+                // Users who can dismiss it do so for everyone; the others may close it.
+                buttons: {
+                    closer: !self.canManage(),
+                    closer_hover: false,
+                    sticker: false
+                }
+            });
+        };
+
+        self.canManage.subscribe(function () {
+            if (self.plateNotice) {
+                self._applyBuildPlate(self._lastBuildPlate);
+            }
+        });
+
+        self._showPlateSwap = function (swap) {
+            var out = (swap.out || [])
+                .map(function (plate) {
+                    return _.escape(self._plateTitle(plate));
+                })
+                .join(", ");
+            new PNotify({
+                title: gettext("Build plate swapped"),
+                text: _.sprintf(
+                    out
+                        ? gettext(
+                              "%(plate)s is installed for the print; %(out)s went to stock."
+                          )
+                        : gettext("%(plate)s is installed for the print."),
+                    {plate: _.escape(self._plateTitle(swap["in"])), out: out}
+                ),
+                type: "info"
+            });
         };
 
         self._historyShown = function () {
@@ -835,6 +2102,7 @@ $(function () {
             return html;
         });
 
+        /** Shows the counter popup in the lower right corner. */
         self.showPopup = function () {
             if (self.popup) {
                 return;
@@ -856,6 +2124,7 @@ $(function () {
             });
         };
 
+        /** Removes the counter popup. */
         self.hidePopup = function () {
             if (!self.popup) {
                 return;
@@ -865,6 +2134,7 @@ $(function () {
             popup.remove();
         };
 
+        /** Shows or hides the popup as the setting and the login say. */
         self.applyPopupSetting = function () {
             var settings = self._pluginSettings();
             if (settings && settings.showPopup() && self.loginState.loggedIn()) {
@@ -886,11 +2156,6 @@ $(function () {
         // A print start warning from the server this soon after this browser's own
         // dialog is about the same start.
         var PRINT_START_CONFIRM_WINDOW = 120000;
-
-        self._setting = function (name, fallback) {
-            var settings = self._pluginSettings();
-            return settings && settings[name] ? settings[name]() : fallback;
-        };
 
         self._alertsOn = function () {
             return self.loginState.loggedIn() && Boolean(self._setting("alerts", false));
@@ -936,7 +2201,9 @@ $(function () {
                     _.escape(entry.name) +
                     ' <span class="muted">(' +
                     _.escape(text) +
-                    ")</span></li>"
+                    ")</span>" +
+                    self._guideLinksHtml(entry.id) +
+                    "</li>"
                 );
             };
             return (
@@ -1081,6 +2348,7 @@ $(function () {
                         return (
                             '<li><i class="fas fa-triangle-exclamation mmpp-status-due"></i> ' +
                             _.escape(task.name) +
+                            self._guideLinksHtml(task.id) +
                             "</li>"
                         );
                     })
@@ -1089,9 +2357,102 @@ $(function () {
             );
         };
 
-        // Called by OctoPrint before a print starts from its UI; false holds the start
-        // back until the dialog calls callback.
+        /**
+         * Called by OctoPrint before a print starts from its UI; false holds the start
+         * back until a dialog calls callback. The maintenance mode blocks the start,
+         * due tasks ask first.
+         *
+         * @param {function()} callback - Starts the print.
+         * @returns {(boolean|undefined)} false while a dialog holds the start.
+         */
         self.onBeforePrintStart = function (callback) {
+            if (self.maintenanceActive()) {
+                self._showMaintenanceStartDialog(callback);
+                return false;
+            }
+            return self._askAboutDueTasks(callback);
+        };
+
+        /**
+         * Called by OctoPrint before it loads a file from its UI, also to print it;
+         * false holds it. Turning the mode off does not go on loading, so the checks
+         * before a print start are not skipped.
+         *
+         * @returns {(boolean|undefined)} false while the maintenance mode is on.
+         */
+        self.onBeforeFileLoad = function () {
+            if (!self.maintenanceActive()) {
+                return undefined;
+            }
+            var title = gettext("Maintenance mode is on");
+            var text = _.escape(
+                gettext("The printer is being serviced, so no file can be loaded.")
+            );
+            if (!self.canManage()) {
+                showMessageDialog({title: title, message: text, nofade: true});
+                return false;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    text +
+                    "</p><p>" +
+                    _.escape(
+                        gettext(
+                            "Turn the maintenance mode off? Then load the file again."
+                        )
+                    ) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Turn off"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(false);
+                }
+            });
+            return false;
+        };
+
+        // Users who may switch the mode can turn it off and print in one go.
+        self._showMaintenanceStartDialog = function (callback) {
+            var title = gettext("Maintenance mode is on");
+            var text = gettext(
+                "The printer is being serviced, so print starts are blocked."
+            );
+            if (!self.canManage()) {
+                showMessageDialog({
+                    title: _.escape(title),
+                    message: _.escape(text),
+                    nofade: true
+                });
+                return;
+            }
+            showConfirmationDialog({
+                title: title,
+                html:
+                    "<p>" +
+                    _.escape(text) +
+                    "</p><p>" +
+                    _.escape(gettext("Turn the maintenance mode off and print?")) +
+                    "</p>",
+                cancel: gettext("Cancel"),
+                proceed: gettext("Turn off and print"),
+                proceedClass: "warning",
+                nofade: true,
+                onproceed: function () {
+                    self.setMaintenanceMode(false).done(function () {
+                        if (self._askAboutDueTasks(callback) !== false) {
+                            callback();
+                        }
+                    });
+                }
+            });
+        };
+
+        // Asks before a print starts while tasks are due; false while the dialog asks.
+        self._askAboutDueTasks = function (callback) {
             if (
                 !self.loginState.loggedIn() ||
                 !self._setting("printStartWarning", false)
@@ -1155,6 +2516,7 @@ $(function () {
 
         // ~~ OctoPrint hooks
 
+        /** Follows the popup and week start settings once they are loaded. */
         self.onBeforeBinding = function () {
             var settings = self._pluginSettings();
             if (settings) {
@@ -1165,12 +2527,53 @@ $(function () {
             self.schedule.firstDay.subscribe(self._reloadScheduleIfShown);
         };
 
-        // Bootstrap modals inside the tab pane would sit in its stacking context;
-        // moved nodes keep their bindings.
+        /** HTML of a note for the history table. */
+        self.noteHtml = notes.displayHtml;
+
+        // The note editors; null where Quill is missing.
+        self._taskNotes = null;
+        self._doneNotes = null;
+        self._partNotes = null;
+        self._guideNotes = null;
+
+        self._createNoteEditors = function () {
+            if (typeof Quill === "undefined") {
+                return;
+            }
+            var create = function (id) {
+                var element = document.getElementById(id);
+                return notes.createEditor(Quill, element, element.parentNode);
+            };
+            self._taskNotes = create("mmpp_task_notes");
+            self._doneNotes = create("mmpp_done_note");
+            self._partNotes = create("mmpp_part_notes");
+            self._guideNotes = create("mmpp_guide_notes");
+        };
+
+        /**
+         * Bootstrap modals inside the tab pane would sit in its stacking context;
+         * moved nodes keep their bindings.
+         */
         self.onAfterBinding = function () {
             $(self.TASK_DIALOG).appendTo("body");
             $(self.DONE_DIALOG).appendTo("body");
             $(self.SCHEDULE_DIALOG).appendTo("body");
+            _.values(PART_DIALOGS)
+                .concat(_.values(GUIDE_DIALOGS))
+                .forEach(function (dialog) {
+                    $(dialog).appendTo("body");
+                });
+            self._createNoteEditors();
+            $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').on("shown", function () {
+                if (self.loginState.loggedIn()) {
+                    self.parts.load();
+                }
+            });
+            $('#mmpp_tabs a[href="' + GUIDES_TAB + '"]').on("shown", function () {
+                if (self.loginState.loggedIn()) {
+                    self.guides.load();
+                }
+            });
             $('#mmpp_tabs a[href="' + SCHEDULE_TAB + '"]').on("shown", function () {
                 self.loadSchedule();
             });
@@ -1186,8 +2589,12 @@ $(function () {
             self.loadCounters();
             self.loadTasks();
             self.loadHistory();
+            self.parts.load();
+            self.guides.load();
+            self.loadBuildPlate();
         };
 
+        /** Loads counters, tasks and history once the UI is up. */
         self.onStartupComplete = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
@@ -1195,7 +2602,7 @@ $(function () {
             self.applyPopupSetting();
         };
 
-        // Also reloads the manage permission of the new user.
+        /** Also reloads the manage permission of the new user. */
         self.onUserLoggedIn = function () {
             self._loadAll();
             self.applyPopupSetting();
@@ -1204,18 +2611,28 @@ $(function () {
             }
         };
 
+        /** Clears everything user-specific and closes popup and notices. */
         self.onUserLoggedOut = function () {
             self.counters(null);
             self.tasks([]);
             self.history([]);
+            self.historyPage([]);
+            self.historyTotal(0);
+            self.historyTasks([]);
+            self.historyLoaded(false);
+            self.parts.clear();
+            self.guides.clear();
             self.schedule.data(null);
             self.canManage(false);
             self.hidePopup();
             self._closeAlertNotice(false);
+            self._closePlateNotice();
         };
 
-        // Turning alerts on shows what this browser has not seen yet; the printer setup
-        // may offer other counters to the tasks now.
+        /**
+         * Turning alerts on shows what this browser has not seen yet; the printer setup
+         * may offer other counters to the tasks now.
+         */
         self.onSettingsSaved = function () {
             if (self.loginState.loggedIn()) {
                 self.loadTasks();
@@ -1227,7 +2644,7 @@ $(function () {
             }
         };
 
-        // After an OctoPrint restart the counters may have moved on.
+        /** After an OctoPrint restart the counters may have moved on. */
         self.onServerReconnect = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
@@ -1237,6 +2654,7 @@ $(function () {
             }
         };
 
+        /** Reloads the history or the schedule when their sub-tab is shown. */
         self.onAfterTabChange = function () {
             if (self._historyShown() && self.loginState.loggedIn()) {
                 self.loadHistory();
@@ -1246,6 +2664,12 @@ $(function () {
             }
         };
 
+        /**
+         * Applies pushed counters and tasks and shows alerts and print start warnings.
+         *
+         * @param {string} plugin - Plugin identifier.
+         * @param {Object} data - Message payload.
+         */
         self.onDataUpdaterPluginMessage = function (plugin, data) {
             if (plugin !== PLUGIN_ID || !data) {
                 return;
@@ -1261,9 +2685,23 @@ $(function () {
                 if (data.fans !== undefined) {
                     self.fans(data.fans || []);
                 }
+                if (data.filters !== undefined) {
+                    self.filters(data.filters || []);
+                }
+                if (data.partMetrics !== undefined) {
+                    self.parts.applyLive(data.partMetrics);
+                }
             }
             if (data.tasks && self.loginState.loggedIn()) {
                 self.tasks(data.tasks);
+            }
+            if (data.parts && self.loginState.loggedIn()) {
+                self.parts.apply({parts: data.parts});
+                // A part change offers other counters to the tasks.
+                self.loadTasks();
+            }
+            if (data.guides && self.loginState.loggedIn()) {
+                self.guides.apply({guides: data.guides});
             }
             if (data.alerts) {
                 self._showAlerts(data.alerts);
@@ -1271,19 +2709,90 @@ $(function () {
             if (data.printStartWarning) {
                 self._showPrintStartWarning(data.printStartWarning);
             }
+            if (data.maintenanceMode) {
+                self._applyMaintenanceMode(data.maintenanceMode);
+            }
+            if (data.database !== undefined) {
+                self._applyDatabase(data.database);
+            }
+            if (data.buildPlate !== undefined && self.loginState.loggedIn()) {
+                self._applyBuildPlate(data.buildPlate);
+            }
+            if (data.buildPlateSwapped && self.loginState.loggedIn()) {
+                self._showPlateSwap(data.buildPlateSwapped);
+            }
+            if (data.printStartBlocked && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Print start blocked"),
+                    text: _.escape(
+                        data.printStartBlocked.unavailable
+                            ? gettext(
+                                  "Loading files and print starts are blocked: maintenance mode status is unavailable."
+                              )
+                            : gettext(
+                                  "A print was not started: the maintenance mode is on."
+                              )
+                    ),
+                    type: "error"
+                });
+            }
+            if (data.jobLoadBlocked && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("File not loaded"),
+                    text: _.escape(
+                        data.jobLoadBlocked.unavailable
+                            ? gettext(
+                                  "Loading files and print starts are blocked: maintenance mode status is unavailable."
+                              )
+                            : gettext(
+                                  "A file was not loaded: the maintenance mode is on."
+                              )
+                    ),
+                    type: "error"
+                });
+            }
+            // Switched on through MQTT while a job was in the way.
+            if (data.maintenanceModeRefused && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Maintenance mode stays off"),
+                    text: self._jobLoadedText(data.maintenanceModeRefused),
+                    type: "error"
+                });
+            }
+            if (data.maintenancePrintStarted && self.loginState.loggedIn()) {
+                new PNotify({
+                    title: gettext("Print started in maintenance mode"),
+                    text: _.escape(
+                        gettext(
+                            "A print was started on the printer itself while the maintenance mode is on."
+                        )
+                    ),
+                    type: "notice"
+                });
+            }
         };
     }
 
     OCTOPRINT_VIEWMODELS.push({
         construct: MaintenanceManagerProPlusViewModel,
-        dependencies: ["settingsViewModel", "loginStateViewModel"],
+        dependencies: [
+            "settingsViewModel",
+            "loginStateViewModel",
+            "printerStateViewModel",
+            "filesViewModel"
+        ],
         elements: [
             "#navbar_plugin_MaintenanceManagerProPlus",
             "#tab_plugin_MaintenanceManagerProPlus"
         ]
     });
 
-    // The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
+    /**
+     * The settings dialog: its panes bind settings.plugins.<id>.*, the MQTT tab the adapter.
+     *
+     * @constructor
+     * @param {Array} parameters - settingsViewModel.
+     */
     function MaintenanceManagerProPlusSettingsViewModel(parameters) {
         var PLUGIN_ID = "MaintenanceManagerProPlus";
         var self = this;
@@ -1321,7 +2830,22 @@ $(function () {
                             "alerts, never retained; switched in the Alerts tab"
                         )
                     },
-                    {suffix: "status", note: gettext("online / offline, always retained")}
+                    {
+                        suffix: "status",
+                        note: gettext("online / offline, always retained")
+                    },
+                    {
+                        suffix: "filter/+/set",
+                        note: gettext(
+                            "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
+                        )
+                    },
+                    {
+                        suffix: "maintenance_mode/set",
+                        note: gettext(
+                            "subscribed: ON or OFF switches the maintenance mode"
+                        )
+                    }
                 ];
             },
             fetchStatus: function () {
@@ -1341,6 +2865,8 @@ $(function () {
         var format = MaintenanceManagerProPlusFormat;
         var counterLabels = {
             printTime: gettext("Print time"),
+            powerOnTime: gettext("Power-on time"),
+            prints: gettext("Prints"),
             bedHeater: gettext("Bed heater"),
             hotendHeater: gettext("Hotend heater"),
             chamberHeater: gettext("Chamber heater"),
@@ -1352,7 +2878,15 @@ $(function () {
             axisX: gettext("X axis"),
             axisY: gettext("Y axis"),
             axisZ: gettext("Z axis"),
-            extruder: gettext("Extruder")
+            motor: gettext("Motor"),
+            extruder: gettext("Extruder"),
+            toolChanges: gettext("Tool changes"),
+            filamentChanges: gettext("Filament changes"),
+            airFilter: gettext("Air filter"),
+            removedFilter: gettext("Deleted air filter")
+        };
+        var blueprint = function (path) {
+            return OctoPrint.getBlueprintUrl(PLUGIN_ID) + path;
         };
 
         self.setup = MaintenanceManagerProPlusSetup.createSettings(ko, {
@@ -1378,9 +2912,30 @@ $(function () {
                 var data = self.setup ? self.setup.data() : null;
                 var tools = data && data.profile ? data.profile.tools : 1;
                 var labels = _.extend({}, counterLabels, {
-                    fans: (data && data.fans) || []
+                    fans: (data && data.fans) || [],
+                    filters: (data && data.airFilters && data.airFilters.filters) || []
                 });
                 return format.counterLabel(key, labels, tools);
+            },
+            createFilter: function (body) {
+                return OctoPrint.postJson(blueprint("filters"), body);
+            },
+            updateFilter: function (id, body) {
+                return OctoPrint.putJson(
+                    blueprint("filters/" + encodeURIComponent(id)),
+                    body
+                );
+            },
+            deleteFilter: function (id) {
+                return OctoPrint.delete(blueprint("filters/" + encodeURIComponent(id)));
+            },
+            confirm: function (message, onProceed) {
+                showConfirmationDialog({
+                    title: gettext("Delete air filter"),
+                    message: _.escape(message),
+                    proceed: gettext("Delete"),
+                    onproceed: onProceed
+                });
             },
             formatDate: function (timestamp) {
                 return formatDate(timestamp);
@@ -1388,13 +2943,112 @@ $(function () {
             gettext: gettext
         });
 
+        /** A jQuery request as a promise; a failure carries the server's message. */
+        var request = function (jqXHR) {
+            return new Promise(function (resolve, reject) {
+                jqXHR
+                    .done(function (data) {
+                        resolve(data);
+                    })
+                    .fail(function (xhr) {
+                        var errors = xhr && xhr.responseJSON && xhr.responseJSON.errors;
+                        reject(
+                            new Error(
+                                errors && errors.length
+                                    ? errors.join("; ")
+                                    : gettext("The request failed.")
+                            )
+                        );
+                    });
+            });
+        };
+
+        /** Saves the SQL dump of the external database as a file. */
+        var downloadDump = function () {
+            return fetch(blueprint("database/dump"), {
+                credentials: "same-origin",
+                headers: OctoPrint.getRequestHeaders("GET")
+            }).then(function (response) {
+                if (!response.ok) {
+                    return response
+                        .json()
+                        .catch(function () {
+                            return {};
+                        })
+                        .then(function (body) {
+                            throw new Error(
+                                body && body.errors && body.errors.length
+                                    ? body.errors.join("; ")
+                                    : gettext("The dump could not be downloaded.")
+                            );
+                        });
+                }
+                var disposition = response.headers.get("Content-Disposition") || "";
+                var match = /filename="([^"]+)"/.exec(disposition);
+                var name = match ? match[1] : "MaintenanceManagerProPlus.sql";
+                return response.blob().then(function (blob) {
+                    if (!blob.size) {
+                        throw new Error(gettext("The dump is empty."));
+                    }
+                    var url = URL.createObjectURL(blob);
+                    var link = document.createElement("a");
+                    link.href = url;
+                    link.download = name;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(function () {
+                        URL.revokeObjectURL(url);
+                    }, 10000);
+                });
+            });
+        };
+
+        self.database = MaintenanceManagerProPlusDatabase.createSettings(ko, {
+            settings: function () {
+                var settings = self.settingsViewModel.settings;
+                if (!settings || !settings.plugins || !settings.plugins[PLUGIN_ID]) {
+                    return null;
+                }
+                return settings.plugins[PLUGIN_ID];
+            },
+            fetch: function () {
+                return request(OctoPrint.get(blueprint("database")));
+            },
+            test: function (body) {
+                return request(OctoPrint.postJson(blueprint("database/test"), body));
+            },
+            upgrade: function () {
+                return request(OctoPrint.postJson(blueprint("database/upgrade"), {}));
+            },
+            downloadDump: downloadDump,
+            confirm: function (texts, onProceed) {
+                showConfirmationDialog({
+                    title: texts.title,
+                    message: _.escape(texts.message),
+                    proceed: texts.proceed,
+                    onproceed: onProceed
+                });
+            },
+            gettext: gettext
+        });
+
+        self.onDataUpdaterPluginMessage = function (plugin, data) {
+            if (plugin === PLUGIN_ID && data && data.database !== undefined) {
+                self.database.applyStatus(data.database);
+            }
+        };
+
+        /** Binds the plugin's settings once they are loaded. */
         self.onBeforeBinding = function () {
             self.settings = self.settingsViewModel.settings;
         };
 
+        /** Refreshes the MQTT status line, the printer setup and the database state. */
         self.onSettingsShown = function () {
             self.mqtt.refresh();
             self.setup.refresh();
+            self.database.refresh();
         };
     }
 

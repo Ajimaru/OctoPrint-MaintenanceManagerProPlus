@@ -5,10 +5,12 @@ import os
 import re
 import time
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 import flask
 import octoprint.plugin
+import pytest
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
 from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
@@ -20,18 +22,27 @@ VALUES = {
     "axisY": 670.0,
     "axisZ": 12.4,
     "extrusion": [152.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
     "heaterTime": {"bed": 5400, "tool0": 4000},
     "fanTime": {"fan0": 3000},
+    "motorTravel": {"a": 1780.0, "b": 440.0},
 }
 
 JOB_COUNTERS = {
     "printTime": 600,
+    "powerOnTime": 0,
     "axisX": 110.0,
     "axisY": 70.0,
     "axisZ": 2.4,
     "extrusion": [52.3],
+    "toolChanges": [0],
+    "filamentChanges": 0,
+    "prints": 1,
     "heaterTime": {"bed": 700, "tool0": 650},
     "fanTime": {"fan0": 500},
+    "motorTravel": {"a": 180.0, "b": 40.0},
+    "filterTime": {},
 }
 TRIPS = {
     "job": {
@@ -342,7 +353,45 @@ def test_the_popup_is_off_by_default():
     defaults = plugin.get_settings_defaults()
 
     assert defaults["showPopup"] is False
-    assert defaults["timeFormat"] == "dhms"
+
+
+def test_display_units_are_automatic_by_default():
+    plugin = MaintenanceManagerProPlusPlugin()
+    plugin._plugin_version = "test"
+    defaults = plugin.get_settings_defaults()
+
+    assert defaults["distanceUnit"] == "auto"
+    assert defaults["extrusionUnit"] == "auto"
+    assert defaults["timeUnit"] == "dhms"
+    assert "timeFormat" not in defaults
+
+
+@pytest.mark.parametrize("old", ["dhms", "hms"])
+def test_the_old_time_format_becomes_the_time_unit(old):
+    plugin = make_plugin(timeFormat=old)
+
+    plugin._migrateTimeFormat()
+
+    assert plugin._settings.values["timeUnit"] == old
+    assert "timeFormat" not in plugin._settings.values
+    assert plugin._settings.saved
+
+
+def test_an_unknown_old_time_format_is_only_dropped():
+    plugin = make_plugin(timeFormat="weird")
+
+    plugin._migrateTimeFormat()
+
+    assert "timeUnit" not in plugin._settings.values
+    assert "timeFormat" not in plugin._settings.values
+
+
+def test_without_an_old_time_format_nothing_is_saved():
+    plugin = make_plugin()
+
+    plugin._migrateTimeFormat()
+
+    assert not plugin._settings.saved
 
 
 def test_counters_payload_has_raw_values_and_a_unix_timestamp():
@@ -351,13 +400,30 @@ def test_counters_payload_has_raw_values_and_a_unix_timestamp():
     assert payload == {
         "trackingStarted": VALUES["trackingStarted"].timestamp(),
         "printTime": 3600,
+        "powerOnTime": 0,
         "axisX": 1110.0,
         "axisY": 670.0,
         "axisZ": 12.4,
         "extrusion": [152.3],
+        "toolChanges": [0],
+        "filamentChanges": 0,
+        "prints": 0,
         "heaterTime": {"bed": 5400, "tool0": 4000},
         "fanTime": {"fan0": 3000},
+        "motorTravel": {"a": 1780.0, "b": 440.0},
+        "filterTime": {},
     }
+
+
+def test_the_printer_counts_as_connected_while_it_is_operational():
+    plugin = make_plugin()
+    plugin._printer = mock.Mock()
+    plugin._printer.is_operational.return_value = True
+    assert plugin.printer_connected() is True
+    plugin._printer.is_operational.return_value = False
+    assert plugin.printer_connected() is False
+    plugin._printer = None
+    assert plugin.printer_connected() is False
 
 
 def test_counters_payload_without_a_start_date():
@@ -382,6 +448,9 @@ def test_push_sends_the_payload_as_plugin_message():
             "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
             "active": None,
             "fans": [],
+            "filters": [],
+            "partMetrics": {},
+            "maintenanceMode": {"active": False, "since": None, "user": None},
         },
     )
 
@@ -399,6 +468,10 @@ def test_counters_api_returns_the_raw_payload():
         "trips": MaintenanceManagerProPlusPlugin.tripsPayload(TRIPS),
         "active": None,
         "fans": [],
+        "filters": [],
+        "partMetrics": {},
+        "maintenanceMode": {"active": False, "since": None, "user": None},
+        "database": None,
     }
 
 
@@ -413,6 +486,10 @@ def test_counters_api_before_initialisation():
         "trips": None,
         "active": None,
         "fans": [],
+        "filters": [],
+        "partMetrics": {},
+        "maintenanceMode": {"active": False, "since": None, "user": None},
+        "database": None,
     }
 
 
@@ -538,6 +615,7 @@ def test_every_settings_tab_has_its_pane():
         "mmpp_settings_tab_display",
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
+        "mmpp_settings_tab_database",
     ]
     assert panes == links
 
@@ -621,7 +699,7 @@ def test_template_texts_have_no_bare_percent_sign():
             )
 
 
-def test_the_maintenance_tab_has_four_sub_tabs():
+def test_the_maintenance_tab_has_six_sub_tabs():
     path = os.path.join(
         os.path.dirname(plugin_module.__file__),
         "templates",
@@ -636,6 +714,8 @@ def test_the_maintenance_tab_has_four_sub_tabs():
         "mmpp_tab_counters",
         "mmpp_tab_schedule",
         "mmpp_tab_tasks",
+        "mmpp_tab_parts",
+        "mmpp_tab_guides",
         "mmpp_tab_history",
     ]
     assert panes == links
@@ -670,8 +750,8 @@ class FakeTracking:
     def getCounters(self):
         return dict(self.values)
 
-    def startTracking(self):
-        pass
+    def startTracking(self, file=None):
+        return True
 
 
 def make_task_plugin(tmp_path, canManage=True, mqtt=None, **settings):
@@ -711,6 +791,28 @@ NOZZLE = {
 }
 
 
+def test_tasks_not_loaded_yet_do_not_reach_mqtt(tmp_path):
+    mqtt = mock.Mock()
+    plugin = make_task_plugin(tmp_path, mqtt=mqtt)
+    plugin.taskService.create({"name": "Nozzle", "intervalDays": 30})
+    database = plugin.taskService.database
+    database._status = "upgradeNeeded"
+    plugin.taskService = type(plugin.taskService)(database, plugin.trackingService)
+    plugin.taskService.initialize()
+
+    plugin.push_changed_tasks(plugin.trackingService.getCounters())
+
+    # An empty list would blank the task sensors in Home Assistant.
+    mqtt.noteTasks.assert_not_called()
+
+    database._status = "ok"
+    plugin.taskService.initialize()
+    plugin.push_changed_tasks(plugin.trackingService.getCounters())
+
+    states = mqtt.noteTasks.call_args.args[0]
+    assert [state["name"] for state in states] == ["Nozzle"]
+
+
 def test_a_task_is_added_listed_and_pushed(tmp_path):
     plugin = make_task_plugin(tmp_path)
 
@@ -747,6 +849,10 @@ def test_the_task_payload_has_unix_timestamps_and_no_reference(tmp_path):
         "since",
         "durationMinutes",
         "notes",
+        "notesDelta",
+        "notesHtml",
+        "parts",
+        "guides",
         "recurring",
         "completed",
         "alerts",
@@ -808,6 +914,38 @@ def test_a_one_time_task_is_completed_and_can_be_repeated(tmp_path):
     assert [(entry["note"], entry["recurring"]) for entry in log] == [("once", False)]
 
 
+def test_formatted_notes_are_stored_sanitized(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    delta = '{"ops":[{"insert":"brass","attributes":{"bold":true}},{"insert":"\\n"}]}'
+
+    task = call(
+        plugin,
+        "createTask",
+        "POST",
+        {
+            **NOZZLE,
+            "notes": "brass",
+            "notesDelta": delta,
+            "notesHtml": '<p><strong>brass</strong><img src="x" onerror="alert(1)"></p>',
+        },
+    ).get_json()["tasks"][0]
+    call(
+        plugin,
+        "markTaskDone",
+        "POST",
+        {"note": "guide", "noteHtml": '<p><a href="javascript:alert(1)">guide</a></p>'},
+        taskId=task["id"],
+    )
+
+    assert (task["notes"], task["notesDelta"], task["notesHtml"]) == (
+        "brass",
+        delta,
+        "<p><strong>brass</strong></p>",
+    )
+    entry = call(plugin, "getLog").get_json()["log"][0]
+    assert entry["noteHtml"] == "<p><span>guide</span></p>"
+
+
 def test_the_log_payload_says_what_was_used(tmp_path):
     plugin = make_task_plugin(tmp_path)
     call(plugin, "createTask", "POST", NOZZLE)
@@ -821,10 +959,15 @@ def test_the_log_payload_says_what_was_used(tmp_path):
         "taskName",
         "doneAt",
         "note",
+        "noteDelta",
+        "noteHtml",
+        "parts",
         "counter",
         "counterUsed",
         "secondsUsed",
         "recurring",
+        "partSwap",
+        "user",
     }
     assert entry["counter"] == "heater:tool0"
     assert entry["counterUsed"] == 0.0
@@ -854,13 +997,202 @@ def test_changes_need_the_manage_permission(tmp_path):
 
 def test_the_log_limit_is_kept_in_range(tmp_path):
     plugin = make_task_plugin(tmp_path)
-    plugin.taskService.log = mock.Mock(return_value=[])
+    plugin.taskService.history = mock.Mock(
+        return_value={
+            "entries": [],
+            "total": 0,
+            "tasks": [],
+            "repeatable": {},
+            "counterKeys": [],
+        }
+    )
 
     call(plugin, "getLog", query="?limit=0")
     call(plugin, "getLog", query="?limit=100000")
     call(plugin, "getLog")
 
-    assert [c.args[0] for c in plugin.taskService.log.call_args_list] == [1, 500, 100]
+    calls = plugin.taskService.history.call_args_list
+    assert [c.kwargs["limit"] for c in calls] == [1, 500, 100]
+
+
+def done_tasks(plugin):
+    """Two tasks done by two users; a one-time one is completed."""
+    plugin._currentUserName = lambda: "alice"
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "createTask", "POST", {**NOZZLE, "name": "Belts", "recurring": False})
+    call(plugin, "markTaskDone", "POST", {"note": "brass worn"}, taskId=1)
+    plugin._currentUserName = lambda: "bob"
+    call(plugin, "markTaskDone", "POST", {"note": "tensioned"}, taskId=2)
+    call(plugin, "markTaskDone", "POST", {"note": "again"}, taskId=1)
+
+
+def test_done_keeps_who_marked_it(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog").get_json()
+
+    assert [(e["note"], e["user"]) for e in body["log"]] == [
+        ("again", "bob"),
+        ("tensioned", "bob"),
+        ("brass worn", "alice"),
+    ]
+
+
+def test_done_without_a_user_keeps_none(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    plugin._currentUserName = lambda: None
+    call(plugin, "createTask", "POST", NOZZLE)
+    call(plugin, "markTaskDone", "POST", {}, taskId=1)
+
+    assert call(plugin, "getLog").get_json()["log"][0]["user"] is None
+
+
+def test_the_log_answers_a_page_with_its_filter_options(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog", query="?limit=1&offset=1").get_json()
+
+    assert [e["note"] for e in body["log"]] == ["tensioned"]
+    assert body["total"] == 3
+    assert body["offset"] == 1
+    assert body["tasks"] == [
+        {"key": "id:2", "name": "Belts"},
+        {"key": "id:1", "name": "Nozzle"},
+    ]
+    belts = [e for e in call(plugin, "getLog").get_json()["log"] if e["taskId"] == 2]
+    assert body["repeatable"] == {"2": belts[0]["id"]}
+    assert body["counterKeys"] == ["heater:tool0"]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("?q=BOB", ["again", "tensioned"]),
+        ("?q=brass", ["brass worn"]),
+        ("?task=id:2", ["tensioned"]),
+        ("?task=id:1&q=again", ["again"]),
+        ("?from=1", ["again", "tensioned", "brass worn"]),
+        ("?to=1000", []),
+    ],
+)
+def test_the_log_is_filtered(tmp_path, query, expected):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    body = call(plugin, "getLog", query=query).get_json()
+
+    assert [e["note"] for e in body["log"]] == expected
+    assert body["total"] == len(expected)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?task=nope",
+        "?task=id:x",
+        "?from=abc",
+        "?from=-5",
+        "?from=nan",
+        "?from=200&to=100",
+        "?q=" + "x" * 201,
+    ],
+)
+def test_a_bad_log_filter_is_refused(tmp_path, query):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "getLog", query=query)
+
+    assert response.status_code == 400
+    assert "<" not in response.get_data(as_text=True)
+
+
+EXPORT_TEXTS = {"title": "Wartungsverlauf", "task": "Aufgabe", "filter": "Suche: bob"}
+EXPORT_COUNTERS = {
+    "heater:tool0": {"label": "Hotend heater", "unit": "h", "factor": 3600}
+}
+
+
+def export(plugin, fmt, **extra):
+    body = {"format": fmt, "texts": EXPORT_TEXTS, "counters": EXPORT_COUNTERS, **extra}
+    return call(plugin, "exportLog", "POST", body)
+
+
+def test_the_log_exports_as_csv_with_the_filter(tmp_path):
+    import csv
+    import io
+
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "csv", q="bob")
+
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    disposition = response.headers["Content-Disposition"]
+    assert re.match(
+        r'attachment; filename="MaintenanceManagerProPlus-history-\d{8}-\d{4}\.csv"$',
+        disposition,
+    )
+    text = response.get_data().decode("utf-8")
+    assert text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(text[1:])))
+    assert rows[0][:4] == ["Date", "Aufgabe", "One-time", "Counter"]
+    assert [row[10] for row in rows[1:]] == ["again", "tensioned"]
+    assert {row[9] for row in rows[1:]} == {"bob"}
+    assert rows[1][3] == "Hotend heater"
+
+
+def test_the_log_exports_as_xlsx(tmp_path):
+    import io
+
+    from openpyxl import load_workbook
+
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "xlsx", task="id:1")
+
+    assert response.status_code == 200
+    assert response.mimetype.endswith("spreadsheetml.sheet")
+    sheet = load_workbook(io.BytesIO(response.get_data())).active
+    assert sheet["A1"].value == "Wartungsverlauf"
+    assert "Suche: bob" in sheet["A2"].value
+    assert [cell.value for cell in sheet["K"]][4:] == ["again", "brass worn"]
+    assert isinstance(sheet["A5"].value, datetime)
+
+
+def test_the_log_exports_as_pdf(tmp_path):
+    plugin = make_task_plugin(tmp_path)
+    done_tasks(plugin)
+
+    response = export(plugin, "pdf")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.get_data().startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"format": "doc"},
+        {"format": "<script>"},
+        {"format": "csv", "texts": {"title": 5}},
+        {"format": "csv", "counters": {"x": {"label": "X", "factor": 0}}},
+        {"format": "csv", "counters": {"x": {"label": "X", "factor": "big"}}},
+        {"format": "csv", "task": "nope"},
+        [],
+    ],
+)
+def test_a_bad_export_request_is_refused(tmp_path, body):
+    plugin = make_task_plugin(tmp_path)
+
+    response = call(plugin, "exportLog", "POST", body)
+
+    assert response.status_code == 400
+    assert "<script>" not in response.get_data(as_text=True)
 
 
 def test_task_states_are_pushed_on_a_tick_only_when_changed(tmp_path):
@@ -1091,12 +1423,14 @@ def test_printer_setup_settings_defaults():
         "filamentChanger": "auto",
         "externalChamberHeater": "auto",
         "airFilter": "auto",
+        "chamberHeater": "auto",
     }
 
 
 def test_a_connect_detects_the_printer_setup():
     plugin = make_plugin()
     plugin.setupService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=None)
 
     plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "serial"})
     plugin.setupService.detectSoon.assert_called_once_with()
@@ -1105,6 +1439,19 @@ def test_a_connect_detects_the_printer_setup():
         plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"}
     )
     plugin.setupService.apply.assert_called_once_with()
+    plugin.setupService.detectSoon.assert_called_once_with()
+
+
+def test_a_changed_profile_reads_a_connected_printer_again():
+    plugin = make_plugin()
+    plugin.setupService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=mock.Mock(connector="serial"))
+
+    plugin.on_event(
+        plugin_module.Events.PRINTER_PROFILE_MODIFIED, {"identifier": "_default"}
+    )
+    plugin.setupService.apply.assert_called_once_with()
+    plugin.setupService.detectSoon.assert_called_once_with()
 
 
 def test_startup_detects_a_printer_that_is_already_connected():
@@ -1160,11 +1507,15 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.setupService = mock.Mock()
     plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
     plugin.setupService.countedHeaters.return_value = {"bed"}
+    plugin.setupService.toolConfig.return_value = (2, False)
+    plugin.setupService.motorModel.return_value = "corexy"
     plugin.setupService.fans.return_value = [
         {"id": "fan0", "role": "part", "tool": 0, "source": "M106 P0", "assumed": False}
     ]
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
+    plugin.trackingService.setTools.assert_called_once_with(2, False)
+    plugin.trackingService.setMotorModel.assert_called_once_with("corexy")
     plugin.trackingService.setActiveCounters.assert_called_once_with(
         ["printTime", "heater:bed"]
     )
@@ -1234,12 +1585,15 @@ def test_the_printer_setup_api_needs_the_settings_permission(tmp_path, monkeypat
         "tool0",
         "bed",
         "fans",
+        "airFilter",
     ]
     axisZ = body["parts"][1]["counters"][2]
     assert axisZ == {
         "key": "axisZ",
         "available": True,
         "reason": None,
+        # The firmware did not say it has no SD card.
+        "note": "sdUpload",
         "defaultOn": True,
         "enabled": True,
         "tasks": 1,
@@ -1252,3 +1606,765 @@ def test_the_printer_setup_api_before_initialisation(monkeypatch):
     monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: True)
     plugin = make_plugin()
     assert call(plugin, "getPrinterSetup").status_code == 503
+
+
+# ~~ travel from the print file
+
+
+def test_print_events_reach_the_job_travel_before_the_job_ends():
+    plugin = make_plugin()
+    calls = mock.Mock()
+    plugin.trackingService = calls.tracking
+    plugin.jobTravelService = calls.travel
+    Events = plugin_module.Events
+
+    plugin.on_event(Events.CONNECTED, {"connector": "bambu"})
+    plugin.on_event(Events.PRINT_STARTED, {})
+    plugin.on_event(Events.PRINT_DONE, {})
+    plugin.on_event(Events.PRINT_FAILED, {})
+    plugin.on_event(Events.PRINT_CANCELLED, {})
+    plugin.on_event(Events.DISCONNECTED, {})
+
+    names = [
+        name for name, _, _ in calls.mock_calls if not name.startswith("tracking.get")
+    ]
+    assert names == [
+        "travel.connected",
+        "tracking.startTracking",
+        "travel.jobStarted",
+        "travel.jobDone",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+        "tracking.stopTracking",
+        "travel.jobStopped",
+    ]
+
+
+# ~~ uploads to a serial printer's SD card
+
+
+@pytest.fixture
+def gcodeFiles(monkeypatch):
+    # OctoPrint's check needs the plugin manager for its file types.
+    monkeypatch.setattr(
+        plugin_module,
+        "valid_file_type",
+        lambda path, type=None: path.endswith((".gcode", ".gco")),
+    )
+
+
+def sdPlugin(capabilities):
+    plugin = make_plugin()
+    plugin.sdUploadService = mock.Mock()
+    plugin.sdUploadService.wrapUpload.return_value = "wrapped"
+    plugin._printer = SimpleNamespace(
+        current_connection=SimpleNamespace(current_storage_capabilities=capabilities)
+    )
+    return plugin
+
+
+def test_uploads_are_copied_while_the_card_cannot_hand_files_back(gcodeFiles):
+    from octoprint.filemanager.storage.common import StorageCapabilities
+
+    card = StorageCapabilities(write_file=True)
+    plugin = sdPlugin(card)
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "wrapped"
+    plugin.sdUploadService.wrapUpload.assert_called_once_with("print.gcode", "file")
+
+    # Not G-code, uploads to the card switched off, or a printer that can read back.
+    assert plugin.filePreprocessorHook("model.stl", "file") == "file"
+    for capabilities in (
+        StorageCapabilities(write_file=False),
+        StorageCapabilities(write_file=True, read_file=True),
+        None,
+    ):
+        plugin = sdPlugin(capabilities)
+        assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+        plugin.sdUploadService.wrapUpload.assert_not_called()
+
+
+def test_a_failing_copy_leaves_the_upload_as_it_is(gcodeFiles):
+    from octoprint.filemanager.storage.common import StorageCapabilities
+
+    plugin = sdPlugin(StorageCapabilities(write_file=True))
+    plugin.sdUploadService.wrapUpload.side_effect = OSError("disk full")
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+
+    plugin._printer = SimpleNamespace(current_connection=None)
+    assert plugin.filePreprocessorHook("print.gcode", "file") == "file"
+
+
+def test_file_events_reach_the_sd_uploads():
+    plugin = make_plugin()
+    plugin.sdUploadService = mock.Mock()
+    Events = plugin_module.Events
+
+    plugin.on_event(Events.FILE_ADDED, {"storage": "printer", "path": "a.gco"})
+    plugin.on_event(Events.FILE_REMOVED, {"storage": "printer", "path": "a.gco"})
+    plugin.on_event(Events.TRANSFER_FAILED, {"local": "a.gco", "remote": "a.gco"})
+
+    uploads = plugin.sdUploadService
+    uploads.onFileAdded.assert_called_once_with("printer", "a.gco")
+    uploads.onFileRemoved.assert_called_once_with("printer", "a.gco")
+    uploads.onTransferFailed.assert_called_once_with("a.gco")
+
+
+def test_the_file_preprocessor_hook_is_registered():
+    plugin_module.__plugin_load__()
+    hooks = plugin_module.__plugin_hooks__
+    assert hooks["octoprint.filemanager.preprocessor"].__name__ == "filePreprocessorHook"
+
+
+# ~~ air filters
+
+
+class FilterTracking(FakeTracking):
+    TRACKING_STATE_STOPPED = "stopped"
+
+    def __init__(self):
+        super().__init__()
+        self.values["filterTime"] = {}
+        self.currentTrackingState = "stopped"
+        self.readOnly = False
+        self.on = set()
+
+    def addFilter(self, filterId):
+        self.values["filterTime"].setdefault(filterId, 0)
+
+    def removeFilter(self, filterId):
+        self.values["filterTime"].pop(filterId, None)
+
+    def forgetFilterBase(self, filterId):
+        pass
+
+    def processFilterStates(self, on, readings=None):
+        self.on = set(on)
+
+    def requestPush(self):
+        pass
+
+    def republish(self):
+        pass
+
+
+def make_filter_plugin(tmp_path, monkeypatch, canManage=True, settings=True):
+    from octoprint.access.permissions import Permissions
+
+    from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+        AirFilterService,
+    )
+
+    plugin = make_setup_plugin(tmp_path)
+    plugin._canManage = lambda: canManage
+    tracking = FilterTracking()
+    plugin.trackingService = tracking
+    plugin.taskService.trackingService = tracking
+    plugin.airFilterService = AirFilterService(
+        plugin, plugin.taskService.database, tracking, plugin._logger
+    )
+    plugin.airFilterService.initialize()
+    plugin.setupService._filters = plugin.airFilterService.definitions
+    monkeypatch.setattr(type(Permissions.SETTINGS), "can", lambda self: settings)
+    return plugin
+
+
+HEPA = {"name": "HEPA", "place": "lid", "source": "manual"}
+
+
+def test_an_air_filter_is_added_with_its_replacement_task(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+
+    response = call(
+        plugin,
+        "createFilter",
+        "POST",
+        {
+            **HEPA,
+            "replaceAfterHours": 300,
+            "alreadyRanHours": 12,
+            "taskName": "Replace HEPA",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == "1"
+    assert body["taskErrors"] == []
+    assert body["parts"][-1]["counters"][0]["key"] == "filter:1"
+    task = plugin.taskService.states()[0]
+    assert task["id"] == body["taskId"]
+    assert task["counter"] == "filter:1"
+    assert task["interval"] == 300 * 3600.0
+    assert task["state"]["counter"]["used"] == 12 * 3600.0
+    # The new filter is the part the task replaces.
+    assert task["parts"] == [{"name": HEPA["name"], "quantity": 1.0, "ref": ""}]
+    message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
+    assert message["tasks"][0]["name"] == "Replace HEPA"
+    assert plugin.filterInfo()[0]["manual"] is False
+
+
+def test_a_replacement_task_needs_the_manage_permission(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch, canManage=False)
+
+    refused = call(
+        plugin,
+        "createFilter",
+        "POST",
+        {**HEPA, "replaceAfterHours": 300, "taskName": "T"},
+    )
+    added = call(plugin, "createFilter", "POST", HEPA)
+
+    assert refused.status_code == 403
+    assert added.status_code == 201
+    assert [entry["id"] for entry in plugin.filterInfo()] == ["1"]
+
+
+def test_air_filters_are_set_up_with_the_settings_permission(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch, settings=False)
+
+    assert call(plugin, "createFilter", "POST", HEPA).status_code == 403
+    assert call(plugin, "updateFilter", "PUT", HEPA, filterId=1).status_code == 403
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 403
+
+
+def test_an_invalid_air_filter_is_refused(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+
+    response = call(plugin, "createFilter", "POST", {"name": "", "source": "smartPlug"})
+
+    assert response.status_code == 400
+    assert "A name is required" in response.get_json()["errors"]
+    assert plugin.filterInfo() == []
+
+
+def test_an_air_filter_is_changed_and_deleted(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+
+    changed = call(
+        plugin,
+        "updateFilter",
+        "PUT",
+        {**HEPA, "name": "Carbon", "source": "print"},
+        filterId=1,
+    )
+    assert changed.status_code == 200
+    assert plugin.filterInfo()[0]["name"] == "Carbon"
+    assert plugin.filterInfo()[0]["manual"] is None
+    assert call(plugin, "updateFilter", "PUT", HEPA, filterId=9).status_code == 404
+
+    deleted = call(plugin, "deleteFilter", "DELETE", filterId=1)
+    assert deleted.status_code == 200
+    assert plugin.filterInfo() == []
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 404
+
+
+def test_a_filter_run_by_hand_is_switched_with_the_manage_permission(
+    tmp_path, monkeypatch
+):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+    call(plugin, "createFilter", "POST", {**HEPA, "source": "print"})
+
+    response = call(plugin, "switchFilter", "POST", {"on": True}, filterId=1)
+    assert response.status_code == 200
+    assert response.get_json()["filters"][0]["manual"] is True
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": "yes"}, filterId=1).status_code == 400
+    )
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=2).status_code == 400
+    )
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=9).status_code == 404
+    )
+
+    plugin._canManage = lambda: False
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": False}, filterId=1).status_code == 403
+    )
+
+
+def test_nothing_is_stored_while_the_counters_are_unreadable(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+    plugin.trackingService.readOnly = True
+
+    assert call(plugin, "createFilter", "POST", HEPA).status_code == 409
+    assert (
+        call(plugin, "switchFilter", "POST", {"on": True}, filterId=1).status_code == 409
+    )
+    assert call(plugin, "deleteFilter", "DELETE", filterId=1).status_code == 409
+
+
+def test_mqtt_switches_go_through_the_air_filter_service(tmp_path, monkeypatch):
+    plugin = make_filter_plugin(tmp_path, monkeypatch)
+    call(plugin, "createFilter", "POST", HEPA)
+
+    assert plugin.set_filter_manual("1", True) is True
+    assert plugin.filterInfo()[0]["manual"] is True
+    assert plugin.set_filter_manual("9", True) is False
+    plugin.airFilterService = None
+    assert plugin.set_filter_manual("1", False) is False
+
+
+def test_the_temperature_listeners_get_every_update_first():
+    from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+        TemperatureListener,
+    )
+
+    service = mock.Mock()
+    seen = []
+
+    def failing(data):
+        raise RuntimeError("boom")
+
+    listener = TemperatureListener(
+        service, lambda: {"bed"}, (failing, seen.append), logging.getLogger("test")
+    )
+    data = {"bed": {"target": 60.0}, "chamber": {"target": 40.0}}
+    listener.on_printer_add_temperature(data)
+
+    assert seen == [data]
+    service.processTemperatures.assert_called_once_with({"bed": {"target": 60.0}})
+
+
+def make_reporting_plugin(job):
+    plugin = make_plugin()
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._event_bus = mock.Mock()
+    plugin.trackingService = mock.Mock()
+    plugin.trackingService.stopTracking.side_effect = [job, None]
+    plugin.taskService = mock.Mock()
+    plugin.taskService.openStateInputs.return_value = []
+    plugin.jobTravelService = None
+    return plugin
+
+
+ENDED_JOB = {
+    "startedAt": datetime(2026, 12, 8, 10, 0, 0),
+    "endedAt": datetime(2026, 12, 8, 10, 30, 0),
+    "baseline": {
+        "printTime": 0,
+        "axisX": 0.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [0.0],
+        "heaterTime": {},
+    },
+    "final": {
+        "printTime": 1800,
+        "axisX": 10.0,
+        "axisY": 0.0,
+        "axisZ": 0.0,
+        "extrusion": [5.0],
+        "heaterTime": {},
+    },
+}
+
+
+def test_the_job_report_event_is_registered():
+    plugin = make_plugin()
+
+    assert "job_maintenance_report" in plugin.get_custom_events()
+
+
+def test_a_cancelled_print_fires_one_report_with_its_status_and_file():
+    plugin = make_reporting_plugin(ENDED_JOB)
+    payload = {"path": "folder/part.gcode", "origin": "local"}
+
+    plugin.on_event(plugin_module.Events.PRINT_CANCELLED, payload)
+    plugin.on_event(plugin_module.Events.PRINT_FAILED, payload)
+
+    plugin._event_bus.fire.assert_called_once()
+    (event,) = plugin._event_bus.fire.call_args.args
+    report = plugin._event_bus.fire.call_args.kwargs["payload"]
+    assert event == "plugin_MaintenanceManagerProPlus_job_maintenance_report"
+    assert report["job"] == {
+        "path": "folder/part.gcode",
+        "origin": "local",
+        "status": "canceled",
+    }
+    assert report["counters"]["printTime"] == 1800
+
+
+def test_a_failing_report_does_not_break_the_print_end(caplog):
+    plugin = make_reporting_plugin(ENDED_JOB)
+    plugin.taskService.openStateInputs.side_effect = RuntimeError("boom")
+
+    plugin.on_event(plugin_module.Events.PRINT_DONE, {"path": "part.gcode"})
+
+    plugin._event_bus.fire.assert_not_called()
+    assert "Could not build the maintenance report" in caplog.text
+
+
+def test_the_chamber_heater_service_follows_the_plugins_life():
+    plugin = make_plugin()
+    plugin.trackingService = mock.Mock()
+    plugin.databaseManager = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin.chamberHeaterService = mock.Mock()
+    plugin.airFilterService = mock.Mock()
+    plugin._printer = mock.Mock(current_connection=None)
+    plugin._plugin_manager = mock.Mock()
+
+    plugin.on_after_startup()
+    plugin.chamberHeaterService.start.assert_called_once_with()
+    plugin.on_event(plugin_module.Events.CONNECTED, {"connector": "moonraker"})
+    plugin.chamberHeaterService.connected.assert_called_once_with()
+    plugin.on_event(plugin_module.Events.DISCONNECTED, {})
+    plugin.chamberHeaterService.disconnected.assert_called_once_with()
+
+    # The counter timer ticks the chamber heater before the air filters; a failure
+    # there leaves the filters counting.
+    plugin.chamberHeaterService.tick.side_effect = RuntimeError("boom")
+    plugin.filter_tick()
+    plugin.chamberHeaterService.tick.assert_called_once_with()
+    plugin.airFilterService.tick.assert_called_once_with()
+
+    plugin.on_shutdown()
+    plugin.chamberHeaterService.shutdown.assert_called_once_with()
+
+
+# ~~ tracked parts
+
+
+class PartTracking(FakeTracking):
+    readOnly = False
+
+    def requestPush(self):
+        pass
+
+    def republish(self):
+        pass
+
+
+def make_part_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+    from octoprint_MaintenanceManagerProPlus.services.PartService import PartService
+    from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
+
+    plugin = make_plugin()
+    plugin.mqttService = None
+    plugin._identifier = "MaintenanceManagerProPlus"
+    plugin._plugin_manager = mock.Mock()
+    plugin._canManage = lambda: canManage
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    plugin.trackingService = PartTracking()
+    plugin.taskService = TaskService(
+        database, plugin.trackingService, parts=lambda: plugin.partService
+    )
+    plugin.taskService.initialize()
+    plugin.partService = PartService(
+        plugin, database, plugin.trackingService, plugin.taskService
+    )
+    plugin.partService.initialize()
+    return plugin
+
+
+def test_parts_are_added_installed_and_listed(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    response = call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == 1
+    assert body["parts"][0]["status"] == "installed"
+    assert {
+        "key": "tool0",
+        "metrics": ["printTime", "prints", "heaterTime", "extrusion", "toolChanges"],
+    } in body["places"]
+    assert body["canManage"] is True
+    # Every browser gets the parts and the tasks that count on them.
+    messages = [
+        c.args[1] for c in plugin._plugin_manager.send_plugin_message.call_args_list
+    ]
+    assert any("parts" in message for message in messages)
+    assert any("tasks" in message for message in messages)
+    listed = call(plugin, "getParts").get_json()
+    assert [part["name"] for part in listed["parts"]] == ["Nozzle"]
+
+
+def test_spares_are_added_with_a_quantity(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    added = call(plugin, "createPart", "POST", {"name": "Nozzle", "quantity": 3})
+    assert added.status_code == 201
+    assert added.get_json()["parts"][0]["quantity"] == 3
+    body = call(plugin, "installPart", "POST", {"place": "tool0"}, partId=1).get_json()
+    assert [part["quantity"] for part in body["parts"]] == [2, 1]
+    refused = call(
+        plugin, "updatePart", "PUT", {"name": "Nozzle", "quantity": 2}, partId=2
+    )
+    assert refused.status_code == 400
+
+
+def test_an_installed_part_sets_its_spares(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    body = {"name": "Nozzle", "spares": 3}
+    answer = call(plugin, "updatePart", "PUT", body, partId=1)
+    assert answer.status_code == 200
+    assert [
+        (part["status"], part["quantity"]) for part in answer.get_json()["parts"]
+    ] == [("installed", 1), ("stock", 3)]
+    refused = call(plugin, "updatePart", "PUT", body, partId=2)
+    assert refused.status_code == 400
+
+    body = {"name": "Belt", "place": "axisX", "spares": 2}
+    added = call(plugin, "createPart", "POST", body).get_json()
+    assert added["id"] == 3
+    assert [part["quantity"] for part in added["parts"]] == [1, 3, 1, 2]
+
+
+def test_part_changes_need_the_manage_permission(tmp_path):
+    plugin = make_part_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "createPart", "POST", {"name": "Nozzle"}).status_code == 403
+    assert call(plugin, "deletePart", "DELETE", partId=1).status_code == 403
+    assert call(plugin, "getParts").status_code == 200
+
+
+def test_part_errors_answer_with_their_status(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+
+    invalid = call(plugin, "createPart", "POST", {"name": ""})
+    assert (invalid.status_code, invalid.get_json()) == (
+        400,
+        {"errors": ["A name is required"]},
+    )
+    assert call(plugin, "updatePart", "PUT", {"name": "x"}, partId=9).status_code == 404
+    again = call(plugin, "installPart", "POST", {"place": "tool0"}, partId=1)
+    assert again.status_code == 400
+    plugin.trackingService.readOnly = True
+    assert (
+        call(plugin, "removePart", "POST", {"to": "stock"}, partId=1).status_code == 409
+    )
+
+
+def test_install_remove_and_delete_through_the_api(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    call(plugin, "createPart", "POST", {"name": "Spare"})
+
+    installed = call(
+        plugin, "installPart", "POST", {"place": "tool0", "replaces": 1}, partId=2
+    ).get_json()
+    assert [part["status"] for part in installed["parts"]] == ["retired", "installed"]
+    removed = call(plugin, "removePart", "POST", {"to": "stock"}, partId=2).get_json()
+    assert removed["parts"][1]["status"] == "stock"
+    deleted = call(plugin, "deletePart", "DELETE", partId=1).get_json()
+    assert [part["id"] for part in deleted["parts"]] == [2]
+
+
+def test_done_with_a_part_swap_through_the_api(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    call(
+        plugin,
+        "createTask",
+        "POST",
+        {"name": "Swap", "counter": "part:1:extrusion", "interval": 1000},
+    )
+
+    response = call(
+        plugin,
+        "markTaskDone",
+        "POST",
+        {"note": "", "swap": {"out": 1, "in": "new"}},
+        taskId=1,
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["tasks"][0]["counter"] == "part:2:extrusion"
+    entry = call(plugin, "getLog").get_json()["log"][0]
+    assert entry["partSwap"]["in"] == {"id": 2, "name": "Nozzle"}
+    bad = call(
+        plugin, "markTaskDone", "POST", {"swap": {"out": 1, "in": "new"}}, taskId=1
+    )
+    assert (bad.status_code, bad.get_json()) == (
+        400,
+        {"errors": ["The replaced part is not installed"]},
+    )
+
+
+def test_the_counters_carry_the_part_totals(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    call(plugin, "createPart", "POST", {"name": "Nozzle", "place": "tool0"})
+    plugin.trackingService.values = {
+        **plugin.trackingService.values,
+        "extrusion": [VALUES["extrusion"][0] + 50.0],
+    }
+
+    plugin.push_counters(plugin.trackingService.getCounters(), None)
+
+    message = plugin._plugin_manager.send_plugin_message.call_args.args[1]
+    assert message["partMetrics"]["1"]["extrusion"] == 50.0
+
+
+def test_the_build_plate_check_is_read_and_its_warning_dismissed(tmp_path):
+    from octoprint_MaintenanceManagerProPlus.services.BuildPlateService import (
+        BuildPlateService,
+    )
+
+    plugin = make_part_plugin(tmp_path)
+    assert call(plugin, "getBuildPlate").get_json() == {"buildPlate": None}
+
+    plugin.buildPlateService = BuildPlateService(
+        plugin, plugin.partService, plugin.trackingService, str(tmp_path)
+    )
+    plugin._settings.values["buildPlateMode"] = "swap"
+    plugin.buildPlateService._state["mismatch"] = {"expected": {"id": 2}}
+
+    body = call(plugin, "getBuildPlate").get_json()["buildPlate"]
+    assert body["mode"] == "swap"
+    assert body["mismatch"] == {"expected": {"id": 2}}
+    assert "Textured PEI Plate" in body["knownBedTypes"]
+
+    body = call(plugin, "dismissBuildPlate", "POST").get_json()["buildPlate"]
+    assert body["mismatch"] is None
+
+
+def test_only_managers_dismiss_the_build_plate_warning(tmp_path):
+    plugin = make_part_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "dismissBuildPlate", "POST").status_code == 403
+
+
+def test_parts_carry_their_plate_types(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+
+    response = call(
+        plugin,
+        "createPart",
+        "POST",
+        {"name": "Satin", "bedTypes": ["Textured PEI Plate", " Satin "]},
+    )
+
+    body = response.get_json()
+    assert body["parts"][0]["bedTypes"] == ["Textured PEI Plate", "Satin"]
+    assert "Cool Plate" in body["knownBedTypes"]
+
+
+# ~~ guides
+
+
+def make_guide_plugin(tmp_path, canManage=True):
+    from octoprint_MaintenanceManagerProPlus.services.GuideService import GuideService
+
+    plugin = make_part_plugin(tmp_path, canManage=canManage)
+    plugin.taskService._guides = lambda: plugin.guideService
+    plugin.guideService = GuideService(
+        plugin,
+        plugin.partService._database,
+        plugin.taskService,
+        plugin.partService,
+    )
+    plugin.guideService.initialize()
+    return plugin
+
+
+CLEAN_TASK = {"name": "Clean the bed", "intervalDays": 30}
+MANUAL = {"title": "Hotend manual", "url": "example.com/hotend.pdf", "kind": "manual"}
+
+
+def test_guides_are_added_listed_and_pushed(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    response = call(plugin, "createGuide", "POST", MANUAL)
+
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["id"] == 1
+    assert body["kinds"] == ["maintenance", "support", "manual", "video", "other"]
+    assert body["guides"] == [
+        {
+            "id": 1,
+            "title": "Hotend manual",
+            "url": "https://example.com/hotend.pdf",
+            "kind": "manual",
+            "notes": "",
+            "notesDelta": "",
+            "notesHtml": "",
+        }
+    ]
+    messages = [
+        args.args[1] for args in plugin._plugin_manager.send_plugin_message.call_args_list
+    ]
+    assert {"guides": body["guides"]} in messages
+    assert call(plugin, "getGuides").get_json()["guides"] == body["guides"]
+
+
+def test_an_unsafe_guide_link_gets_400(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    response = call(
+        plugin, "createGuide", "POST", {"title": "x", "url": "javascript:alert(1)"}
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["errors"] == ["The link must be a web or mail address"]
+
+
+def test_changing_guides_needs_the_manage_permission(tmp_path):
+    plugin = make_guide_plugin(tmp_path, canManage=False)
+
+    assert call(plugin, "createGuide", "POST", MANUAL).status_code == 403
+    assert call(plugin, "updateGuide", "PUT", MANUAL, guideId=1).status_code == 403
+    assert call(plugin, "deleteGuide", "DELETE", guideId=1).status_code == 403
+    assert call(plugin, "getGuides").status_code == 200
+
+
+def test_a_missing_guide_gets_404(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    assert call(plugin, "updateGuide", "PUT", MANUAL, guideId=7).status_code == 404
+    assert call(plugin, "deleteGuide", "DELETE", guideId=7).status_code == 404
+
+
+def test_guides_answer_503_before_they_are_loaded(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+    plugin.guideService.loaded = False
+
+    assert call(plugin, "getGuides").status_code == 503
+
+
+def test_tasks_and_parts_link_to_guides_and_lose_a_deleted_one(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+    call(plugin, "createGuide", "POST", MANUAL)
+    call(plugin, "createGuide", "POST", {**MANUAL, "title": "Video", "kind": "video"})
+
+    task = call(plugin, "createTask", "POST", {**CLEAN_TASK, "guides": [2, 1]})
+    assert task.status_code == 201
+    assert task.get_json()["tasks"][0]["guides"] == [2, 1]
+    part = call(plugin, "createPart", "POST", {"name": "Nozzle", "guides": [1]})
+    assert part.get_json()["parts"][0]["guides"] == [1]
+
+    # A change that does not send the guides keeps them.
+    response = call(plugin, "updateTask", "PUT", CLEAN_TASK, taskId=1)
+    assert response.get_json()["tasks"][0]["guides"] == [2, 1]
+
+    response = call(plugin, "deleteGuide", "DELETE", guideId=1)
+
+    assert response.status_code == 200
+    assert [guide["id"] for guide in response.get_json()["guides"]] == [2]
+    assert call(plugin, "getTasks").get_json()["tasks"][0]["guides"] == [2]
+    assert call(plugin, "getParts").get_json()["parts"][0]["guides"] == []
+
+
+def test_a_task_or_part_with_an_unknown_guide_gets_400(tmp_path):
+    plugin = make_guide_plugin(tmp_path)
+
+    task = call(plugin, "createTask", "POST", {**CLEAN_TASK, "guides": [5]})
+    part = call(plugin, "createPart", "POST", {"name": "Nozzle", "guides": [5]})
+
+    assert task.status_code == 400
+    assert task.get_json()["errors"] == ["Unknown guide: 5"]
+    assert part.status_code == 400
+    assert part.get_json()["errors"] == ["Unknown guide: 5"]

@@ -5,6 +5,11 @@ import re
 # OctoPrint's heater names; other keys ("time", custom sensors) are not heaters.
 HEATER_NAME = re.compile(r"^(bed|chamber|tool\d+)$")
 
+# Where an update comes from: OctoPrint's temperature updates, or the chamber heater
+# read by the plugin itself (a Klipper heater or the Panda Breath plugin).
+SOURCE_PRINTER = "printer"
+SOURCE_CHAMBER = "chamber"
+
 
 def profileHeaters(profile):
     """The heaters a printer profile declares, as OctoPrint's temperature tab shows them.
@@ -42,9 +47,9 @@ def isHeaterOn(values):
 class HeaterTime:
     """Seconds each heater had a target above zero, by OctoPrint heater name.
 
-    The time between two updates counts for every heater that was on at the
-    earlier one. An update without heaters, as OctoPrint sends on disconnect,
-    closes all intervals.
+    The time between two updates of a source counts for every heater that was on
+    at its earlier one. An update without heaters, as OctoPrint sends on disconnect,
+    closes all intervals of that source.
     """
 
     # Longest interval that counts in full; the heater state in a longer gap is unknown.
@@ -52,10 +57,10 @@ class HeaterTime:
 
     def __init__(self, totals=None):
         self._totals = {name: float(seconds) for name, seconds in (totals or {}).items()}
-        # (timestamp, names of the heaters that were on) of the last update
-        self._last = None
+        # Per source: (timestamp, names of the heaters that were on) of its last update
+        self._last = {}
 
-    def update(self, data, timestamp):
+    def update(self, data, timestamp, source=SOURCE_PRINTER):
         """Adds the time since the last update; timestamp must come from a monotonic clock."""
         heaters = {
             name: values
@@ -65,14 +70,15 @@ class HeaterTime:
         for name in heaters:
             self._totals.setdefault(name, 0.0)
 
-        if self._last is not None:
-            lastTime, lastOn = self._last
+        last = self._last.get(source)
+        if last is not None:
+            lastTime, lastOn = last
             elapsed = min(max(0.0, timestamp - lastTime), self.MAX_GAP)
             for name in lastOn:
                 self._totals[name] += elapsed
 
         on = {name for name, values in heaters.items() if isHeaterOn(values)}
-        self._last = (timestamp, on)
+        self._last[source] = (timestamp, on)
 
     def totals(self):
         """Seconds per heater, including heaters that were reported but never on."""

@@ -135,6 +135,70 @@
     font-size: 90%;
 }
 
+.mmpp-task-parts {
+    display: block;
+    font-size: 90%;
+}
+
+/* Part lists of the task and done dialogs: quantity, name, part number or link. */
+.mmpp-part-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.mmpp-part-row .input-append,
+.mmpp-part-row input,
+.mmpp-part-row .btn {
+    margin-bottom: 0;
+}
+
+.mmpp-part-row input.mmpp-part-used {
+    margin-top: 0;
+}
+
+.mmpp-part-row input.mmpp-part-quantity {
+    width: 40px;
+}
+
+.mmpp-part-row input.mmpp-part-name {
+    flex: 2 1 0;
+    min-width: 0;
+}
+
+.mmpp-part-row input.mmpp-part-ref {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* Room for name and part number side by side; small screens keep the full-width dialog. */
+@media (min-width: 768px) {
+    #mmpp_task_dialog,
+    #mmpp_done_dialog,
+    #mmpp_part_dialog {
+        width: 700px;
+        margin-left: -350px;
+    }
+}
+
+.mmpp-part-items {
+    margin: 0;
+}
+
+.mmpp-part-items a,
+.mmpp-part-items .muted {
+    margin-left: 4px;
+    overflow-wrap: anywhere;
+}
+
+/* Parts used under the history amounts: a link as an icon, a part number on hover. */
+.mmpp-history-parts {
+    display: block;
+    font-size: 90%;
+    white-space: normal;
+}
+
 /* One part per trigger: label and amount above a full-width bar. */
 /* Name and date | progress bars, taking the rest | buttons. */
 .mmpp-task-table .mmpp-task-name {
@@ -149,11 +213,11 @@
     margin-top: 6px;
 }
 
+/* A long counter name wraps, so the task column keeps its width. */
 .mmpp-task-part-head {
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    white-space: nowrap;
 }
 
 .mmpp-task-part .progress {
@@ -197,17 +261,49 @@
 
 .mmpp-history-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 8px 12px;
     margin-bottom: 8px;
 }
 
-.mmpp-history-toolbar label {
+.mmpp-history-filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mmpp-history-toolbar label,
+.mmpp-history-pager label {
     margin: 0;
 }
 
-.mmpp-history-toolbar select {
+.mmpp-history-toolbar select,
+.mmpp-history-toolbar input,
+.mmpp-history-pager select {
     margin: 0;
+}
+
+/* The export menu sits at the right end of the toolbar. */
+.mmpp-history-export {
+    margin-left: auto;
+}
+
+/* Who marked it done, under the date. */
+.mmpp-history-user {
+    display: block;
+    font-size: 90%;
+    white-space: nowrap;
+}
+
+.mmpp-history-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Schedule: a month grid with one chip per entry. */
@@ -378,8 +474,141 @@
     max-width: 320px;
 }
 
-.mmpp-schedule-notes {
-    white-space: pre-line;
+/* Formatted notes as shown: compact paragraphs and lists, links readable on any theme. */
+.mmpp-note-html p {
+    margin: 0 0 4px;
+}
+
+.mmpp-note-html ul,
+.mmpp-note-html ol {
+    margin: 0 0 4px 1.5em;
+}
+
+.mmpp-note-html a {
+    text-decoration: underline;
+}
+
+/* Note editor. The snow theme hardcodes a light palette; inherit from the dialog instead,
+   so it reads on light and dark themes alike. Other plugins ship their own snow
+   stylesheet into the same bundle, hence !important where colours are set. */
+.mmpp-note-editor {
+    max-width: 420px;
+}
+
+.mmpp-note-editor .ql-toolbar.ql-snow,
+.mmpp-note-editor .ql-container.ql-snow {
+    border-color: rgba(128, 128, 128, 0.35) !important;
+}
+
+.mmpp-note-editor .ql-toolbar.ql-snow {
+    border-radius: 4px 4px 0 0;
+}
+
+.mmpp-note-editor .ql-container.ql-snow {
+    border-radius: 0 0 4px 4px;
+    font-family: inherit;
+    font-size: inherit;
+}
+
+.mmpp-note-editor .ql-container.ql-snow,
+.mmpp-note-editor .ql-editor {
+    background-color: transparent !important;
+    color: inherit !important;
+}
+
+.mmpp-note-editor .ql-editor {
+    min-height: 80px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.mmpp-note-editor .ql-editor.ql-blank::before {
+    color: inherit;
+    opacity: 0.55;
+}
+
+.mmpp-note-editor .ql-snow .ql-stroke,
+.mmpp-note-editor .ql-snow .ql-stroke-miter {
+    stroke: currentColor !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-fill,
+.mmpp-note-editor .ql-snow .ql-stroke.ql-fill {
+    fill: currentColor !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-empty {
+    fill: none !important;
+}
+
+.mmpp-note-editor .ql-snow .ql-picker,
+.mmpp-note-editor .ql-snow .ql-picker-label {
+    color: inherit;
+}
+
+.mmpp-note-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label {
+    color: inherit;
+    border-color: rgba(128, 128, 128, 0.35);
+}
+
+/* Popovers overlap the text behind them, so they need a solid surface. */
+.mmpp-note-editor .ql-snow .ql-picker-options,
+.mmpp-note-editor .ql-snow .ql-tooltip {
+    background-color: #2b2f33;
+    color: #e6e6e6;
+    border-color: rgba(128, 128, 128, 0.35);
+    box-shadow: 0 5px 10px rgba(0, 0, 0, 0.35);
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip input[type="text"] {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    border-color: rgba(128, 128, 128, 0.35);
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip a,
+.mmpp-note-editor .ql-snow .ql-tooltip a.ql-preview {
+    color: #74b8ff;
+}
+
+.mmpp-note-editor .ql-snow .ql-tooltip a.ql-action::after {
+    border-right-color: rgba(128, 128, 128, 0.35);
+}
+
+/* The snow accent is too dark on a dark surface. */
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-item:hover,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-item.ql-selected {
+    color: #74b8ff;
+}
+
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke-miter,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label:hover .ql-stroke,
+.mmpp-note-editor .ql-snow.ql-toolbar .ql-picker-label.ql-active .ql-stroke {
+    stroke: #74b8ff !important;
+}
+
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button:focus .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button:hover .ql-stroke.ql-fill,
+.mmpp-note-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke.ql-fill {
+    fill: #74b8ff !important;
+}
+
+/* Swatches keep their literal colours; only the selection outline is themed. */
+.mmpp-note-editor .ql-toolbar.ql-snow .ql-color-picker .ql-picker-item.ql-selected,
+.mmpp-note-editor .ql-toolbar.ql-snow .ql-color-picker .ql-picker-item:hover {
+    border-color: #74b8ff;
 }
 
 /* Narrow screens: chips shrink to their icon. */
@@ -465,6 +694,13 @@
     table-layout: auto;
 }
 
+/* Property choices grow with long texts (chamber heater names) instead of cutting them. */
+.mmpp-setup select.mmpp-setup-property {
+    width: auto;
+    min-width: 270px;
+    max-width: 100%;
+}
+
 .mmpp-setup .mmpp-setup-table label.mmpp-setup-counter {
     margin-bottom: 4px;
 }
@@ -475,4 +711,384 @@
 
 .mmpp-setup .mmpp-setup-table .mmpp-setup-unavailable {
     opacity: 0.6;
+}
+
+/* Air filters: switch and running mark in the counter table. */
+.mmpp-counter-table .mmpp-filter-switch {
+    margin-left: 6px;
+    padding: 0 5px;
+    vertical-align: baseline;
+}
+
+.mmpp-tab .mmpp-counter-table .mmpp-filter-switch.active {
+    color: #fff;
+    background: #2e7d32;
+    border-color: #2e7d32;
+    background-image: none;
+}
+
+.mmpp-counter-table .mmpp-filter-running {
+    margin-left: 6px;
+    color: #2e7d32;
+    font-size: 85%;
+}
+
+/* Air filters in the printer setup: buttons beside the counter, suggestions, editor. */
+.mmpp-setup .mmpp-setup-counter-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.mmpp-setup .mmpp-setup-filter-actions {
+    white-space: nowrap;
+}
+
+.mmpp-setup .mmpp-setup-suggestion {
+    margin: 4px 0;
+}
+
+.mmpp-setup .mmpp-setup-suggestion .btn {
+    margin-left: 6px;
+}
+
+.mmpp-setup .mmpp-setup-add-filter {
+    margin-top: 6px;
+}
+
+.mmpp-setup .mmpp-filter-editor {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 4px;
+    padding: 0 12px 4px;
+    margin-top: 12px;
+}
+
+/* Maintenance mode: a bar above the sub-tabs and a wrench in the navbar. */
+.mmpp-tab .mmpp-maintenance-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 4px 4px 4px 10px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 4px;
+}
+
+.mmpp-tab .mmpp-maintenance-bar .mmpp-maintenance-text {
+    flex: 1;
+}
+
+.mmpp-tab .mmpp-maintenance-bar .mmpp-maintenance-since {
+    opacity: 0.8;
+}
+
+/* Its own colour pair, so it reads the same under dark themes. */
+.mmpp-tab .mmpp-maintenance-bar.mmpp-maintenance-on {
+    background-color: #2f6f9f;
+    border-color: #2f6f9f;
+    color: #fff;
+}
+
+.mmpp-tab .mmpp-maintenance-bar.mmpp-maintenance-on i {
+    color: #fff;
+}
+
+.mmpp-maintenance-icon {
+    margin-left: 4px;
+    color: #3a87ad;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-maintenance-state {
+    display: block;
+    padding: 3px 20px;
+    white-space: nowrap;
+    color: #3a87ad;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-maintenance-since {
+    display: block;
+    color: #999;
+    font-size: 90%;
+}
+
+/* Parts sub-tab: number, name and part number, where it is, its totals. */
+.mmpp-parts-toolbar {
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+}
+
+.mmpp-parts-toolbar label,
+.mmpp-parts-toolbar select {
+    margin: 0;
+}
+
+/* The button keeps to the right, the filter to the left. */
+.mmpp-parts-toolbar .btn {
+    margin-left: auto;
+}
+
+.mmpp-part-table td {
+    vertical-align: middle;
+}
+
+.mmpp-part-table .mmpp-part-number {
+    margin-right: 2px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+}
+
+.mmpp-part-table .mmpp-part-title {
+    font-weight: bold;
+}
+
+/* Two rows of buttons, so long counters keep the table inside the tab. */
+.mmpp-part-table .mmpp-task-actions {
+    width: 92px;
+    white-space: normal;
+}
+
+.mmpp-part-table .mmpp-task-actions .btn {
+    margin: 2px 0;
+}
+
+/* The place of each further installed piece, one below the other. */
+.mmpp-part-more-place {
+    display: block;
+}
+
+.mmpp-part-more-place + .mmpp-part-more-place {
+    margin-top: 6px;
+}
+
+.mmpp-part-table .mmpp-part-quantity-badge {
+    margin-right: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* A group of equal spares: its name opens the entries, set in below it. */
+.mmpp-part-table .mmpp-part-group-toggle {
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    text-decoration: none;
+}
+
+.mmpp-part-table .mmpp-part-group-toggle:hover .mmpp-part-title,
+.mmpp-part-table .mmpp-part-group-toggle:focus .mmpp-part-title {
+    text-decoration: underline;
+}
+
+.mmpp-part-table .mmpp-part-group-toggle .fas {
+    width: 1em;
+    font-size: 80%;
+}
+
+.mmpp-part-table tr.mmpp-part-member > td.mmpp-part-name {
+    padding-left: 24px;
+}
+
+/* One line; the full part number or link and the plate types show on hover. */
+.mmpp-part-table .mmpp-part-plate,
+.mmpp-part-table .mmpp-part-ref,
+.mmpp-part-table .mmpp-part-purchase {
+    display: block;
+    max-width: 260px;
+    overflow: hidden;
+    font-size: 90%;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mmpp-part-table .mmpp-part-where {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-wear,
+.mmpp-part-table .mmpp-part-spares {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-since {
+    white-space: nowrap;
+}
+
+.mmpp-part-table .mmpp-part-status {
+    margin-right: 2px;
+    font-weight: normal;
+}
+
+.mmpp-part-table .mmpp-part-metrics {
+    font-size: 90%;
+    white-space: nowrap;
+}
+
+.mmpp-part-table .mmpp-part-value {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Install history of a part: a link under its status, a table below its row. */
+.mmpp-part-table .mmpp-part-history-toggle {
+    display: inline-block;
+    padding: 0;
+    margin-top: 4px;
+    font-size: 90%;
+}
+
+.mmpp-part-table .mmpp-part-history-toggle .fas {
+    width: 1em;
+    font-size: 80%;
+}
+
+.mmpp-part-table tr.mmpp-part-history-row > td {
+    padding-top: 0;
+    border-top: none;
+}
+
+/* Tinted, not a fixed light colour, so dark themes keep their background. */
+/* Scrolls sideways rather than spill out of a narrow tab. */
+.mmpp-part-history {
+    overflow-x: auto;
+    padding: 4px 6px;
+    font-size: 90%;
+    background: rgba(128, 128, 128, 0.08);
+    border: 1px solid rgba(128, 128, 128, 0.25);
+    border-radius: 4px;
+}
+
+.mmpp-tab .mmpp-part-history .table {
+    margin-bottom: 4px;
+    background: transparent;
+    table-layout: auto;
+}
+
+.mmpp-part-history th {
+    font-weight: normal;
+    opacity: 0.75;
+}
+
+.mmpp-part-history .mmpp-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.mmpp-part-history .mmpp-nowrap {
+    white-space: nowrap;
+}
+
+.mmpp-part-history tr.mmpp-part-history-total td {
+    font-weight: bold;
+}
+
+.mmpp-part-history p {
+    margin: 0;
+    font-size: 90%;
+}
+
+/* Retired parts read dimmed, in light and dark themes alike. */
+.mmpp-part-table tr.mmpp-part-retired td {
+    opacity: 0.65;
+}
+
+.mmpp-history-swap {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-swap select {
+    margin-bottom: 0;
+}
+
+.mmpp-swap-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.mmpp-swap-details label {
+    margin: 0;
+}
+
+/* Plate types of a build plate: two columns of checkboxes. */
+.mmpp-part-plate-types .controls > .checkbox {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 48%;
+    margin-right: 0;
+}
+
+/* Guide links of tasks, parts, dialogs and alerts; colours come from the theme. */
+.mmpp-guide-links {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-guide-links:empty {
+    display: none;
+}
+
+.mmpp-guide-link {
+    display: inline-block;
+    max-width: 100%;
+    margin-right: 10px;
+}
+
+.mmpp-done-guides {
+    padding-top: 5px;
+}
+
+.mmpp-guide-choices {
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.mmpp-guide-choices .checkbox {
+    margin-bottom: 2px;
+}
+
+.mmpp-guide-table .mmpp-guide-title a {
+    word-break: break-word;
+}
+
+.mmpp-guide-table .mmpp-guide-usage > span {
+    display: block;
+    font-size: 90%;
+}
+
+.mmpp-guide-table .mmpp-task-actions {
+    white-space: nowrap;
+}
+
+/* Database: navbar icon and menu notice, settings state line. */
+.mmpp-database-icon {
+    margin-left: 4px;
+    color: #b94a48;
+}
+
+.mmpp-navbar-menu .mmpp-navbar-database-state {
+    display: block;
+    max-width: 320px;
+    padding: 3px 20px;
+    white-space: normal;
+    color: #b94a48;
+}
+
+.mmpp-database-state {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-bottom: 10px;
+}
+
+.mmpp-database-instances .mmpp-database-host {
+    word-break: break-all;
+}
+
+.mmpp-database-test {
+    margin: 8px 0 0;
 }

@@ -187,11 +187,16 @@ def test_done_restarts_both_intervals_and_logs(make_service, tracking, clock):
             "taskName": "Nozzle",
             "doneAt": datetime.fromtimestamp(NOW + 10 * DAY),
             "note": "swapped",
+            "noteDelta": "",
+            "noteHtml": "",
+            "parts": [],
             "counter": "heater:tool0",
             "counterUsed": 4000.0,
             "secondsUsed": 10 * DAY,
             "recurring": True,
             "counters": {"printTime": 9000},
+            "partSwap": None,
+            "user": None,
         }
     ]
 
@@ -562,3 +567,86 @@ def test_counter_usage_counts_the_open_tasks(make_service):
     service.markDone(oneTime["id"], {}, payload)
 
     assert service.counterUsage() == {"heater:tool0": 2}
+
+
+# ~~ a task on an air filter that ran before
+
+
+def test_a_task_can_start_with_what_its_counter_part_used_already(make_service, tracking):
+    tracking.counters["filterTime"] = {"1": 0}
+    service = make_service()
+
+    task = service.create(
+        {"name": "Replace HEPA", "counter": "filter:1", "interval": 100 * 3600.0},
+        used=95 * 3600.0,
+    )
+
+    state = service.states()[0]["state"]
+    assert task["reference"] == -95 * 3600.0
+    assert state["counter"]["used"] == 95 * 3600.0
+    assert state["status"] == "soon"
+    # Already soon when added: no alert for the user's own change.
+    assert task["alertedStatus"] == "soon"
+    assert service.checkAlerts() == []
+
+
+def test_a_used_amount_does_nothing_without_a_counter(make_service):
+    service = make_service()
+
+    task = service.create({"name": "Clean", "intervalDays": 7}, used=50.0)
+
+    assert task["reference"] == 0.0
+
+
+NOZZLE_PARTS = [
+    {"name": "Nozzle 0.4", "quantity": 1, "ref": "E3D-V6-04"},
+    {"name": "Thermal paste", "quantity": 0.5},
+]
+
+
+def test_a_task_keeps_its_parts(make_service):
+    service = make_service()
+    taskId = service.create(nozzle(parts=NOZZLE_PARTS))["id"]
+    cleaned = [
+        {"name": "Nozzle 0.4", "quantity": 1.0, "ref": "E3D-V6-04"},
+        {"name": "Thermal paste", "quantity": 0.5, "ref": ""},
+    ]
+    assert only(service)["parts"] == cleaned
+    assert only(make_service())["parts"] == cleaned
+
+    service.update(taskId, nozzle(parts=NOZZLE_PARTS[:1]))
+    assert only(service)["parts"] == cleaned[:1]
+    service.update(taskId, nozzle())
+    assert only(service)["parts"] == []
+
+
+def test_done_logs_the_task_parts_unless_told_otherwise(make_service):
+    service = make_service()
+    taskId = service.create(nozzle(parts=NOZZLE_PARTS))["id"]
+    taskParts = only(service)["parts"]
+
+    service.markDone(taskId, {}, payload)
+    service.markDone(taskId, {"parts": []}, payload)
+    used = [{"name": "Nozzle 0.6", "quantity": 2, "ref": "https://example.com/n"}]
+    service.markDone(taskId, {"parts": used}, payload)
+
+    log = service.log()
+    assert [entry["parts"] for entry in reversed(log)] == [
+        taskParts,
+        [],
+        [{"name": "Nozzle 0.6", "quantity": 2.0, "ref": "https://example.com/n"}],
+    ]
+    # What was used that time leaves the task's own list as it is.
+    assert only(service)["parts"] == taskParts
+
+
+def test_done_with_wrong_parts_changes_nothing(make_service):
+    service = make_service()
+    taskId = service.create(nozzle(parts=NOZZLE_PARTS))["id"]
+    since = only(service)["since"]
+
+    with pytest.raises(TaskValidationError):
+        service.markDone(taskId, {"parts": [{"name": ""}]}, payload)
+
+    assert service.log() == []
+    assert only(service)["since"] == since

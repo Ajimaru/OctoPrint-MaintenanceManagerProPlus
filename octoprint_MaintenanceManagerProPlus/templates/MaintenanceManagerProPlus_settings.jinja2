@@ -11,6 +11,9 @@
     <li>
         <a href="#mmpp_settings_tab_mqtt" data-toggle="tab">{{ _("MQTT") }}</a>
     </li>
+    <li>
+        <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Database") }}</a>
+    </li>
 </ul>
 
 <div class="tab-content">
@@ -47,16 +50,65 @@
                 <div class="control-group">
                     <label class="control-label" data-bind="text: title"></label>
                     <div class="controls">
-                        <select class="input-xlarge"
+                        <select class="input-xlarge mmpp-setup-property"
                                 data-bind="options: choices, optionsText: 'text', optionsValue: 'value', value: value">
                         </select>
                         <span class="help-inline mmpp-setup-note"
                               data-bind="visible: source, text: source"></span>
+                        <div class="mmpp-setup-note"
+                             data-bind="visible: hint, text: hint"></div>
+                    </div>
+                </div>
+                <!-- /ko -->
+                <!-- ko foreach: profileRows -->
+                <div class="control-group">
+                    <label class="control-label" data-bind="text: title"></label>
+                    <div class="controls">
+                        <select class="input-xlarge mmpp-setup-property"
+                                disabled
+                                data-bind="options: [text]"></select>
+                        <span class="help-inline mmpp-setup-note"
+                              data-bind="text: source, css: {'text-warning': conflict}"></span>
                     </div>
                 </div>
                 <!-- /ko -->
             </form>
-            <span class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads, heated bed and chamber heater come from the printer profile (Printer Profiles in the settings).") }}</span>
+            <span class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads and the heated bed come from the printer profile (Printer Profiles in the settings). External chamber heater names the device; Counted chamber heater picks the heater whose on-time counts, often that same device: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.") }}</span>
+
+            <h5 class="mmpp-setup-section">{{ _("Build plate") }}</h5>
+            <form class="form-horizontal">
+                <div class="control-group">
+                    <label class="control-label"
+                           for="mmpp_build_plate_mode">{{ _("Detection") }}</label>
+                    <div class="controls">
+                        <select id="mmpp_build_plate_mode"
+                                class="input-xlarge mmpp-setup-property"
+                                data-bind="options: buildPlateModes, optionsText: 'text', optionsValue: 'value', value: buildPlateMode">
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group"
+                     data-bind="visible: buildPlateMode() !== 'off'">
+                    <div class="controls">
+                        <label class="checkbox">
+                            <input type="checkbox"
+                                   data-bind="checked: buildPlateSlicerType">
+                            {{ _("Use the plate type of the slicer (OrcaSlicer, Bambu Studio)") }}
+                        </label>
+                    </div>
+                </div>
+                <div class="control-group">
+                    <label class="control-label">{{ _("Installed") }}</label>
+                    <div class="controls">
+                        <span class="help-inline mmpp-build-plate-installed"
+                              data-bind="text: buildPlate().installed"></span>
+                        <div class="mmpp-setup-note"
+                             data-bind="visible: buildPlate().last, text: buildPlate().last">
+                        </div>
+                    </div>
+                </div>
+            </form>
+            <span class="help-block">{{ _("Build plates are parts with the slicer plate types they stand for, installed at the bed (Maintenance tab, Parts). At each print start the print file says which plate it was sliced for: the slicer's plate type wins, the mark mmpp_plate from a custom start G-code or the notes picks among plates of one type and stands in for slicers without plate types. Swapped automatically, the print already counts for the new plate.") }}</span>
 
             <h5 class="mmpp-setup-section">{{ _("Parts and counters") }}</h5>
             <table class="table table-condensed mmpp-setup-table">
@@ -77,22 +129,176 @@
                         <td class="mmpp-setup-note" data-bind="text: source"></td>
                         <td>
                             <!-- ko foreach: counters -->
-                            <label class="checkbox mmpp-setup-counter"
-                                   data-bind="css: {'mmpp-setup-unavailable': !available}">
-                                <input type="checkbox"
-                                       data-bind="checked: checked, enable: available">
-                                <span data-bind="text: label"></span>
-                                <span class="mmpp-setup-note"
-                                      data-bind="visible: note, text: note, css: {'text-warning': warn}"></span>
-                            </label>
+                            <div class="mmpp-setup-counter-line">
+                                <label class="checkbox mmpp-setup-counter"
+                                       data-bind="css: {'mmpp-setup-unavailable': !available}">
+                                    <input type="checkbox"
+                                           data-bind="checked: checked, enable: available">
+                                    <span data-bind="text: label"></span>
+                                    <span class="mmpp-setup-note"
+                                          data-bind="visible: note, text: note, css: {'text-warning': warn}"></span>
+                                </label>
+                                <!-- ko if: filter -->
+                                <span class="mmpp-setup-filter-actions">
+                                    <button type="button"
+                                            class="btn btn-mini"
+                                            title="{{ _('Edit') }}"
+                                            aria-label="{{ _('Edit') }}"
+                                            data-bind="click: $parents[1].editFilter">
+                                        <i class="fas fa-pencil"></i>
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-mini btn-danger"
+                                            title="{{ _('Delete') }}"
+                                            aria-label="{{ _('Delete') }}"
+                                            data-bind="click: $parents[1].deleteFilter">
+                                        <i class="fas fa-trash"></i>
+                                    </button>
+                                </span>
+                                <!-- /ko -->
+                            </div>
                             <!-- /ko -->
                             <span class="mmpp-setup-note"
                                   data-bind="visible: counters.length === 0, text: note"></span>
+                            <!-- ko if: filters -->
+                            <!-- ko foreach: $parent.suggestions -->
+                            <div class="mmpp-setup-suggestion">
+                                <span class="mmpp-setup-note">{{ _("Detected:") }}</span>
+                                <strong data-bind="text: name"></strong>
+                                <span class="mmpp-setup-note"
+                                      data-bind="text: text"></span>
+                                <button type="button"
+                                        class="btn btn-mini"
+                                        data-bind="click: $parents[1].addFilter">
+                                    <i class="fas fa-plus"></i> {{ _("Add") }}
+                                </button>
+                            </div>
+                            <!-- /ko -->
+                            <button type="button"
+                                    class="btn btn-small mmpp-setup-add-filter"
+                                    data-bind="click: $parent.addFilter, enable: !$parent.filterEditor.open()">
+                                <i class="fas fa-plus"></i> {{ _("Add air filter") }}
+                            </button>
+                            <!-- /ko -->
                         </td>
                     </tr>
                 </tbody>
             </table>
             <span class="help-block">{{ _("A counter that is off does not count and is left out of the navbar, the Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on again, it goes on from there. A task on a counter that is off waits on its days only. Part cooling and hotend fans count from the start, every other fan once switched on here. Changes apply when the settings are saved.") }}</span>
+            <span class="help-block">{{ _("Air filters count the hours their source runs. They are added, changed and deleted at once, without saving the settings.") }}</span>
+
+            <!-- ko with: filterEditor -->
+            <div class="mmpp-filter-editor" data-bind="visible: open">
+                <h5 class="mmpp-setup-section" data-bind="text: title"></h5>
+                <!-- ko foreach: errors -->
+                <div class="alert alert-error" role="alert" data-bind="text: $data">
+                </div>
+                <!-- /ko -->
+                <form class="form-horizontal" data-bind="submit: $parent.saveFilter">
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_name">{{ _("Name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_name"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   placeholder="{{ _('e.g. HEPA filter') }}"
+                                   data-bind="textInput: name">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_place">{{ _("Place") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_place"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   placeholder="{{ _('optional, e.g. in the lid') }}"
+                                   data-bind="textInput: place">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_source">{{ _("Runs") }}</label>
+                        <div class="controls">
+                            <select id="mmpp_filter_source"
+                                    class="input-xlarge"
+                                    data-bind="options: sourceOptions, optionsText: 'text', optionsValue: 'value', value: source">
+                            </select>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: needsRef">
+                        <label class="control-label" for="mmpp_filter_ref">
+                            <span data-bind="visible: source() === 'fan'">{{ _("Fan") }}</span>
+                            <span data-bind="visible: source() === 'heater'">{{ _("Heater") }}</span>
+                        </label>
+                        <div class="controls">
+                            <select id="mmpp_filter_ref"
+                                    class="input-xlarge"
+                                    data-bind="options: refOptions, optionsText: 'text', optionsValue: 'value', value: ref">
+                            </select>
+                        </div>
+                    </div>
+                    <!-- ko if: isNew -->
+                    <div class="control-group">
+                        <label class="control-label"
+                               for="mmpp_filter_replace">{{ _("Replace after") }}</label>
+                        <div class="controls">
+                            <div class="input-append">
+                                <input type="text"
+                                       id="mmpp_filter_replace"
+                                       class="input-small"
+                                       inputmode="decimal"
+                                       data-bind="textInput: replaceAfter">
+                                <span class="add-on" data-bind="text: unit"></span>
+                            </div>
+                            <span class="help-block">{{ _("Optional: adds a recurring maintenance task on this filter's run time. Done on that task means the filter was replaced.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: replaceAfter">
+                        <label class="control-label"
+                               for="mmpp_filter_ran">{{ _("Already ran") }}</label>
+                        <div class="controls">
+                            <div class="input-append">
+                                <input type="text"
+                                       id="mmpp_filter_ran"
+                                       class="input-small"
+                                       inputmode="decimal"
+                                       data-bind="textInput: alreadyRan">
+                                <span class="add-on" data-bind="text: unit"></span>
+                            </div>
+                            <span class="help-block">{{ _("How long the filter in place has run so far; the task counts it.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: replaceAfter">
+                        <label class="control-label"
+                               for="mmpp_filter_task">{{ _("Task name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   id="mmpp_filter_task"
+                                   class="input-xlarge"
+                                   maxlength="100"
+                                   data-bind="textInput: taskName, attr: {placeholder: taskPlaceholder}">
+                        </div>
+                    </div>
+                    <!-- /ko -->
+                    <div class="control-group">
+                        <div class="controls">
+                            <button type="submit"
+                                    class="btn btn-primary"
+                                    data-bind="enable: !saving()">
+                                <i class="fas fa-check"></i> {{ _("Save air filter") }}
+                            </button>
+                            <button type="button"
+                                    class="btn"
+                                    data-bind="click: $parent.cancelFilter">{{ _("Cancel") }}</button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <!-- /ko -->
         </div>
     </div>
 
@@ -109,13 +315,49 @@
                 </div>
             </div>
             <div class="control-group">
-                <label class="control-label">{{ _("Time format") }}</label>
+                <label class="control-label">{{ _("Distances") }}</label>
                 <div class="controls">
-                    <select class="input-medium"
-                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.timeFormat">
-                        <option value="dhms">1d 04h 05m 09s</option>
-                        <option value="hms">28:05:09</option>
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.distanceUnit">
+                        <option value="auto">{{ _("Automatic (mm, m, km)") }}</option>
+                        <option value="mm">mm</option>
+                        <option value="cm">cm</option>
+                        <option value="m">m</option>
+                        <option value="km">km</option>
                     </select>
+                    <span class="help-block">{{ _("Axes and motors.") }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Extrusion") }}</label>
+                <div class="controls">
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.extrusionUnit">
+                        <option value="auto">{{ _("Automatic (mm, m, km)") }}</option>
+                        <option value="mm">mm</option>
+                        <option value="cm">cm</option>
+                        <option value="m">m</option>
+                        <option value="km">km</option>
+                    </select>
+                </div>
+            </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Times") }}</label>
+                <div class="controls">
+                    <select class="input-large"
+                            data-bind="value: settings.plugins.MaintenanceManagerProPlus.timeUnit">
+                        <option value="dhms">{{ _("Automatic (1d 04h 05m 09s)") }}</option>
+                        <option value="hms">{{ _("Automatic (28:05:09)") }}</option>
+                        <option value="min">min</option>
+                        <option value="h">h</option>
+                        <option value="d">d</option>
+                    </select>
+                    <span class="help-block">{{ _("Print time, heaters, fans and air filters.") }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <div class="controls">
+                    <span class="help-block">{{ _("The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance tasks, where intervals are entered in them too. Automatic tasks use hours and metres. MQTT and Home Assistant keep seconds and millimetres.") }}</span>
                 </div>
             </div>
             <div class="control-group">
@@ -128,6 +370,16 @@
                         <option value="sunday">{{ _("Sunday") }}</option>
                     </select>
                     <span class="help-block">{{ _("In the schedule. By language follows the language OctoPrint is shown in.") }}</span>
+                </div>
+            </div>
+            <div class="control-group">
+                <label class="control-label">{{ _("Currency symbol") }}</label>
+                <div class="controls">
+                    <input type="text"
+                           class="input-mini"
+                           maxlength="5"
+                           data-bind="value: settings.plugins.MaintenanceManagerProPlus.currencySymbol">
+                    <span class="help-block">{{ _("Shown with part prices and part costs. The maintenance report sends it along with the costs of a print.") }}</span>
                 </div>
             </div>
         </form>
@@ -164,10 +416,196 @@
         {% set mqtt_texts = {
             "description": _("The counters, the task states and the alerts."),
             "interval": _("Only changed values are sent: while printing at most once per interval, at a pause or the end of a print at once. A task that becomes due soon or due goes out at once."),
-            "discovery": _("with print time, X/Y/Z axis, extruder, heater on-times, tracking start, due tasks, one sensor per task and an alert event.")
+            "discovery": _("with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament changes, heater on-times, fan and air filter run times, a switch per air filter run by hand, the maintenance mode switch, tracking start, due tasks, one sensor per task and an alert event."),
+            "commands": _("Only the maintenance mode and air filters switched by hand can be switched via MQTT: ON or OFF on their set topic. Everything else is read-only.")
         } %}
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}
         </form>
+    </div>
+    <div class="tab-pane" id="mmpp_settings_tab_database">
+        <div data-bind="with: database">
+            <div class="mmpp-database-state" role="status">
+                <span><strong>{{ _("In use:") }}</strong> <span data-bind="text: inUseText"></span></span>
+                <span data-bind="text: schemeText"></span>
+                <i class="fas fa-spinner fa-spin" data-bind="visible: loading"></i>
+            </div>
+            <div class="alert alert-error"
+                 role="alert"
+                 data-bind="visible: error, text: error"></div>
+            <div class="alert"
+                 role="alert"
+                 data-bind="visible: notice, css: {'alert-error': notice() && notice().level === 'error'}">
+                <strong data-bind="text: notice() ? notice().title : ''"></strong>
+                <span data-bind="text: notice() ? notice().text : ''"></span>
+            </div>
+            <div class="alert alert-info"
+                 role="status"
+                 data-bind="visible: restartRequired">
+                {{ _("The database settings changed. They apply after a restart of OctoPrint.") }}
+            </div>
+            <div class="alert"
+                 role="status"
+                 data-bind="visible: copyText, text: copyText, css: {'alert-success': !copyFailed(), 'alert-error': copyFailed}">
+            </div>
+
+            <form class="form-horizontal">
+                <div class="control-group">
+                    <label class="control-label">{{ _("Instance name") }}</label>
+                    <div class="controls">
+                        <input type="text"
+                               class="input-large"
+                               maxlength="191"
+                               data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.instanceName">
+                        <span class="help-block">{{ _("Names this OctoPrint in the database; each instance sharing an external database needs its own. Renaming it starts with empty counters, tasks and parts: the data stays under the old name.") }}</span>
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <label class="control-label">{{ _("Storage") }}</label>
+                    <div class="controls">
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_database_backend"
+                                   data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseUseExternal, checkedValue: false">
+                            {{ _("Local SQLite database (part of OctoPrint's backup)") }}
+                        </label>
+                        <label class="radio">
+                            <input type="radio"
+                                   name="mmpp_database_backend"
+                                   data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseUseExternal, checkedValue: true">
+                            {{ _("External MySQL or MariaDB database, shared by several OctoPrint instances") }}
+                        </label>
+                        <span class="help-block">{{ _("You are responsible for backups of an external database. A change applies after a restart of OctoPrint.") }}</span>
+                    </div>
+                </div>
+
+                <div data-bind="visible: useExternal">
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Host") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseHost">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Port") }}</label>
+                        <div class="controls">
+                            <input type="number"
+                                   class="input-mini"
+                                   min="1"
+                                   max="65535"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databasePort">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Database name") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseName">
+                            <span class="help-block">{{ _("Must exist on the server. The plugin's tables start with mmpp_, so it may be shared with other plugins.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("User") }}</label>
+                        <div class="controls">
+                            <input type="text"
+                                   class="input-large"
+                                   autocomplete="off"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databaseUser">
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <label class="control-label">{{ _("Password") }}</label>
+                        <div class="controls">
+                            <input type="password"
+                                   class="input-large"
+                                   autocomplete="new-password"
+                                   data-bind="value: $root.settings.plugins.MaintenanceManagerProPlus.databasePassword">
+                            <span class="help-block">{{ _("Only administrators see and change it.") }}</span>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <div class="controls">
+                            <button type="button"
+                                    class="btn"
+                                    data-bind="click: test, enable: !testing()">
+                                <i class="fas fa-plug"
+                                   data-bind="css: {'fa-spin': testing}"
+                                   aria-hidden="true"></i> {{ _("Test connection") }}
+                            </button>
+                            <div class="alert mmpp-database-test"
+                                 role="status"
+                                 data-bind="visible: testText, text: testText, css: {'alert-success': testOk, 'alert-error': !testOk()}">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <div class="controls">
+                            <label class="checkbox">
+                                <input type="checkbox"
+                                       data-bind="checked: $root.settings.plugins.MaintenanceManagerProPlus.databaseCopyOnStart">
+                                {{ _("Copy the local data into the external database at the next start") }}
+                            </label>
+                            <span class="help-block" data-bind="text: localText"></span>
+                            <span class="help-block">{{ _("Only if the external database holds no tasks, history, parts, guides or air filters of this instance name yet. The counters there are replaced. Copied rows get new numbers: Home Assistant entities of parts, air filters and tasks are made anew, and build plate marks with a part number (mmpp_plate = #12) must be changed to the new number.") }}</span>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <div data-bind="visible: upgradeAvailable() || dumpAvailable()">
+                <h5>{{ _("Scheme upgrade and backup") }}</h5>
+                <p class="help-block" data-bind="visible: upgradeAvailable">{{ _("The external database is not upgraded on its own, since other instances share it. Upgrade it here once the plugin is updated everywhere; a backup is downloaded first.") }}</p>
+                <button type="button"
+                        class="btn btn-warning"
+                        data-bind="visible: upgradeAvailable, click: upgrade, enable: canAdmin() && !upgrading()">
+                    <i class="fas fa-spinner fa-spin" data-bind="visible: upgrading"></i>
+                    {{ _("Upgrade database scheme") }}
+                </button>
+                <button type="button"
+                        class="btn"
+                        data-bind="visible: dumpAvailable, click: dump">
+                    <i class="fas fa-download"
+                       aria-hidden="true"></i> {{ _("Download SQL dump") }}
+                </button>
+                <span class="help-inline"
+                      data-bind="visible: upgradeAvailable() && !canAdmin()">{{ _("Only administrators can upgrade it.") }}</span>
+                <div class="alert alert-success"
+                     role="status"
+                     data-bind="visible: upgradeText, text: upgradeText"></div>
+                <div class="alert alert-error"
+                     role="alert"
+                     data-bind="visible: upgradeError, text: upgradeError"></div>
+            </div>
+
+            <div data-bind="visible: instances().length > 0">
+                <h5>{{ _("Instances using the external database") }}</h5>
+                <table class="table table-condensed mmpp-database-instances">
+                    <thead>
+                        <tr>
+                            <th>{{ _("Name") }}</th>
+                            <th>{{ _("Host") }}</th>
+                            <th>{{ _("Version") }}</th>
+                            <th>{{ _("Last seen") }}</th>
+                        </tr>
+                    </thead>
+                    <tbody data-bind="foreach: instances">
+                        <tr>
+                            <td>
+                                <span data-bind="text: name"></span>
+                                <span class="label label-info"
+                                      data-bind="visible: self">{{ _("this one") }}</span>
+                            </td>
+                            <td class="mmpp-database-host" data-bind="text: host"></td>
+                            <td data-bind="text: version"></td>
+                            <td data-bind="text: seen"></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 </div>

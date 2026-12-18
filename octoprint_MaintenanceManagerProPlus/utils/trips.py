@@ -8,7 +8,7 @@ KEYS = (JOB,) + TRIPS
 
 def core(snapshot):
     """The counters of a snapshot without its tracking start, as kept for a job or trip."""
-    return {
+    result = {
         "printTime": snapshot["printTime"],
         "axisX": snapshot["axisX"],
         "axisY": snapshot["axisY"],
@@ -16,28 +16,39 @@ def core(snapshot):
         "extrusion": list(snapshot["extrusion"]),
         "heaterTime": dict(snapshot["heaterTime"]),
         "fanTime": dict(snapshot.get("fanTime") or {}),
+        "motorTravel": dict(snapshot.get("motorTravel") or {}),
+        "filterTime": dict(snapshot.get("filterTime") or {}),
     }
+    if "toolChanges" in snapshot:
+        result["toolChanges"] = list(snapshot["toolChanges"])
+    if "filamentChanges" in snapshot:
+        result["filamentChanges"] = snapshot["filamentChanges"]
+    if "powerOnTime" in snapshot:
+        result["powerOnTime"] = snapshot["powerOnTime"]
+    if "prints" in snapshot:
+        result["prints"] = snapshot["prints"]
+    return result
 
 
 def difference(current, baseline):
     """What current counted since baseline, in the same form; nothing goes below zero.
 
-    A counter that baseline lacks (a heater, fan or extruder reported later) counts
-    from zero; one that current lacks (stored before it was counted) is left out.
+    A counter that baseline lacks (a heater, fan, motor, air filter or tool head added
+    later) counts from zero; one that current lacks (stored before it was counted) is
+    left out.
     """
     baseline = baseline or {}
-    baseExtrusion = baseline.get("extrusion") or []
+    baseExtrusion = baseline.get("extrusion")
     baseHeaters = baseline.get("heaterTime") or {}
     baseFans = baseline.get("fanTime") or {}
-    return {
+    baseMotors = baseline.get("motorTravel") or {}
+    baseFilters = baseline.get("filterTime") or {}
+    result = {
         "printTime": _minus(current["printTime"], baseline.get("printTime")),
         "axisX": _minus(current["axisX"], baseline.get("axisX")),
         "axisY": _minus(current["axisY"], baseline.get("axisY")),
         "axisZ": _minus(current["axisZ"], baseline.get("axisZ")),
-        "extrusion": [
-            _minus(mm, baseExtrusion[index] if index < len(baseExtrusion) else None)
-            for index, mm in enumerate(current["extrusion"])
-        ],
+        "extrusion": _listDifference(current["extrusion"], baseExtrusion),
         "heaterTime": {
             name: _minus(seconds, baseHeaters.get(name))
             for name, seconds in current["heaterTime"].items()
@@ -46,7 +57,30 @@ def difference(current, baseline):
             name: _minus(seconds, baseFans.get(name))
             for name, seconds in (current.get("fanTime") or {}).items()
         },
+        "motorTravel": {
+            name: _minus(mm, baseMotors.get(name))
+            for name, mm in (current.get("motorTravel") or {}).items()
+        },
+        "filterTime": {
+            name: _minus(seconds, baseFilters.get(name))
+            for name, seconds in (current.get("filterTime") or {}).items()
+        },
     }
+    if "toolChanges" in current:
+        result["toolChanges"] = _listDifference(
+            current["toolChanges"], baseline.get("toolChanges")
+        )
+    if "filamentChanges" in current:
+        result["filamentChanges"] = _minus(
+            current["filamentChanges"], baseline.get("filamentChanges")
+        )
+    if "powerOnTime" in current:
+        result["powerOnTime"] = _minus(
+            current["powerOnTime"], baseline.get("powerOnTime")
+        )
+    if "prints" in current:
+        result["prints"] = _minus(current["prints"], baseline.get("prints"))
+    return result
 
 
 def tripState(key, entry, current, trackingStarted):
@@ -83,3 +117,12 @@ def tripStates(trips, current, trackingStarted):
 
 def _minus(value, base):
     return max(value - (base or 0), 0)
+
+
+def _listDifference(values, base):
+    """Per tool head; a head the base lacks counts from zero."""
+    base = base or []
+    return [
+        _minus(value, base[index] if index < len(base) else None)
+        for index, value in enumerate(values)
+    ]

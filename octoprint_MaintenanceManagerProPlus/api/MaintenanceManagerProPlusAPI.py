@@ -1,9 +1,34 @@
 import math
+import re
+from datetime import datetime
 
 import flask
 import octoprint.plugin
+from flask_login import current_user
 from octoprint.access.permissions import Permissions
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    DatabaseUnavailable,
+    SchemeLocked,
+)
+from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+    FilterNotFound,
+    FilterNotManual,
+    FiltersReadOnly,
+)
+from octoprint_MaintenanceManagerProPlus.services.GuideService import (
+    GuideNotFound,
+    GuideValidationError,
+)
+from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
+    JobLoaded,
+)
+from octoprint_MaintenanceManagerProPlus.services.PartService import (
+    PartNotFound,
+    PartsReadOnly,
+    PartStateError,
+    PartValidationError,
+)
 from octoprint_MaintenanceManagerProPlus.services.TaskService import (
     TaskCompleted,
     TaskNotFound,
@@ -12,10 +37,28 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
 )
+from octoprint_MaintenanceManagerProPlus.utils.buildplate import KNOWN_BED_TYPES
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
+from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
+    FilterValidationError,
+    validateFilter,
+)
+from octoprint_MaintenanceManagerProPlus.utils.guides import KINDS
+from octoprint_MaintenanceManagerProPlus.utils.logexport import (
+    ExportValidationError,
+)
+from octoprint_MaintenanceManagerProPlus.utils.logexport import build as buildExport
+from octoprint_MaintenanceManagerProPlus.utils.logexport import validateExport
+from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
+from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
 LOG_LIMIT_DEFAULT = 100
 LOG_LIMIT_MAX = 500
+# Entries one history export holds at most.
+LOG_EXPORT_MAX = 10000
+LOG_QUERY_MAX = 200
+LOG_TASK_KEY_MAX = 300
 # The schedule asks for one month view at a time: six weeks at most.
 SCHEDULE_MAX_SPAN = 62 * 86400
 
@@ -41,12 +84,18 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         """The raw counters of a snapshot, a job or a trip."""
         return {
             "printTime": values["printTime"],
+            "powerOnTime": values.get("powerOnTime") or 0,
             "axisX": values["axisX"],
             "axisY": values["axisY"],
             "axisZ": values["axisZ"],
             "extrusion": list(values["extrusion"]),
+            "toolChanges": list(values.get("toolChanges") or []),
+            "filamentChanges": values.get("filamentChanges") or 0,
+            "prints": values.get("prints") or 0,
             "heaterTime": dict(values["heaterTime"]),
             "fanTime": dict(values.get("fanTime") or {}),
+            "motorTravel": dict(values.get("motorTravel") or {}),
+            "filterTime": dict(values.get("filterTime") or {}),
         }
 
     @classmethod
@@ -81,6 +130,10 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "since": timestamp(task["since"]),
             "durationMinutes": task["durationMinutes"],
             "notes": task["notes"],
+            "notesDelta": task["notesDelta"],
+            "notesHtml": task["notesHtml"],
+            "parts": task["parts"],
+            "guides": list(task.get("guides") or []),
             "recurring": task["recurring"],
             "completed": timestamp(task["completed"]),
             "alerts": task["alerts"],
@@ -110,11 +163,32 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             "taskName": entry["taskName"],
             "doneAt": timestamp(entry["doneAt"]),
             "note": entry["note"],
+            "noteDelta": entry["noteDelta"],
+            "noteHtml": entry["noteHtml"],
+            "parts": entry["parts"],
             "counter": entry["counter"],
             "counterUsed": entry["counterUsed"],
             "secondsUsed": entry["secondsUsed"],
             "recurring": entry["recurring"],
+            "partSwap": entry.get("partSwap"),
+            "user": entry.get("user"),
         }
+
+    @staticmethod
+    def maintenanceModePayload(state):
+        """The maintenance mode for the UI; since is the last switch, user who made it."""
+        if not state:
+            return {"active": False, "since": None, "user": None}
+        return {
+            "active": state["active"],
+            "since": timestamp(state["since"]),
+            "user": state["user"],
+        }
+
+    @staticmethod
+    def jobPayload(error):
+        """The job that keeps the maintenance mode off (a JobLoaded)."""
+        return {"printing": error.printing, "file": error.file}
 
     def tasksPayload(self, states):
         return [self.taskPayload(task) for task in states]
@@ -130,6 +204,17 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     def _canManage(self):
         return Permissions.PLUGIN_MAINTENANCEMANAGERPROPLUS_MANAGE.can()
+
+    @staticmethod
+    def _canUnload():
+        return Permissions.FILES_SELECT.can()
+
+    @staticmethod
+    def _currentUserName():
+        try:
+            return current_user.get_name()
+        except Exception:
+            return None
 
     def _requireManage(self):
         if not self._canManage():
@@ -169,25 +254,181 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         trackingService = getattr(self, "trackingService", None)
         counters = None
         trips = None
+        partMetrics = {}
         if trackingService is not None:
             values, states = trackingService.getCountersAndTrips()
             counters = self.countersPayload(values)
             trips = self.tripsPayload(states)
+            partMetrics = self.partMetrics(values)
         return flask.jsonify(
             {
                 "counters": counters,
                 "trips": trips,
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
+                "filters": self.filterInfo(),
+                "partMetrics": partMetrics,
+                "maintenanceMode": self.maintenanceModeInfo(),
+                "database": self.databaseStatusPayload(),
             }
         )
 
+    # ~~ database
+
+    @octoprint.plugin.BlueprintPlugin.errorhandler(DatabaseUnavailable)
+    def handleDatabaseUnavailable(self, error):
+        return flask.make_response(
+            flask.jsonify({"errors": [str(error)], "database": error.status}), 503
+        )
+
+    def _databaseManager(self):
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            flask.abort(503)
+        return manager
+
+    @octoprint.plugin.BlueprintPlugin.route("/database", methods=["GET"])
+    def getDatabase(self):
+        # Shown in the settings dialog, which needs the settings permission.
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        body = {
+            "database": self.databaseStatusPayload(),
+            "instances": [],
+            "local": None,
+            "canAdmin": Permissions.ADMIN.can(),
+        }
+        try:
+            body["instances"] = manager.knownInstances()
+        except Exception:
+            self._logger.exception("Could not read the instances of the database")
+        if manager.external:
+            body["local"] = manager.localSummary()
+        return flask.jsonify(body)
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/test", methods=["POST"])
+    def testDatabase(self):
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        data = flask.request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return self._errors(["The connection settings must be a JSON object"])
+        data = dict(data, databaseUseExternal=True)
+        settings = DatabaseSettings.fromDict(data)
+        if not isinstance(data.get("databasePassword"), str):
+            saved = DatabaseSettings.fromDict(self._databaseSettings())
+            if any(
+                getattr(settings, key) != getattr(saved, key)
+                for key in ("host", "port", "name", "user")
+            ):
+                return self._errors(["Enter the password for this database connection"])
+            settings.password = saved.password
+        return flask.jsonify(self._databaseManager().testConnection(settings))
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])
+    def upgradeDatabase(self):
+        # Changes the database of every instance that shares it.
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        try:
+            fromVersion, toVersion = manager.upgradeExternalScheme()
+        except SchemeLocked:
+            return self._errors(
+                ["Another instance is upgrading the database right now; try again later"],
+                409,
+            )
+        except DatabaseUnavailable:
+            raise
+        except ValueError as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Upgrading the external database failed")
+            return self._errors(
+                ["Upgrading the database failed, see the OctoPrint log"], 500
+            )
+        return flask.jsonify(
+            {
+                "from": fromVersion,
+                "to": toVersion,
+                "backup": manager.lastUpgradeBackup,
+                "database": self.databaseStatusPayload(),
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/dump", methods=["GET"])
+    def dumpDatabase(self):
+        # Holds the rows of every instance that shares the database.
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        try:
+            text = manager.dump()
+        except DatabaseUnavailable:
+            raise
+        except ValueError as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Dumping the external database failed")
+            return self._errors(["The database dump failed, see the OctoPrint log"], 500)
+        fileName = "MaintenanceManagerProPlus-%s-%s.sql" % (
+            manager.settings.name,
+            datetime.now().strftime("%Y%m%d-%H%M"),
+        )
+        response = flask.make_response(text)
+        response.headers["Content-Type"] = "application/sql; charset=utf-8"
+        response.headers["Content-Disposition"] = 'attachment; filename="%s"' % fileName
+        return response
+
+    # ~~ maintenance mode
+
+    @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["GET"])
+    def getMaintenanceMode(self):
+        return flask.jsonify(
+            {
+                "maintenanceMode": self.maintenanceModeInfo(),
+                "canManage": self._canManage(),
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["POST"])
+    def switchMaintenanceMode(self):
+        self._requireManage()
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return self._errors(["The maintenance mode is not ready yet"], 503)
+        data = flask.request.get_json(silent=True)
+        on = data.get("on") if isinstance(data, dict) else None
+        if not isinstance(on, bool):
+            return self._errors(["on must be true or false"])
+        unload = data.get("unload", False)
+        if not isinstance(unload, bool):
+            return self._errors(["unload must be true or false"])
+        if on and unload and not self._canUnload():
+            return self._errors(["You are not allowed to unload files"], 403)
+        try:
+            service.set(on, user=self._currentUserName(), unload=unload)
+        except JobLoaded as error:
+            return flask.make_response(
+                flask.jsonify({"errors": [str(error)], "job": self.jobPayload(error)}),
+                409,
+            )
+        except Exception:
+            self._logger.exception("Switching the maintenance mode failed")
+            return self._errors(["The maintenance mode could not be saved"], 500)
+        return flask.jsonify({"maintenanceMode": self.maintenanceModeInfo()})
+
     # ~~ printer setup
 
-    def _printerSetupResponse(self):
+    def _printerSetupPayload(self):
         taskService = getattr(self, "taskService", None)
         usage = taskService.counterUsage() if taskService is not None else {}
-        return flask.jsonify(self.setupService.payload(usage))
+        return {**self.setupService.payload(usage), "buildPlate": self.buildPlateInfo()}
+
+    def _printerSetupResponse(self, status=200, **extra):
+        body = {**self._printerSetupPayload(), **extra}
+        return flask.make_response(flask.jsonify(body), status)
 
     @octoprint.plugin.BlueprintPlugin.route("/printersetup", methods=["GET"])
     def getPrinterSetup(self):
@@ -210,6 +451,138 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             self._logger.exception("Detecting the printer setup failed")
             return self._errors(["Detecting the printer setup failed"], 500)
         return self._printerSetupResponse()
+
+    # ~~ air filters
+
+    READ_ONLY_MESSAGE = (
+        "The stored counters could not be read, so nothing is stored until "
+        "OctoPrint restarts"
+    )
+
+    def _filterServices(self):
+        """None when the air filters are ready, else the error response."""
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if (
+            getattr(self, "setupService", None) is None
+            or getattr(self, "airFilterService", None) is None
+        ):
+            return self._errors(["The air filters are not ready yet"], 503)
+        return None
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters", methods=["POST"])
+    def createFilter(self):
+        # Added in the settings dialog, which needs the settings permission.
+        error = self._filterServices()
+        if error is not None:
+            return error
+        try:
+            fields = validateFilter(
+                flask.request.get_json(silent=True),
+                self.setupService.filterChoices(),
+                isNew=True,
+            )
+        except FilterValidationError as invalid:
+            return self._errors(invalid.messages)
+        replaceAfter = fields["replaceAfterSeconds"]
+        if replaceAfter is not None and not self._canManage():
+            return self._errors(
+                ["Adding a replacement task needs the permission to manage maintenance"],
+                403,
+            )
+        try:
+            airFilter = self.airFilterService.create(fields)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except Exception:
+            self._logger.exception("Adding the air filter failed")
+            return self._errors(["The air filter could not be saved"], 500)
+        taskId = None
+        taskErrors = []
+        if replaceAfter is not None:
+            try:
+                task = self.taskService.create(
+                    {
+                        "name": fields["taskName"],
+                        "counter": filterKey(airFilter["id"]),
+                        "interval": replaceAfter,
+                        "recurring": True,
+                        "parts": [{"name": airFilter["name"], "quantity": 1}],
+                    },
+                    used=fields["alreadyRanSeconds"],
+                )
+            except TaskValidationError as invalid:
+                taskErrors = invalid.messages
+            except Exception:
+                self._logger.exception("Adding the replacement task failed")
+                taskErrors = ["The replacement task could not be saved"]
+            else:
+                taskId = task["id"]
+                self.push_tasks(
+                    self.taskService.changedStates(force=True), immediate=True
+                )
+        return self._printerSetupResponse(
+            201, id=airFilter["id"], taskId=taskId, taskErrors=taskErrors
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["PUT"])
+    def updateFilter(self, filterId):
+        error = self._filterServices()
+        if error is not None:
+            return error
+        current = self.airFilterService.get(filterId)
+        if current is None:
+            return self._errors(["No such air filter"], 404)
+        try:
+            fields = validateFilter(
+                flask.request.get_json(silent=True),
+                self.setupService.filterChoices(),
+                current=current,
+            )
+            self.airFilterService.update(filterId, fields)
+        except FilterValidationError as invalid:
+            return self._errors(invalid.messages)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        return self._printerSetupResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["DELETE"])
+    def deleteFilter(self, filterId):
+        error = self._filterServices()
+        if error is not None:
+            return error
+        try:
+            self.airFilterService.delete(filterId)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        # Tasks on its counter now show it as switched off.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        return self._printerSetupResponse()
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/filters/<int:filterId>/manual", methods=["POST"]
+    )
+    def switchFilter(self, filterId):
+        self._requireManage()
+        if getattr(self, "airFilterService", None) is None:
+            return self._errors(["The air filters are not ready yet"], 503)
+        data = flask.request.get_json(silent=True)
+        on = data.get("on") if isinstance(data, dict) else None
+        if not isinstance(on, bool):
+            return self._errors(["on must be true or false"])
+        try:
+            self.airFilterService.setManual(filterId, on)
+        except FilterNotFound:
+            return self._errors(["No such air filter"], 404)
+        except FilterNotManual:
+            return self._errors(["This air filter is not switched by hand"])
+        except FiltersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        return flask.jsonify({"filters": self.filterInfo()})
 
     @octoprint.plugin.BlueprintPlugin.route("/trips/<key>/reset", methods=["POST"])
     def resetTrip(self, key):
@@ -275,9 +648,13 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>/done", methods=["POST"])
     def markTaskDone(self, taskId):
         self._requireManage()
+        data = flask.request.get_json(silent=True)
+        swap = data.get("swap") if isinstance(data, dict) else None
+        if swap is not None:
+            return self._markDoneWithSwap(taskId, data, swap)
         try:
             self.taskService.markDone(
-                taskId, flask.request.get_json(silent=True), self.countersPayload
+                taskId, data, self.countersPayload, user=self._currentUserName()
             )
         except TaskNotFound:
             return self._errors(["No such task"], 404)
@@ -285,6 +662,35 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             return self._errors(["This one-time task is already completed"])
         except TaskValidationError as error:
             return self._errors(error.messages)
+        return self._tasksResponse()
+
+    def _markDoneWithSwap(self, taskId, data, swap):
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return self._errors(["The tracked parts are not ready yet"], 503)
+        try:
+            with partService.writing():
+                _, result = self.taskService.markDoneWithSwap(
+                    taskId,
+                    data,
+                    self.countersPayload,
+                    partService,
+                    swap,
+                    user=self._currentUserName(),
+                )
+                partService.applyResult(result)
+        except TaskNotFound:
+            return self._errors(["No such task"], 404)
+        except TaskCompleted:
+            return self._errors(["This one-time task is already completed"])
+        except TaskValidationError as error:
+            return self._errors(error.messages)
+        except PartNotFound:
+            return self._errors(["No such part"], 404)
+        except (PartValidationError, PartStateError) as error:
+            return self._errors(error.messages)
+        except PartsReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
         return self._tasksResponse()
 
     @octoprint.plugin.BlueprintPlugin.route(
@@ -324,9 +730,263 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             }
         )
 
+    @staticmethod
+    def _historyFilter(values):
+        """The history filter of request values (q, task, from, to).
+
+        Returns the keyword arguments of TaskService.history; raises ValueError.
+        """
+        query = values.get("q") or ""
+        task = values.get("task") or ""
+        if not isinstance(query, str) or len(query) > LOG_QUERY_MAX:
+            raise ValueError("q must be text of at most %d characters" % LOG_QUERY_MAX)
+        if not isinstance(task, str) or len(task) > LOG_TASK_KEY_MAX:
+            raise ValueError("task must be a task key")
+        if task and not re.match(r"^(id:\d+|name:.+)$", task, re.S):
+            raise ValueError("task must be a task key")
+        span = {}
+        for name in ("from", "to"):
+            value = values.get(name)
+            if value in (None, ""):
+                continue
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                raise ValueError("from and to must be Unix timestamps") from None
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("from and to must be Unix timestamps")
+            span[name] = value
+        if "from" in span and "to" in span and span["to"] <= span["from"]:
+            raise ValueError("to must be after from")
+        return {
+            "query": query.strip() or None,
+            "task": task or None,
+            "start": span.get("from"),
+            "end": span.get("to"),
+        }
+
     @octoprint.plugin.BlueprintPlugin.route("/log", methods=["GET"])
     def getLog(self):
-        limit = flask.request.args.get("limit", LOG_LIMIT_DEFAULT, type=int)
+        args = flask.request.args
+        limit = args.get("limit", LOG_LIMIT_DEFAULT, type=int)
         limit = max(1, min(LOG_LIMIT_MAX, limit))
-        entries = self.taskService.log(limit)
-        return flask.jsonify({"log": [self.logPayload(entry) for entry in entries]})
+        offset = max(0, args.get("offset", 0, type=int))
+        try:
+            historyFilter = self._historyFilter(args)
+        except ValueError as error:
+            return self._errors([str(error)])
+        history = self.taskService.history(limit=limit, offset=offset, **historyFilter)
+        return flask.jsonify(
+            {
+                "log": [self.logPayload(entry) for entry in history["entries"]],
+                "total": history["total"],
+                "offset": offset,
+                "tasks": history["tasks"],
+                "repeatable": {
+                    str(taskId): logId for taskId, logId in history["repeatable"].items()
+                },
+                "counterKeys": history["counterKeys"],
+            }
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/log/export", methods=["POST"])
+    def exportLog(self):
+        """The filtered history as a file; the browser names columns and counters."""
+        data = flask.request.get_json(silent=True)
+        try:
+            fmt, texts, counters = validateExport(data)
+            historyFilter = self._historyFilter(data)
+        except ExportValidationError as error:
+            return self._errors(error.messages)
+        except ValueError as error:
+            return self._errors([str(error)])
+        history = self.taskService.history(limit=LOG_EXPORT_MAX, **historyFilter)
+        now = datetime.now()
+        instance = getattr(self, "_instanceName", None) or ""
+        subtitle = " · ".join(
+            text
+            for text in (
+                instance,
+                texts["filter"],
+                "%s %s" % (texts["generated"], now.strftime("%Y-%m-%d %H:%M")),
+            )
+            if text
+        )
+        payload, mediaType, extension = buildExport(
+            fmt, history["entries"], counters, texts, subtitle
+        )
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", instance).strip("_.")
+        fileName = "MaintenanceManagerProPlus-history-%s%s.%s" % (
+            name + "-" if name else "",
+            now.strftime("%Y%m%d-%H%M"),
+            extension,
+        )
+        return flask.Response(
+            payload,
+            mimetype=mediaType,
+            headers={
+                "Content-Disposition": 'attachment; filename="%s"' % fileName,
+                "Cache-Control": "no-store",
+            },
+        )
+
+    # ~~ build plates
+
+    @octoprint.plugin.BlueprintPlugin.route("/buildplate", methods=["GET"])
+    def getBuildPlate(self):
+        return flask.jsonify({"buildPlate": self.buildPlateInfo()})
+
+    @octoprint.plugin.BlueprintPlugin.route("/buildplate/dismiss", methods=["POST"])
+    def dismissBuildPlate(self):
+        self._requireManage()
+        service = getattr(self, "buildPlateService", None)
+        if service is None:
+            flask.abort(503)
+        service.dismiss()
+        return flask.jsonify({"buildPlate": self.buildPlateInfo()})
+
+    # ~~ guides
+
+    def _guideService(self):
+        guideService = getattr(self, "guideService", None)
+        if guideService is None or not guideService.loaded:
+            flask.abort(503)
+        return guideService
+
+    def _guidesPayload(self):
+        return {
+            "guides": self._guideService().info(),
+            "kinds": list(KINDS),
+            "canManage": self._canManage(),
+        }
+
+    def _guideChange(self, change, status=200, withId=False):
+        """Runs a guide change and answers with the guides, or with the errors."""
+        try:
+            result = change()
+        except GuideNotFound:
+            return self._errors(["No such guide"], 404)
+        except GuideValidationError as error:
+            return self._errors(error.messages)
+        except Exception:
+            self._logger.exception("Changing the guides failed")
+            return self._errors(["The guide could not be saved"], 500)
+        # Tasks lose a deleted guide; the other browsers get them as well.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        body = self._guidesPayload()
+        if withId:
+            body["id"] = result["id"]
+        return flask.make_response(flask.jsonify(body), status)
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["GET"])
+    def getGuides(self):
+        return flask.jsonify(self._guidesPayload())
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["POST"])
+    def createGuide(self):
+        self._requireManage()
+        guideService = self._guideService()
+        data = flask.request.get_json(silent=True)
+        return self._guideChange(lambda: guideService.create(data), 201, withId=True)
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["PUT"])
+    def updateGuide(self, guideId):
+        self._requireManage()
+        guideService = self._guideService()
+        data = flask.request.get_json(silent=True)
+        return self._guideChange(lambda: guideService.update(guideId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["DELETE"])
+    def deleteGuide(self, guideId):
+        self._requireManage()
+        guideService = self._guideService()
+        return self._guideChange(lambda: guideService.delete(guideId))
+
+    # ~~ tracked parts
+
+    def _partService(self):
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            flask.abort(503)
+        return partService
+
+    def _partsPayload(self):
+        partService = self._partService()
+        places = partService.places()
+        return {
+            "parts": partService.info(),
+            "places": [
+                {"key": place, "metrics": [metric for metric, _ in placeMetrics(place)]}
+                for place in places
+            ],
+            "canManage": self._canManage(),
+            "knownBedTypes": list(KNOWN_BED_TYPES),
+        }
+
+    def _partsResponse(self, status=200, **extra):
+        # Task states and their counters move with the parts.
+        self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        body = {**self._partsPayload(), **extra}
+        return flask.make_response(flask.jsonify(body), status)
+
+    def _partChange(self, change, status=200, withId=False):
+        """Runs a part change and answers with the parts, or with the errors.
+
+        withId adds the id of the part change returns (a new part).
+        """
+        try:
+            result = change()
+        except PartNotFound:
+            return self._errors(["No such part"], 404)
+        except (PartValidationError, PartStateError) as error:
+            return self._errors(error.messages)
+        except PartsReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except Exception:
+            self._logger.exception("Changing the tracked parts failed")
+            return self._errors(["The part could not be saved"], 500)
+        if withId:
+            return self._partsResponse(status, id=result["id"])
+        return self._partsResponse(status)
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["GET"])
+    def getParts(self):
+        return flask.jsonify(self._partsPayload())
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["POST"])
+    def createPart(self):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.create(data), 201, withId=True)
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["PUT"])
+    def updatePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.update(partId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["DELETE"])
+    def deletePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        return self._partChange(lambda: partService.delete(partId))
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/parts/<int:partId>/install", methods=["POST"]
+    )
+    def installPart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.install(partId, data))
+
+    @octoprint.plugin.BlueprintPlugin.route(
+        "/parts/<int:partId>/remove", methods=["POST"]
+    )
+    def removePart(self, partId):
+        self._requireManage()
+        partService = self._partService()
+        data = flask.request.get_json(silent=True)
+        return self._partChange(lambda: partService.remove(partId, data))

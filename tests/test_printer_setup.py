@@ -156,6 +156,32 @@ def test_bambu_names_its_ams_units():
     }
 
 
+def test_bambu_ams_data_alone_is_no_ams():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [], amsConnected=0)
+    assert facts["filamentChanger"] == {
+        "value": "none",
+        "source": "printer",
+        "detail": None,
+    }
+
+
+def test_bambu_attached_ams_of_an_unknown_model():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [], amsConnected=1)
+    assert facts["filamentChanger"] == {
+        "value": "ams",
+        "source": "printer",
+        "detail": None,
+    }
+    # Named units win over the count.
+    named = setup.fromBambu("a1_mini", {"has_ams": True}, ["AMS_LITE"], amsConnected=0)
+    assert named["filamentChanger"]["detail"] == "AMS lite"
+
+
+def test_bambu_without_the_unit_count_trusts_has_ams():
+    facts = setup.fromBambu("a1_mini", {"has_ams": True}, [])
+    assert facts["filamentChanger"]["value"] == "ams"
+
+
 def test_bambu_h2d_has_two_nozzles_and_a_chamber_heater():
     facts = setup.fromBambu(
         "h2d", {"has_ams": True, "has_air_filtration": True}, ["AMS_2_PRO", "AMS_HT"]
@@ -250,6 +276,7 @@ def test_a_serial_printer_counts_everything():
         "tool0",
         "bed",
         "fans",
+        "airFilter",
     ]
     assert parts[0]["detail"] == "Easythreed K9"
     assert all(
@@ -257,6 +284,8 @@ def test_a_serial_printer_counts_everything():
     )
     assert setup.activeCounters(K9_PROFILE, {"connector": "serial"}) == [
         "printTime",
+        "powerOnTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",
@@ -269,15 +298,48 @@ def test_a_serial_printer_counts_everything():
     assert counters(parts)["fan:hotend0"]["assumed"] is True
 
 
-def test_bambu_and_moonraker_cannot_feed_the_gcode_counters():
+def test_bambu_and_moonraker_count_travel_from_the_print_file():
     for connector, profile in (("bambu", A1MINI_PROFILE), ("moonraker", U1_PROFILE)):
         entries = counters(setup.buildParts(profile, {"connector": connector}))
         for key in setup.GCODE_COUNTERS:
-            assert entries[key]["available"] is False
-            assert entries[key]["enabled"] is False
-            assert entries[key]["reason"] == "connector"
-        assert entries["printTime"]["enabled"] is True
+            assert entries[key]["available"] is True
+            assert entries[key]["enabled"] is True
+            assert entries[key]["reason"] is None
+            assert entries[key]["note"] == "printFile"
+        assert entries["printTime"]["note"] is None
         assert entries["heater:bed"]["enabled"] is True
+
+
+def test_serial_counts_travel_from_the_gcode_it_sends():
+    facts = {"connector": "serial", **setup.fromSerial(capabilities={"SDCARD": False})}
+    entries = counters(setup.buildParts(K9_PROFILE, facts))
+    for key in setup.GCODE_COUNTERS:
+        assert entries[key]["enabled"] is True
+        assert entries[key]["note"] is None
+    assert entries["fan:fan0"]["note"] is None
+    assert entries["printTime"]["note"] is None
+
+
+def test_serial_with_an_sd_card_says_which_sd_prints_count():
+    assert setup.fromSerial(capabilities={"SDCARD": 1}) == {"sdCard": True}
+    for facts in ({"sdCard": True}, {}):
+        entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial", **facts}))
+        for key in setup.GCODE_COUNTERS:
+            assert entries[key]["note"] == setup.NOTE_SD_UPLOAD
+        assert entries["fan:fan0"]["note"] == setup.NOTE_SD_UPLOAD
+        # The firmware runs the hotend fan; its time follows the temperature.
+        assert entries["fan:hotend0"]["note"] is None
+        assert entries["printTime"]["note"] is None
+
+
+def test_other_connectors_cannot_feed_the_gcode_counters():
+    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "prusalink"}))
+    for key in setup.GCODE_COUNTERS:
+        assert entries[key]["available"] is False
+        assert entries[key]["enabled"] is False
+        assert entries[key]["reason"] == "connector"
+        assert entries[key]["note"] is None
+    assert entries["printTime"]["enabled"] is True
 
 
 def test_an_unknown_connection_feeds_every_counter():
@@ -298,7 +360,10 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
         "bed",
         "chamber",
         "fans",
+        "airFilter",
     ]
+    assert parts[-1]["counters"] == []
+    parts = parts[:-1]
     assert parts[-2]["detail"] == "panda_breath"
     assert [entry["key"] for entry in parts[-1]["counters"]] == [
         "fan:fan",
@@ -311,10 +376,25 @@ def test_the_u1_has_four_tool_heads_and_a_chamber_heater():
     ]
     assert setup.activeCounters(U1_PROFILE, facts) == [
         "printTime",
+        "powerOnTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "motor:a",
+        "motor:b",
         "heater:tool0",
+        "extrusion",
+        "toolChanges:tool0",
         "heater:tool1",
+        "extrusion:tool1",
+        "toolChanges:tool1",
         "heater:tool2",
+        "extrusion:tool2",
+        "toolChanges:tool2",
         "heater:tool3",
+        "extrusion:tool3",
+        "toolChanges:tool3",
         "heater:bed",
         "heater:chamber",
         "fan:fan",
@@ -347,6 +427,68 @@ def test_a_shared_nozzle_is_one_tool_head():
     assert setup.profileWarnings(profile, {"tools": 1}) == []
 
 
+def test_each_tool_head_counts_its_extrusion_and_changes_from_the_print_file():
+    entries = counters(setup.buildParts(U1_PROFILE, {"connector": "moonraker"}))
+    for key in ("extrusion:tool3", "toolChanges:tool0", "toolChanges:tool3"):
+        assert entries[key]["enabled"] is True
+        assert entries[key]["note"] == "printFile"
+    assert "filamentChanges" not in entries
+    assert setup.toolConfig(U1_PROFILE, {"connector": "moonraker"}) == (4, False)
+
+
+def test_one_tool_head_has_no_tool_changes():
+    entries = counters(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    assert [key for key in entries if "tool" in key and "heater" not in key] == []
+    assert "filamentChanges" not in entries
+
+
+def test_a_shared_nozzle_counts_filament_changes():
+    profile = {**K9_PROFILE, "extruder": {"count": 4, "sharedNozzle": True}}
+    facts = {"connector": "serial", **setup.fromProfile(profile)}
+    parts = setup.buildParts(profile, facts)
+
+    changer = [part for part in parts if part["key"] == "filamentChanger"]
+    assert [entry["key"] for entry in changer[0]["counters"]] == ["filamentChanges"]
+    assert changer[0]["counters"][0]["note"] == setup.NOTE_SD_UPLOAD
+    assert "filamentChanges" in setup.activeCounters(profile, facts)
+    assert setup.toolConfig(profile, facts) == (1, True)
+
+
+def test_the_filament_changer_follows_the_override():
+    facts = {"connector": "serial", **setup.fromProfile(K9_PROFILE)}
+    added = {"filamentChanger": "mmu"}
+    assert "filamentChanges" not in setup.activeCounters(K9_PROFILE, facts)
+    assert "filamentChanges" in setup.activeCounters(K9_PROFILE, facts, overrides=added)
+    assert setup.toolConfig(K9_PROFILE, facts, added) == (1, True)
+
+    ams = {"connector": "bambu", **setup.fromBambu("a1_mini", amsModels=["ams_lite"])}
+    removed = {"filamentChanger": "none"}
+    assert "filamentChanges" in setup.activeCounters(A1MINI_PROFILE, ams)
+    assert "filamentChanges" not in setup.activeCounters(
+        A1MINI_PROFILE, ams, overrides=removed
+    )
+
+
+def test_bambu_counts_filament_changes_but_no_tool_heads():
+    two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+    facts = {"connector": "bambu", **setup.fromBambu("h2d", amsModels=["ams_2_pro"])}
+    entries = counters(setup.buildParts(two, facts))
+
+    assert entries["extrusion"]["enabled"] is True
+    for key in ("extrusion:tool1", "toolChanges:tool0", "toolChanges:tool1"):
+        assert entries[key]["available"] is False
+        assert entries[key]["reason"] == "connector"
+    assert entries["filamentChanges"]["enabled"] is True
+    assert entries["filamentChanges"]["note"] == "printFile"
+
+
+def test_other_connectors_cannot_count_changes():
+    profile = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+    entries = counters(setup.buildParts(profile, {"connector": "prusalink"}))
+    assert entries["toolChanges:tool1"]["available"] is False
+    assert entries["extrusion:tool1"]["available"] is False
+
+
 def test_warnings_where_printer_and_profile_differ():
     warnings = setup.profileWarnings(
         {
@@ -360,11 +502,17 @@ def test_warnings_where_printer_and_profile_differ():
 
     assert {"kind": "tools", "detected": 4, "profile": 2} in warnings
     assert {"kind": "heatedBed", "detected": True, "profile": False} in warnings
-    assert {"kind": "heatedChamber", "detected": True, "profile": False} in warnings
+    # Klipper's chamber heater is read by name, so it counts without the profile.
+    assert {
+        "kind": "heatedChamber",
+        "detected": True,
+        "profile": False,
+        "counted": True,
+    } in warnings
     assert setup.profileWarnings(U1_PROFILE, setup.fromMoonraker(U1_SETTINGS)) == []
 
 
-def test_properties_payload_marks_the_panda_breath_as_chamber_heater():
+def test_properties_payload_reports_the_panda_breath_from_klipper_and_plugin():
     payload = setup.propertiesPayload(
         setup.mergeFacts(
             setup.fromMoonraker(U1_SETTINGS), setup.fromPandaBreathPlugin(True)
@@ -372,11 +520,12 @@ def test_properties_payload_marks_the_panda_breath_as_chamber_heater():
     )
 
     assert payload["kinematics"]["value"] == "corexy"
-    assert payload["externalChamberHeater"]["counter"] == "heater:chamber"
+    assert payload["externalChamberHeater"]["value"] == "pandaBreath"
+    assert payload["externalChamberHeater"]["source"] == "printer"
     assert payload["externalChamberHeater"]["plugin"] is True
 
     plugin = setup.propertiesPayload(setup.fromPandaBreathPlugin(True))
-    assert "counter" not in plugin["externalChamberHeater"]
+    assert plugin["externalChamberHeater"]["source"] == "plugin"
     assert plugin["kinematics"] == {
         "value": None,
         "source": None,
@@ -399,6 +548,7 @@ def test_overrides_and_switches_are_cleaned():
         "filamentChanger": "auto",
         "externalChamberHeater": "auto",
         "airFilter": "auto",
+        "chamberHeater": "auto",
     }
     assert setup.cleanOverrides(None) == setup.DEFAULT_OVERRIDES
     assert setup.cleanDisabled(["axisZ", 3, None]) == {"axisZ"}
@@ -448,3 +598,437 @@ def test_bambu_facts_list_the_fans_of_the_model():
     facts = setup.fromBambu("a1_mini", {"has_ams": False})
 
     assert [fan["id"] for fan in facts["fans"]] == ["part", "heatbreak"]
+
+
+# ~~ motors of CoreXY and the like
+
+
+def klipper(kinematics):
+    return {
+        "connector": "moonraker",
+        **setup.fromMoonraker({**U1_SETTINGS, "printer": {"kinematics": kinematics}}),
+    }
+
+
+def motion(parts):
+    return next(part for part in parts if part["key"] == "motion")["counters"]
+
+
+def test_klipper_names_the_motor_model():
+    assert setup.motorModel(klipper("corexy")) == "corexy"
+    assert setup.motorModel(klipper("limited_corexz")) == "corexz"
+    assert setup.motorModel(klipper("hybrid_corexy")) == "hybrid_corexy"
+    assert setup.motorModel(klipper("cartesian")) is None
+    assert setup.motorModel(klipper("delta")) is None
+
+
+def test_the_override_sets_the_motor_model():
+    serial = {"connector": "serial", **setup.fromProfile(K9_PROFILE)}
+    assert setup.motorModel(serial) is None
+    assert setup.motorModel(serial, {"kinematics": "corexy"}) == "corexy"
+    # Klipper's own name holds while the override names the detected kinematics.
+    assert setup.motorModel(klipper("corexz"), {"kinematics": "corexy"}) == "corexz"
+    assert setup.motorModel(klipper("corexz"), {"kinematics": "cartesian"}) is None
+
+
+def test_bambu_corexy_models_count_both_motors():
+    facts = {"connector": "bambu", **setup.fromBambu("p1s")}
+    assert setup.motorModel(facts) == "corexy"
+    assert setup.motorModel({"connector": "bambu", **setup.fromBambu("a1_mini")}) is None
+
+
+def test_corexy_motors_join_the_motion_system():
+    entries = motion(setup.buildParts(U1_PROFILE, klipper("corexy")))
+
+    assert [entry["key"] for entry in entries] == [
+        "axisX",
+        "axisY",
+        "axisZ",
+        "motor:a",
+        "motor:b",
+    ]
+    motors = {entry["key"]: entry for entry in entries}
+    assert motors["motor:a"]["formula"] == "X+Y"
+    assert motors["motor:b"]["formula"] == "X-Y"
+    assert motors["motor:a"]["enabled"] is True
+    assert motors["motor:a"]["note"] == "printFile"
+
+
+def test_a_hybrid_corexy_counts_only_the_motor_that_drives_two_axes():
+    entries = motion(setup.buildParts(U1_PROFILE, klipper("hybrid_corexy")))
+    assert [entry["key"] for entry in entries][3:] == ["motor:a"]
+    assert entries[3]["formula"] == "X-Y"
+
+
+def test_cartesian_printers_have_no_motor_counters():
+    entries = motion(setup.buildParts(K9_PROFILE, {"connector": "serial"}))
+    assert [entry["key"] for entry in entries] == ["axisX", "axisY", "axisZ"]
+
+
+def test_motor_counters_can_be_switched_off_and_follow_the_connector():
+    active = setup.activeCounters(U1_PROFILE, klipper("corexy"), disabled=["motor:b"])
+    assert "motor:a" in active
+    assert "motor:b" not in active
+    assert setup.isGcodeCounter("motor:a")
+    assert setup.counterAvailable("motor:a", "bambu")
+    assert not setup.counterAvailable("motor:a", "other")
+
+
+# ~~ air filters
+
+
+def u1_facts():
+    return {"connector": "moonraker", **setup.fromMoonraker(U1_SETTINGS)}
+
+
+def test_klipper_tells_which_objects_an_air_filter_can_read():
+    facts = setup.fromMoonraker(U1_SETTINGS)
+
+    assert facts["purifier"] is True
+    assert facts["pandaBreathObject"] is True
+    plain = setup.fromMoonraker({"printer": {"kinematics": "corexy"}})
+    assert plain["purifier"] is False
+    assert plain["pandaBreathObject"] is False
+
+
+def test_the_u1_offers_every_air_filter_source():
+    choices = setup.filterChoices(u1_facts(), U1_PROFILE)
+
+    assert "fan" in choices["fans"]
+    assert "exhaust_fan" in choices["fans"]
+    assert choices["heaters"] == ["tool0", "tool1", "tool2", "tool3", "bed", "chamber"]
+    assert choices["print"] is True
+    assert choices["manual"] is True
+    assert choices["pandaBreath"] is True
+    assert choices["printerCounter"] is True
+
+
+def test_a_serial_printer_offers_no_printer_counter_or_panda_breath():
+    choices = setup.filterChoices({"connector": "serial"}, K9_PROFILE)
+
+    assert choices["heaters"] == ["tool0", "bed"]
+    assert choices["pandaBreath"] is False
+    assert choices["printerCounter"] is False
+    # The Panda Breath plugin makes it a source on any printer.
+    plugin = setup.mergeFacts(setup.fromPandaBreathPlugin(True))
+    assert setup.filterChoices(plugin, K9_PROFILE)["pandaBreath"] is True
+
+
+def test_the_u1_suggests_its_purifier_and_the_panda_breath():
+    suggestions = setup.filterSuggestions(u1_facts(), U1_PROFILE)
+
+    assert [(entry["kind"], entry["source"], entry["ref"]) for entry in suggestions] == [
+        ("purifier", "printerCounter", None),
+        ("pandaBreath", "pandaBreath", None),
+    ]
+    assert suggestions[0]["key"] == "printerCounter:"
+
+
+def test_a_klipper_fan_named_like_a_filter_is_suggested():
+    facts = setup.fromMoonraker(
+        {
+            "printer": {"kinematics": "corexy"},
+            "fan_generic nevermore": {},
+            "fan_generic exhaust": {},
+        }
+    )
+
+    suggestions = setup.filterSuggestions({"connector": "moonraker", **facts}, U1_PROFILE)
+
+    assert [(entry["kind"], entry["ref"]) for entry in suggestions] == [
+        ("filterFan", "nevermore")
+    ]
+
+
+def test_bambu_suggests_its_chamber_fan_only_when_it_has_one():
+    p1s = {
+        "connector": "bambu",
+        **setup.fromBambu("p1s", {"has_air_filtration": True}, []),
+    }
+    a1 = {
+        "connector": "bambu",
+        **setup.fromBambu("a1", {"has_air_filtration": True}, []),
+    }
+
+    assert [entry["ref"] for entry in setup.filterSuggestions(p1s, K9_PROFILE)] == [
+        "chamber"
+    ]
+    # Without a chamber fan nothing could count it.
+    assert setup.filterSuggestions(a1, K9_PROFILE) == []
+
+
+def test_a_suggestion_goes_once_a_filter_runs_on_its_source():
+    filters = [{"id": "1", "source": "printerCounter", "ref": None}]
+
+    suggestions = setup.filterSuggestions(u1_facts(), U1_PROFILE, filters)
+
+    assert [entry["kind"] for entry in suggestions] == ["pandaBreath"]
+
+
+def test_no_suggestions_while_the_air_filter_is_set_to_none():
+    overrides = {"airFilter": "none"}
+
+    assert setup.filterSuggestions(u1_facts(), U1_PROFILE, (), overrides) == []
+
+
+def test_each_air_filter_is_a_counter_of_its_part():
+    filters = [
+        {
+            "id": "1",
+            "name": "Purifier",
+            "place": "",
+            "source": "printerCounter",
+            "ref": None,
+        },
+        {"id": "2", "name": "Old", "place": "lid", "source": "fan", "ref": "gone_fan"},
+    ]
+
+    parts = setup.buildParts(
+        U1_PROFILE, u1_facts(), disabled=["filter:2"], filters=filters
+    )
+
+    part = parts[-1]
+    assert part["key"] == "airFilter"
+    first, second = part["counters"]
+    assert first["key"] == "filter:1"
+    assert first["enabled"] is True
+    assert first["note"] is None
+    assert first["filter"] == {
+        "id": "1",
+        "name": "Purifier",
+        "place": "",
+        "source": "printerCounter",
+        "ref": None,
+    }
+    assert second["enabled"] is False
+    assert second["note"] == "sourceMissing"
+    assert "filter:1" in setup.activeCounters(U1_PROFILE, u1_facts(), filters=filters)
+    assert "filter:2" not in setup.activeCounters(
+        U1_PROFILE, u1_facts(), disabled=["filter:2"], filters=filters
+    )
+
+
+def test_whether_a_filter_source_is_there():
+    choices = setup.filterChoices(u1_facts(), U1_PROFILE)
+
+    assert setup.filterSourceAvailable({"source": "fan", "ref": "fan"}, choices)
+    assert not setup.filterSourceAvailable({"source": "fan", "ref": "nope"}, choices)
+    assert setup.filterSourceAvailable({"source": "heater", "ref": "chamber"}, choices)
+    assert setup.filterSourceAvailable({"source": "manual"}, choices)
+    assert not setup.filterSourceAvailable({"source": "bogus"}, choices)
+
+
+# ~~ chamber heater
+
+
+def klipperWith(*sections):
+    """Klipper settings with the given heater_generic sections (name -> section)."""
+    settings = {"printer": {"kinematics": "corexy"}, "extruder": {}, "heater_bed": {}}
+    for name, section in sections:
+        settings["heater_generic " + name] = section
+    return settings
+
+
+def moonrakerFacts(settings, plugin=False):
+    return {
+        **setup.mergeFacts(
+            setup.fromMoonraker(settings), setup.fromPandaBreathPlugin(plugin)
+        ),
+        "connector": "moonraker",
+    }
+
+
+def test_klipper_lists_its_heaters_and_picks_the_chamber_heater():
+    facts = setup.fromMoonraker(
+        klipperWith(
+            ("panda_breath", {}),
+            ("dryer", {}),
+            ("chamber_heater", {"sensor_type": "Generic 3950"}),
+        )
+    )
+
+    assert facts["klipperHeaters"] == [
+        {"name": "panda_breath", "kind": "pandaBreath"},
+        {"name": "dryer", "kind": "other"},
+        {"name": "chamber_heater", "kind": "chamber"},
+    ]
+    # A heater named like the chamber goes before an external one.
+    assert facts["chamberHeater"] == "chamber_heater"
+    assert facts["externalChamberHeater"]["value"] == "pandaBreath"
+
+
+def test_klipper_detects_dragonbreath_by_name_or_sensor_type():
+    byName = setup.fromMoonraker(klipperWith(("dragonbreath", {})))
+    assert byName["chamberHeater"] == "dragonbreath"
+    assert byName["externalChamberHeater"] == {
+        "value": "dragonBreath",
+        "source": "printer",
+        "detail": "dragonbreath",
+    }
+
+    bySensor = setup.fromMoonraker(
+        klipperWith(("panda_breath", {}), ("box", {"sensor_type": "DragonBreath"}))
+    )
+    assert bySensor["klipperHeaters"][1] == {"name": "box", "kind": "dragonBreath"}
+    assert bySensor["chamberHeater"] == "box"
+    assert bySensor["externalChamberHeater"]["detail"] == "box"
+
+
+def test_klipper_without_a_chamber_heater_picks_none():
+    facts = moonrakerFacts(klipperWith(("dryer", {})))
+
+    assert facts["chamberHeater"] is None
+    assert setup.autoChamberHeater(facts, U1_PROFILE) == "none"
+    assert setup.chamberHeaterChoices(facts) == ["none", "klipper:dryer"]
+
+
+def test_auto_picks_klippers_chamber_heater_by_name():
+    facts = moonrakerFacts(U1_SETTINGS, plugin=True)
+
+    assert setup.chamberHeaterChoices(facts) == [
+        "none",
+        "pandaBreath",
+        "klipper:panda_breath",
+    ]
+    source = setup.chamberHeaterSource(facts, None, U1_PROFILE)
+    assert source == {
+        "value": "klipper:panda_breath",
+        "manual": False,
+        "kind": "klipper",
+        "name": "panda_breath",
+        "missing": False,
+        "external": True,
+    }
+
+
+def test_the_user_picks_another_klipper_heater():
+    facts = moonrakerFacts(klipperWith(("chamber", {}), ("dryer", {})))
+    source = setup.chamberHeaterSource(
+        facts, {"chamberHeater": "klipper:dryer"}, U1_PROFILE
+    )
+
+    assert source["kind"] == "klipper"
+    assert source["name"] == "dryer"
+    assert source["manual"] is True
+    assert source["external"] is False
+
+
+def test_a_heater_picked_for_another_printer_is_missing():
+    facts = moonrakerFacts(klipperWith(("chamber", {})))
+    overrides = {"chamberHeater": "klipper:dragonbreath"}
+    source = setup.chamberHeaterSource(facts, overrides, U1_PROFILE)
+
+    assert source["missing"] is True
+    assert source["kind"] is None
+    parts = setup.buildParts(U1_PROFILE, facts, overrides=overrides)
+    chamber = [part for part in parts if part["key"] == "chamber"][0]
+    assert chamber["missing"] is True
+    assert chamber["counters"] == []
+    assert "heater:chamber" not in setup.activeCounters(
+        U1_PROFILE, facts, overrides=overrides
+    )
+    # On Klipper the heaters are read by name; OctoPrint's own report is no choice.
+    assert setup.chamberHeaterSource(facts, {"chamberHeater": "printer"})["missing"]
+
+
+def test_klippers_chamber_heater_counts_without_the_profiles_heated_chamber():
+    facts = moonrakerFacts(U1_SETTINGS)
+    profile = {**U1_PROFILE, "heatedChamber": False}
+    parts = setup.buildParts(profile, facts)
+    chamber = [part for part in parts if part["key"] == "chamber"][0]
+
+    assert chamber["source"] == "printer"
+    assert chamber["detail"] == "panda_breath"
+    assert chamber["heater"] == "klipper"
+    assert [entry["key"] for entry in chamber["counters"]] == ["heater:chamber"]
+
+
+def test_none_turns_the_chamber_heater_off():
+    facts = moonrakerFacts(U1_SETTINGS)
+    parts = setup.buildParts(U1_PROFILE, facts, overrides={"chamberHeater": "none"})
+
+    assert "chamber" not in [part["key"] for part in parts]
+
+
+def test_a_serial_printer_counts_the_reported_chamber_with_a_heated_chamber_profile():
+    facts = {"connector": "serial", "chamberHeater": "chamber"}
+
+    assert setup.chamberHeaterChoices(facts) == ["none", "printer"]
+    # A firmware reports a chamber sensor; only the profile says it heats.
+    assert setup.autoChamberHeater(facts, K9_PROFILE) == "none"
+    assert (
+        setup.autoChamberHeater(facts, {**K9_PROFILE, "heatedChamber": True}) == "printer"
+    )
+    forced = setup.buildParts(K9_PROFILE, facts, overrides={"chamberHeater": "printer"})
+    chamber = [part for part in forced if part["key"] == "chamber"][0]
+    assert chamber["source"] == "profile"
+    assert chamber["heater"] == "printer"
+
+
+def test_a_bambu_model_with_a_chamber_heater_counts_it():
+    facts = {**setup.fromBambu("h2d"), "connector": "bambu"}
+
+    assert setup.autoChamberHeater(facts, A1MINI_PROFILE) == "printer"
+    chamber = [
+        part
+        for part in setup.buildParts(A1MINI_PROFILE, facts)
+        if part["key"] == "chamber"
+    ][0]
+    assert chamber["source"] == "printer"
+    assert setup.autoChamberHeater(
+        {**setup.fromBambu("a1_mini"), "connector": "bambu"}, A1MINI_PROFILE
+    ) == ("none")
+
+
+def test_the_panda_breath_plugin_is_the_chamber_heater_without_one_of_the_printer():
+    facts = {
+        **setup.mergeFacts(
+            setup.fromProfile(K9_PROFILE), setup.fromPandaBreathPlugin(True)
+        ),
+        "connector": "serial",
+    }
+
+    assert setup.chamberHeaterChoices(facts) == ["none", "printer", "pandaBreath"]
+    source = setup.chamberHeaterSource(facts, None, K9_PROFILE)
+    assert source["kind"] == "pandaBreath"
+    assert source["external"] is True
+    parts = setup.buildParts(K9_PROFILE, facts)
+    chamber = [part for part in parts if part["key"] == "chamber"][0]
+    assert chamber["source"] == "plugin"
+    assert chamber["heater"] == "pandaBreath"
+    assert "heater:chamber" in setup.activeCounters(K9_PROFILE, facts)
+
+    # The printer's own heater goes first.
+    heated = {**K9_PROFILE, "heatedChamber": True}
+    assert setup.chamberHeaterSource(facts, None, heated)["kind"] == "printer"
+    picked = setup.chamberHeaterSource(facts, {"chamberHeater": "pandaBreath"}, heated)
+    assert picked["kind"] == "pandaBreath"
+
+
+def test_chamber_heater_overrides_are_cleaned():
+    clean = setup.cleanOverrides
+    assert clean({"chamberHeater": "klipper:dryer"})["chamberHeater"] == "klipper:dryer"
+    assert clean({"chamberHeater": "pandaBreath"})["chamberHeater"] == "pandaBreath"
+    for bogus in ("klipper:", "klipper: ", "bogus", 3, None):
+        assert clean({"chamberHeater": bogus})["chamberHeater"] == "auto"
+
+
+def test_the_payload_lists_the_choices_and_klippers_heater_kinds():
+    facts = moonrakerFacts(klipperWith(("chamber", {}), ("dragonbreath", {})))
+    payload = setup.chamberHeaterPayload(facts, {"chamberHeater": "auto"}, U1_PROFILE)
+
+    assert payload["override"] == "auto"
+    assert payload["detected"] == "klipper:chamber"
+    assert payload["value"] == "klipper:chamber"
+    assert payload["choices"] == ["none", "klipper:chamber", "klipper:dragonbreath"]
+    assert payload["heaters"] == {"chamber": "chamber", "dragonbreath": "dragonBreath"}
+
+
+def test_the_heated_chamber_warning_tells_whether_the_heater_counts():
+    serial = {"connector": "serial", "chamberHeater": "chamber"}
+    assert setup.profileWarnings(K9_PROFILE, serial) == [
+        {"kind": "heatedChamber", "detected": True, "profile": False, "counted": False}
+    ]
+    assert setup.profileWarnings(K9_PROFILE, serial, {"chamberHeater": "printer"})[0][
+        "counted"
+    ]

@@ -1,32 +1,109 @@
+import json
 import logging
+import os
 import socket
+import time
+import uuid
 
+import flask
 import octoprint.plugin
 from flask_babel import gettext
 from octoprint.access import ADMIN_GROUP
 from octoprint.events import Events
+from octoprint.filemanager import valid_file_type
 from octoprint.util.version import get_octoprint_version_string, is_octoprint_compatible
 
 from octoprint_MaintenanceManagerProPlus.api.MaintenanceManagerProPlusAPI import (
     MaintenanceManagerProPlusAPI,
 )
-from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    DatabaseManager,
+    DatabaseUnavailable,
+)
+from octoprint_MaintenanceManagerProPlus.services.AirFilterService import (
+    AirFilterService,
+)
+from octoprint_MaintenanceManagerProPlus.services.BuildPlateService import (
+    BuildPlateService,
+)
+from octoprint_MaintenanceManagerProPlus.services.ChamberHeaterService import (
+    ChamberHeaterService,
+)
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
+from octoprint_MaintenanceManagerProPlus.services.GuideService import GuideService
+from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
+    JobTravelService,
+)
+from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import (
+    SOURCE_MQTT,
+    JobLoaded,
+    MaintenanceModeService,
+)
 from octoprint_MaintenanceManagerProPlus.services.MqttService import (
     DEFAULT_TOPIC,
     MqttService,
 )
+from octoprint_MaintenanceManagerProPlus.services.PartService import PartService
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
+)
+from octoprint_MaintenanceManagerProPlus.services.SdUploadService import (
+    SdUploadService,
 )
 from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
+from octoprint_MaintenanceManagerProPlus.utils import dbcopy, printstart
+from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
+    DEFAULT_MODE as DEFAULT_PLATE_MODE,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_HOST as DEFAULT_DATABASE_HOST,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_NAME as DEFAULT_DATABASE_NAME,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DEFAULT_PORT as DEFAULT_DATABASE_PORT,
+)
+from octoprint_MaintenanceManagerProPlus.utils.dbbackend import (
+    DatabaseSettings,
+    validateInstanceName,
+)
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import profileHeaters
+from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
+    STATUS_CANCELED,
+    STATUS_FAILED,
+    STATUS_SUCCESS,
+    jobReport,
+)
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
+
+# Fired on every switch of the maintenance mode, as
+# plugin_MaintenanceManagerProPlus_maintenance_mode_changed.
+MAINTENANCE_MODE_EVENT = "maintenance_mode_changed"
+# Fired once per ended print with its maintenance report, as
+# plugin_MaintenanceManagerProPlus_job_maintenance_report.
+JOB_REPORT_EVENT = "job_maintenance_report"
+JOB_END_STATUS = {
+    Events.PRINT_DONE: STATUS_SUCCESS,
+    Events.PRINT_FAILED: STATUS_FAILED,
+    Events.PRINT_CANCELLED: STATUS_CANCELED,
+}
+
+# The settings that say which database is used; a change needs a restart.
+DATABASE_KEYS = (
+    "databaseUseExternal",
+    "databaseHost",
+    "databasePort",
+    "databaseName",
+    "databaseUser",
+    "databasePassword",
+)
+BUILD_PLATE_STATE_FILE = "buildplate.json"
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -47,37 +124,352 @@ class MaintenanceManagerProPlusPlugin(
 
     def __init__(self):
         self.mqttService = None
+        self.partService = None
+        self.guideService = None
+        self.buildPlateService = None
         self.setupService = None
+        self.airFilterService = None
+        self.chamberHeaterService = None
         self.fanService = None
+        self.jobTravelService = None
+        self._startedPrint = {}
+        self.sdUploadService = None
+        self.maintenanceModeService = None
         self._instanceName = None
+        # Set once every service has loaded; database state changes reload them after.
+        self._servicesReady = False
+        self._pendingLoads = dict.fromkeys(
+            (
+                "maintenanceModeService",
+                "trackingService",
+                "taskService",
+                "partService",
+                "guideService",
+                "airFilterService",
+            )
+        )
+
+        self._retryAt = 0
+        self._retryDelay = 5
+        # Outcome of the copy of the local data at this start, for the settings dialog.
+        self._databaseCopyResult = None
 
     def initialize(self):
         self._instanceName = self._resolveInstanceName()
-        self.databaseManager = DatabaseManager(
-            self.get_plugin_data_folder(), self._instanceName, self._logger
-        )
+        self._migrateTimeFormat()
+        self.databaseManager = self._createDatabaseManager()
         self.databaseManager.initialize()
+        # Before anything is loaded, so every service starts on the copied data.
+        self._copyLocalDataIfAsked()
+        self.maintenanceModeService = MaintenanceModeService(
+            self.databaseManager,
+            self._logger,
+            onChange=self._maintenanceModeChanged,
+            beforeOn=self._clearJobForMaintenance,
+        )
+        self._loadService("maintenanceModeService")
         # Subscribed here: OctoPrint-MQTT connects later and subscribes then.
         legacyTopics = self._prepareMqttSettings()
         self.mqttService = MqttService(self, self._logger)
         self.mqttService.start(self._plugin_manager, legacyTopics)
         self.trackingService = TrackingService(self)
-        self.trackingService.initialize(self.databaseManager, self._logger)
+        if self.trackingService.initialize(self.databaseManager, self._logger):
+            self._pendingLoads.pop("trackingService")
         self.taskService = TaskService(
             self.databaseManager,
             self.trackingService,
             self._logger,
             activeCounters=self.activeCounters,
+            parts=lambda: getattr(self, "partService", None),
+            guides=lambda: getattr(self, "guideService", None),
         )
-        self.taskService.initialize()
-        self.setupService = PrinterSetupService(self, self.databaseManager, self._logger)
+        self._loadService("taskService")
+        self.partService = PartService(
+            self,
+            self.databaseManager,
+            self.trackingService,
+            self.taskService,
+            self._logger,
+        )
+        self._loadService("partService")
+        self.guideService = GuideService(
+            self,
+            self.databaseManager,
+            self.taskService,
+            self.partService,
+            self._logger,
+        )
+        self._loadService("guideService")
+        self.buildPlateService = BuildPlateService(
+            self,
+            self.partService,
+            self.trackingService,
+            self.get_plugin_data_folder(),
+            self._logger,
+        )
+        self.buildPlateService.initialize()
+        # Before the printer setup, whose first apply counts the filters already.
+        self.airFilterService = AirFilterService(
+            self, self.databaseManager, self.trackingService, self._logger
+        )
+        self._loadService("airFilterService")
+        self.setupService = PrinterSetupService(
+            self,
+            self.databaseManager,
+            self._logger,
+            filters=self.airFilterService.definitions,
+        )
         self.setupService.initialize()
+        self.chamberHeaterService = ChamberHeaterService(
+            self, self.trackingService, self.setupService.chamberHeater, self._logger
+        )
         self.fanService = FanService(
-            self, self.trackingService, self.setupService, self._logger
+            self,
+            self.trackingService,
+            self.setupService,
+            self._logger,
+            airFilters=self.airFilterService,
+            klipperReaders=(self.chamberHeaterService,),
+        )
+        self.sdUploadService = SdUploadService(
+            self.trackingService,
+            os.path.join(self.get_plugin_data_folder(), "sduploads"),
+            self._logger,
+        )
+        self.jobTravelService = JobTravelService(
+            self,
+            self.trackingService,
+            os.path.join(self.get_plugin_data_folder(), "jobtravel"),
+            self._logger,
+            sdUploads=self.sdUploadService,
+            buildPlates=self.buildPlateService,
+            fans=self.fanService,
         )
         self.temperatureListener = TemperatureListener(
-            self.trackingService, self._countedHeaters, self.fanService.noteTemperatures
+            self.trackingService,
+            self._countedHeaters,
+            (
+                self.fanService.noteTemperatures,
+                self.airFilterService.noteTemperatures,
+                self.chamberHeaterService.noteTemperatures,
+            ),
+            self._logger,
         )
+        self._servicesReady = True
+        self._retryAt = time.monotonic() + self._retryDelay
+        # Retries an external database that is not usable yet and keeps the heartbeat.
+        self.databaseManager.start()
+
+    # ~~ database
+
+    def _createDatabaseManager(self):
+        settings = DatabaseSettings.fromDict(self._databaseSettings())
+        return DatabaseManager(
+            self.get_plugin_data_folder(),
+            self._instanceName,
+            self._logger,
+            settings=settings,
+            instanceId=self._resolveInstanceId(),
+            pluginVersion=self._plugin_version,
+            host=self._hostLabel(),
+            onStatusChange=self._databaseStatusChanged,
+            onReadableTick=self._retryServiceLoads,
+        )
+
+    def _databaseSettings(self):
+        return {key: self._settings.get([key]) for key in DATABASE_KEYS}
+
+    def _resolveInstanceId(self):
+        """Tells this instance apart from another one with the same name; made once."""
+        instanceId = self._settings.get(["instanceId"])
+        if instanceId:
+            return instanceId
+        instanceId = uuid.uuid4().hex
+        self._settings.set(["instanceId"], instanceId)
+        self._settings.save()
+        return instanceId
+
+    def _hostLabel(self):
+        # Host name and base folder: several instances may run on one host.
+        baseFolder = os.path.dirname(os.path.dirname(self.get_plugin_data_folder()))
+        return "%s:%s" % (socket.gethostname(), baseFolder)
+
+    def _copyLocalDataIfAsked(self):
+        """Copies the local data into the external database once, when asked to."""
+        manager = self.databaseManager
+        if not manager.external:
+            return
+        path = os.path.join(self.get_plugin_data_folder(), "database-copy.json")
+        requested = self._settings.get_boolean(["databaseCopyOnStart"])
+        if not requested and not os.path.exists(path):
+            return
+        destination = [
+            manager.settings.host,
+            manager.settings.port,
+            manager.settings.name,
+            manager.instanceName,
+        ]
+        try:
+            pending = None
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as source:
+                    pending = json.load(source)
+                if pending["destination"] != destination:
+                    raise ValueError(
+                        "Reconnect to the original copy destination to finish remapping"
+                    )
+                if not manager.copyCommitted(pending["token"]):
+                    # The target transaction rolled back after preparing the file.
+                    os.remove(path)
+                    pending = None
+            if pending is None:
+                if not requested:
+                    return
+
+                def checkpoint(maps, counts):
+                    nonlocal pending
+                    pending = self._copyCheckpoint(maps, counts, destination)
+                    self._writeCopyFile(path, pending)
+                    return pending["token"]
+
+                manager.copyFromLocal(
+                    self._settings.get(["databaseCopySourceName"]), checkpoint
+                )
+            self._remapLocalReferences(pending)
+            os.remove(path)
+            result = {
+                "success": True,
+                "counts": pending["counts"],
+                "parts": pending["parts"],
+            }
+        except (dbcopy.CopyRefused, DatabaseUnavailable, ValueError) as error:
+            self._logger.error("The local copy did not finish: %s", error)
+            result = {"success": False, "error": str(error)}
+        except Exception:
+            self._logger.exception("Copying the local data failed")
+            result = {
+                "success": False,
+                "error": "Copying the local data failed, see the OctoPrint log",
+            }
+        if not result["success"] and not os.path.exists(path):
+            self._settings.set(["databaseCopyOnStart"], False)
+            self._settings.save()
+        self._databaseCopyResult = {**result, "at": time.time()}
+
+    @staticmethod
+    def _writeCopyFile(path, data):
+        with open(path + ".tmp", "w", encoding="utf-8") as out:
+            json.dump(data, out, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(path + ".tmp", path)
+
+    def _copyCheckpoint(self, maps, counts, destination):
+        # Save the final values, so replay after either local write is idempotent.
+        path = os.path.join(self.get_plugin_data_folder(), BUILD_PLATE_STATE_FILE)
+        try:
+            with open(path, encoding="utf-8") as source:
+                plate = dbcopy.remapBuildPlate(json.load(source), maps)
+        except FileNotFoundError:
+            plate = None
+        return {
+            "token": uuid.uuid4().hex,
+            "destination": destination,
+            "counts": counts,
+            "parts": {str(old): new for old, new in maps[dbcopy.PART].items()},
+            "settings": {
+                key: dbcopy.remapKeyList(self._settings.get([key]) or [], maps)
+                for key in ("disabledCounters", "enabledCounters")
+            },
+            "plate": plate,
+        }
+
+    def _remapLocalReferences(self, pending):
+        for key, value in pending["settings"].items():
+            self._settings.set([key], value)
+        self._settings.set(["databaseCopyOnStart"], False)
+        self._settings.set(["databaseCopySourceName"], "")
+        self._settings.save()
+        if pending["plate"] is not None:
+            path = os.path.join(self.get_plugin_data_folder(), BUILD_PLATE_STATE_FILE)
+            self._writeCopyFile(path, pending["plate"])
+
+    def databaseRestartRequired(self):
+        """True when the saved database settings differ from the ones in use."""
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            return False
+        saved = DatabaseSettings.fromDict(self._databaseSettings())
+        name = (self._settings.get(["instanceName"]) or "").strip()
+        return (
+            saved.signature() != manager.settings.signature()
+            or (bool(name) and name != self._instanceName)
+            or (
+                saved.useExternal
+                and bool(self._settings.get_boolean(["databaseCopyOnStart"]))
+            )
+        )
+
+    def databaseStatusPayload(self):
+        """The database in use and its state, for the banner and the settings."""
+        manager = getattr(self, "databaseManager", None)
+        if manager is None:
+            return None
+        return {
+            **manager.info(),
+            "restartRequired": self.databaseRestartRequired(),
+            "copyResult": self._databaseCopyResult,
+        }
+
+    def push_database_status(self):
+        payload = self.databaseStatusPayload()
+        if payload is None:
+            return
+        self._plugin_manager.send_plugin_message(self._identifier, {"database": payload})
+
+    def _databaseStatusChanged(self, status, becameReadable):
+        if becameReadable and self._servicesReady:
+            self._reloadFromDatabase()
+        self.push_database_status()
+
+    def _loadService(self, name):
+        service = getattr(self, name)
+        try:
+            loaded = (
+                service.reloadFromDatabase()
+                if name == "trackingService"
+                else service.initialize()
+            )
+            if loaded:
+                self._pendingLoads.pop(name, None)
+        except Exception:
+            self._logger.exception("Could not load %s", name)
+
+    def _retryServiceLoads(self):
+        if self._pendingLoads and time.monotonic() >= self._retryAt:
+            self._reloadFromDatabase()
+
+    def _reloadFromDatabase(self):
+        # A runtime reconnect must not replace totals accumulated since startup.
+        if not self._pendingLoads:
+            return
+        pending = list(self._pendingLoads)
+        for name in pending:
+            self._loadService(name)
+        self._retryAt = time.monotonic() + self._retryDelay
+        self._retryDelay = min(300, self._retryDelay * 2) if self._pendingLoads else 5
+        if (
+            "maintenanceModeService" in pending
+            and "maintenanceModeService" not in self._pendingLoads
+        ):
+            self._plugin_manager.send_plugin_message(
+                self._identifier, {"maintenanceMode": self.maintenanceModeInfo()}
+            )
+        if "airFilterService" in pending:
+            self.setupService.initialize()
+        self.push_parts()
+        self.push_guides()
+        self.push_tasks(self.taskService.changedStates(force=True))
 
     def _countedHeaters(self):
         if self.setupService is not None:
@@ -106,11 +498,276 @@ class MaintenanceManagerProPlusPlugin(
             for fan in setupService.fans()
         ]
 
-    def on_counters_changed(self, active):
-        """The printer setup counts other counters now."""
+    def filterInfo(self):
+        """Every air filter (id, name, place, source, ref, manual, running), for the UI."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is None:
+            return []
+        return airFilterService.info()
+
+    def partInfo(self, counters=None):
+        """Every tracked part with its totals, for the UI."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return []
+        return partService.info(counters)
+
+    def partMetrics(self, counters):
+        """The totals of every tracked part by id, for the live push."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return {}
+        return partService.metrics(counters)
+
+    def partMqttInfo(self, counters):
+        """(id, name, place, totals) of every installed part, for MQTT."""
+        partService = getattr(self, "partService", None)
+        if partService is None:
+            return []
+        return partService.mqttInfo(counters)
+
+    def partsLoaded(self):
+        partService = getattr(self, "partService", None)
+        return partService is None or partService.loaded
+
+    def push_parts(self):
+        """Sends the tracked parts to the browser clients."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"parts": self.partInfo()}
+        )
+        buildPlateService = getattr(self, "buildPlateService", None)
+        if buildPlateService is not None:
+            buildPlateService.partsChanged()
+
+    def guideInfo(self):
+        """Every guide, for the UI."""
+        guideService = getattr(self, "guideService", None)
+        if guideService is None:
+            return []
+        return guideService.info()
+
+    def push_guides(self):
+        """Sends the guides to the browser clients."""
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"guides": self.guideInfo()}
+        )
+
+    def buildPlateInfo(self):
+        """The build plate check for the UI, None before the plugin is set up."""
+        buildPlateService = getattr(self, "buildPlateService", None)
+        if buildPlateService is None:
+            return None
+        return buildPlateService.payload()
+
+    def printer_connected(self):
+        """Whether the printer is connected and answers; this is taken as switched on."""
+        printer = getattr(self, "_printer", None)
+        return printer is not None and bool(printer.is_operational())
+
+    def filter_tick(self):
+        """Runs on the counter timer: works out which air filters run and hands the
+        chamber heater read by the plugin itself on."""
+        chamberHeaterService = getattr(self, "chamberHeaterService", None)
+        if chamberHeaterService is not None:
+            try:
+                chamberHeaterService.tick()
+            except Exception:
+                self._logger.exception("Counting the chamber heater failed")
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is not None:
+            airFilterService.tick()
+
+    def set_filter_manual(self, filterId, on):
+        """Switches an air filter run by hand, as asked via MQTT; False if it cannot be."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is None:
+            return False
+        try:
+            airFilterService.setManual(filterId, on)
+        except (KeyError, ValueError, RuntimeError) as error:
+            self._logger.info(
+                "Could not switch air filter %s via MQTT: %s",
+                filterId,
+                type(error).__name__,
+            )
+            return False
+        return True
+
+    # ~~ maintenance mode
+
+    def maintenanceModeInfo(self):
+        """The maintenance mode for the UI: active, since and user."""
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return self.maintenanceModePayload(None)
+        return self.maintenanceModePayload(service.state())
+
+    def maintenanceModeActive(self):
+        service = getattr(self, "maintenanceModeService", None)
+        return service is not None and service.active
+
+    def set_maintenance_mode(self, on, user=None, source=SOURCE_MQTT):
+        """Switches the maintenance mode, as asked via MQTT; False if it cannot be.
+
+        Nobody can be asked here, so a loaded file that is not printing is unloaded.
+        """
+        service = getattr(self, "maintenanceModeService", None)
+        if service is None:
+            return False
+        try:
+            service.set(on, user=user, source=source, unload=True)
+        except JobLoaded as error:
+            self._logger.info("The maintenance mode stays off: %s", error)
+            self._plugin_manager.send_plugin_message(
+                self._identifier, {"maintenanceModeRefused": self.jobPayload(error)}
+            )
+            # Puts the switch in Home Assistant back.
+            trackingService = getattr(self, "trackingService", None)
+            if trackingService is not None:
+                trackingService.republish()
+            return False
+        except Exception:
+            self._logger.exception("Could not switch the maintenance mode")
+            return False
+        return True
+
+    def _clearJobForMaintenance(self, unload):
+        """Raises JobLoaded while a job keeps the maintenance mode from going on.
+
+        unload takes out a loaded file. A running print is checked first: some
+        connectors would let its job be unloaded.
+        """
+        printer = self._printer
+        job = printer.current_job
+        name = (job.display or job.path) if job is not None else None
+        if printer.is_printing() or printer.is_paused():
+            raise JobLoaded(True, name)
+        if job is None:
+            return
+        if unload:
+            printer.set_job(None)
+            if printer.current_job is None:
+                self._logger.info("Unloaded %s for the maintenance mode", name)
+                return
+        raise JobLoaded(False, name)
+
+    def _maintenanceModeChanged(self, state, source):
+        payload = self.maintenanceModePayload(state)
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"maintenanceMode": payload}
+        )
+        event = "plugin_%s_%s" % (self._identifier, MAINTENANCE_MODE_EVENT)
+        self._event_bus.fire(event, payload={**payload, "source": source})
+        # MQTT and Home Assistant get the switch with the next tick.
         trackingService = getattr(self, "trackingService", None)
         if trackingService is not None:
-            trackingService.setActiveCounters(active)
+            trackingService.requestPush()
+            trackingService.republish()
+
+    def _jobBlocked(self, user=None, loading=False):
+        """True while the maintenance mode blocks jobs; tells the browsers.
+
+        loading: a file was to be loaded only, not printed.
+        """
+        active = self.maintenanceModeActive()
+        if active is False:
+            return False
+        what = "file load" if loading else "print start"
+        message = {"user": user}
+        if active is None:
+            self._logger.warning(
+                "Blocked a %s: maintenance mode status is unavailable", what
+            )
+            message["unavailable"] = True
+        else:
+            self._logger.info(
+                "Blocked a %s%s: maintenance mode is on",
+                what,
+                " by %s" % user if user else "",
+            )
+        self._plugin_manager.send_plugin_message(
+            self._identifier,
+            {"jobLoadBlocked" if loading else "printStartBlocked": message},
+        )
+        return True
+
+    def _guardJobs(self):
+        """Wraps printer.set_job and start_print, which OctoPrint and plugins call.
+
+        OctoPrint has no hook to refuse a file or a print start. Print after select
+        calls start_print on the printer object too; the previous bindings are kept,
+        so wrappers of other plugins stay in the chain. What the printer itself loads
+        stays inside its connector and is allowed.
+        """
+        # OctoPrint hands every plugin a proxy that tags its calls as made by that plugin.
+        # Wrap the printer behind it, so a start keeps the tags of whoever asked for it.
+        printer = getattr(self._printer, "__wrapped__", self._printer)
+        originalStart = printer.start_print
+        originalSetJob = printer.set_job
+        plugin = self
+
+        def start_print(*args, **kwargs):
+            if plugin._jobBlocked(kwargs.get("user")):
+                return None
+            return originalStart(*args, **kwargs)
+
+        def set_job(job, print_after_select=False, *args, **kwargs):
+            if job is not None:
+                user = kwargs.get("user") or getattr(job, "owner", None)
+                if plugin._jobBlocked(user, loading=not print_after_select):
+                    return None
+            return originalSetJob(job, print_after_select, *args, **kwargs)
+
+        start_print.__wrapped__ = originalStart
+        set_job.__wrapped__ = originalSetJob
+        printer.start_print = start_print
+        printer.set_job = set_job
+
+    def get_before_request_handlers(self, *args, **kwargs):
+        """Refuses file loads and print starts via the API in maintenance mode."""
+        return [self._refuseJobRequest]
+
+    def _refuseJobRequest(self):
+        # Runs before every API request: only a cheap check while the mode is off.
+        if self.maintenanceModeActive() is False:
+            return None
+        request = flask.request
+        endpoint = request.endpoint
+        if endpoint not in printstart.ENDPOINTS or request.method != "POST":
+            return None
+        data = None
+        values = None
+        if endpoint == printstart.UPLOAD_ENDPOINT:
+            values = request.values
+        else:
+            data = request.get_json(silent=True)
+        starts = printstart.startsPrint(endpoint, request.method, data, values)
+        if not starts and not printstart.loadsJob(endpoint, request.method, data, values):
+            return None
+        self._jobBlocked(self._currentUserName(), loading=not starts)
+        if self.maintenanceModeActive() is None:
+            return flask.make_response(
+                flask.jsonify({"error": "Maintenance mode status is unavailable"}), 503
+            )
+        message = printstart.MESSAGE if starts else printstart.LOAD_MESSAGE
+        return flask.make_response(flask.jsonify({"error": message}), 409)
+
+    def get_custom_events(self, *args, **kwargs):
+        return [MAINTENANCE_MODE_EVENT, JOB_REPORT_EVENT]
+
+    def on_counters_changed(self, active):
+        """The printer setup counts other counters now."""
+        airFilterService = getattr(self, "airFilterService", None)
+        if airFilterService is not None:
+            airFilterService.setActive(active)
+        trackingService = getattr(self, "trackingService", None)
+        if trackingService is None:
+            return
+        setupService = getattr(self, "setupService", None)
+        if setupService is not None:
+            trackingService.setTools(*setupService.toolConfig())
+            trackingService.setMotorModel(setupService.motorModel())
+        trackingService.setActiveCounters(active)
 
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
@@ -119,16 +776,31 @@ class MaintenanceManagerProPlusPlugin(
         the stored counters.
         """
         instanceName = self._settings.get(["instanceName"])
-        if instanceName:
-            return instanceName
-
-        instanceName = (
+        saved = instanceName
+        instanceName = instanceName or (
             self._settings.global_get(["appearance", "name"]) or socket.gethostname()
         )
+        if self._settings.get_boolean(["databaseUseExternal"]):
+            validateInstanceName(instanceName)
+        if saved:
+            return instanceName
         self._settings.set(["instanceName"], instanceName)
         self._settings.save()
         self._logger.info("Instance name for the counter database: %s", instanceName)
         return instanceName
+
+    def _migrateTimeFormat(self):
+        """Moves the time format of versions before 0.1.0a2 to the time unit."""
+        try:
+            oldFormat = self._settings.get(["timeFormat"])
+        except Exception:
+            oldFormat = None
+        if oldFormat is None:
+            return
+        if oldFormat in ("dhms", "hms"):
+            self._settings.set(["timeUnit"], oldFormat)
+        self._settings.remove(["timeFormat"])
+        self._settings.save()
 
     def instanceName(self):
         """The name of this OctoPrint instance, as kept in the database."""
@@ -169,8 +841,17 @@ class MaintenanceManagerProPlusPlugin(
         self._applyPublishInterval()
         # Temperature updates come from every connector, unlike the G-code hooks.
         self._printer.register_callback(self.temperatureListener)
+        self._guardJobs()
+        if self.airFilterService is not None:
+            self.airFilterService.start()
+        if self.chamberHeaterService is not None:
+            self.chamberHeaterService.start()
         if self.fanService is not None:
             self.fanService.start()
+        if self.sdUploadService is not None:
+            self.sdUploadService.start()
+        if self.jobTravelService is not None:
+            self.jobTravelService.start()
         # A printer connected before the plugin started.
         if self.setupService is not None and self._printer.current_connection is not None:
             self.setupService.detectSoon()
@@ -179,6 +860,13 @@ class MaintenanceManagerProPlusPlugin(
         self._printer.unregister_callback(self.temperatureListener)
         if self.fanService is not None:
             self.fanService.shutdown()
+        # Books the travel the printer reached before the counters are saved.
+        if self.jobTravelService is not None:
+            self.jobTravelService.shutdown()
+        if self.airFilterService is not None:
+            self.airFilterService.shutdown()
+        if self.chamberHeaterService is not None:
+            self.chamberHeaterService.shutdown()
         # Keeps the time of a running print and stops the storage timer.
         self.trackingService.shutdown()
         if self.mqttService is not None:
@@ -214,6 +902,9 @@ class MaintenanceManagerProPlusPlugin(
                 "trips": self.tripsPayload(trips),
                 "active": self.activeCounters(),
                 "fans": self.fanInfo(),
+                "filters": self.filterInfo(),
+                "partMetrics": self.partMetrics(values),
+                "maintenanceMode": self.maintenanceModeInfo(),
             },
         )
 
@@ -226,7 +917,8 @@ class MaintenanceManagerProPlusPlugin(
             self._identifier, {"tasks": self.tasksPayload(states)}
         )
         mqttService = getattr(self, "mqttService", None)
-        if mqttService is not None:
+        # Tasks not loaded yet are no empty list: MQTT keeps the last one until then.
+        if mqttService is not None and self.taskService.loaded:
             mqttService.noteTasks(states, immediate)
 
     def push_changed_tasks(self, values):
@@ -278,24 +970,77 @@ class MaintenanceManagerProPlusPlugin(
             },
         )
 
+    def _noteMaintenancePrint(self):
+        """A print started on the printer itself while in maintenance mode: allowed,
+        but the browsers say so. Starts from OctoPrint never get this far."""
+        if not self.maintenanceModeActive():
+            return
+        self._logger.info("A print started on the printer while in maintenance mode")
+        self._plugin_manager.send_plugin_message(
+            self._identifier, {"maintenancePrintStarted": True}
+        )
+
     def on_event(self, event, payload):
         if event == Events.CONNECTED:
+            if self.airFilterService is not None:
+                self.airFilterService.connected()
+            if self.chamberHeaterService is not None:
+                self.chamberHeaterService.connected()
             if self.fanService is not None:
                 self.fanService.connected()
+            if self.jobTravelService is not None:
+                self.jobTravelService.connected()
             if self.setupService is not None:
                 self.setupService.detectSoon()
             return
         if event == Events.DISCONNECTED:
+            if self.airFilterService is not None:
+                self.airFilterService.disconnected()
+            if self.chamberHeaterService is not None:
+                self.chamberHeaterService.disconnected()
             if self.fanService is not None:
                 self.fanService.disconnected()
+            if self.jobTravelService is not None:
+                self.jobTravelService.jobStopped()
             return
         if event == Events.PRINTER_PROFILE_MODIFIED:
             if self.setupService is not None:
                 self.setupService.apply()
+                # What the profile itself says (filament changer, kinematics) is
+                # read with the printer.
+                if getattr(self._printer, "current_connection", None) is not None:
+                    self.setupService.detectSoon()
+            return
+        if event in (Events.FILE_ADDED, Events.FILE_REMOVED, Events.TRANSFER_FAILED):
+            self._noteSdUpload(event, payload or {})
+            return
+        if event == Events.PRINTER_STATE_CHANGED:
+            if self.trackingService.notePrinterState((payload or {}).get("state_id")):
+                self._logger.info("The print was cancelled during a pause")
+                self._printEnded(Events.PRINT_CANCELLED, self._startedPrint)
             return
         if event == Events.PRINT_STARTED:
-            self.trackingService.startTracking()
+            started = {key: (payload or {}).get(key) for key in ("path", "origin")}
+            if not self.trackingService.startTracking(started["path"]):
+                # A print started at the printer may have begun without its file.
+                self._startedPrint = started
+                # A resumed print: its travel is followed already, unless the connection
+                # was lost in between.
+                travel = self.jobTravelService
+                if travel is not None and not travel.isFollowing():
+                    travel.jobStarted()
+                return
+            # For an end that no event reports.
+            self._startedPrint = started
+            # Before the travel, which hands the print file on to the build plate check.
+            if self.buildPlateService is not None:
+                self.buildPlateService.jobStarted(
+                    getattr(self._printer, "current_connection", None)
+                )
+            if self.jobTravelService is not None:
+                self.jobTravelService.jobStarted()
             self.warn_at_print_start()
+            self._noteMaintenancePrint()
             return
         if event == Events.PRINT_PAUSED:
             self.trackingService.pauseTracking()
@@ -308,8 +1053,84 @@ class MaintenanceManagerProPlusPlugin(
             or event == Events.PRINT_FAILED
             or event == Events.PRINT_CANCELLED
         ):
-            self.trackingService.stopTracking()
+            self._printEnded(event, payload or {})
             return
+
+    def _printEnded(self, event, payload):
+        if self.jobTravelService is not None:
+            # An end reported before the print began is the one of the print before.
+            if event == Events.PRINT_DONE and self.trackingService.printed:
+                self.jobTravelService.jobDone()
+            else:
+                self.jobTravelService.jobStopped()
+        job = self.trackingService.stopTracking()
+        self._reportJob(job, event, payload)
+
+    def _reportJob(self, job, event, payload):
+        """Fires the maintenance report of a print that just ended."""
+        if job is None:
+            return
+        try:
+            report = jobReport(
+                job,
+                self.taskService.openStateInputs(),
+                path=payload.get("path"),
+                origin=payload.get("origin"),
+                status=JOB_END_STATUS.get(event),
+                parts=self.partService.records() if self.partService else None,
+                buildPlate=self.buildPlateService.reportFor(job)
+                if self.buildPlateService
+                else None,
+                currency=self._settings.get(["currencySymbol"]),
+            )
+        except Exception:
+            self._logger.exception("Could not build the maintenance report of the print")
+            return
+        if report is None:
+            return
+        self._event_bus.fire(
+            "plugin_%s_%s" % (self._identifier, JOB_REPORT_EVENT), payload=report
+        )
+
+    def _noteSdUpload(self, event, payload):
+        uploads = self.sdUploadService
+        if uploads is None:
+            return
+        if event == Events.FILE_ADDED:
+            uploads.onFileAdded(payload.get("storage"), payload.get("path"))
+        elif event == Events.FILE_REMOVED:
+            uploads.onFileRemoved(payload.get("storage"), payload.get("path"))
+        else:
+            uploads.onTransferFailed(payload.get("remote"))
+
+    def filePreprocessorHook(self, path, file_object, *args, **kwargs):
+        """Copies G-code uploads while the printer's storage cannot hand files back."""
+        # Every upload passes here, whatever its storage; FILE_ADDED tells later.
+        try:
+            uploads = self.sdUploadService
+            if uploads is None or not self._storageCannotBeReadBack():
+                return file_object
+            if not valid_file_type(path, type="gcode"):
+                return file_object
+            return uploads.wrapUpload(path, file_object)
+        except Exception:
+            self._logger.exception("Could not copy the upload %s", path)
+            return file_object
+
+    def _storageCannotBeReadBack(self):
+        """True for a serial printer's SD card: it takes files but cannot return them."""
+        connection = getattr(self._printer, "current_connection", None)
+        if connection is None:
+            return False
+        # A property on the connectors; it says whether uploads to the card are on.
+        capabilities = getattr(connection, "current_storage_capabilities", None)
+        if callable(capabilities):
+            capabilities = capabilities()
+        if capabilities is None:
+            capabilities = getattr(connection, "storage_capabilities", None)
+        return bool(getattr(capabilities, "write_file", False)) and not getattr(
+            capabilities, "read_file", False
+        )
 
     def capabilityReportHook(self, comm_instance, capabilities, *args, **kwargs):
         # Serial only: what the firmware's M115 answer says it supports.
@@ -330,8 +1151,10 @@ class MaintenanceManagerProPlusPlugin(
                 "key": "MANAGE",
                 "name": "Manage maintenance",
                 "description": gettext(
-                    "Allows to add, change, delete and complete maintenance tasks "
-                    "and to reset the trip counters"
+                    "Allows to add, change, delete and complete maintenance tasks, "
+                    "to add, install and remove tracked parts, to reset the trip "
+                    "counters, to switch air filters run by hand and to switch the "
+                    "maintenance mode"
                 ),
                 "default_groups": [ADMIN_GROUP],
                 "roles": ["manage"],
@@ -355,11 +1178,18 @@ class MaintenanceManagerProPlusPlugin(
             mqttDiscoveryPrefix=DEFAULT_PREFIX,
             # The navbar menu and the tab replace the popup; it stays as an option.
             showPopup=False,
-            # "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09
-            timeFormat="dhms",
+            # Display units of the counters and tasks; "auto" picks one per value.
+            # Distances (axes, motors) and extrusion: "auto", "mm", "cm", "m", "km".
+            distanceUnit="auto",
+            extrusionUnit="auto",
+            # Times: "dhms" = 1d 04h 05m 09s, "hms" = 28:05:09 (both automatic),
+            # or "min", "h", "d".
+            timeUnit="dhms",
             # First day of the week in the schedule: "locale" follows OctoPrint's
             # language, else "monday" or "sunday".
             weekStart="locale",
+            # Shown with part prices and costs; the job report sends it along.
+            currencySymbol="€",
             # Browser notice and MQTT message when a task becomes due soon or due.
             alerts=False,
             # Asks before a print starts while tasks are due.
@@ -370,12 +1200,39 @@ class MaintenanceManagerProPlusPlugin(
             enabledCounters=[],
             # Printer setup: "auto" takes what was detected, else the value set here.
             setupOverrides=dict(DEFAULT_OVERRIDES),
+            # Build plate check at print start: "off", "warn" or "swap" (installs the
+            # plate the print file asks for).
+            buildPlateMode=DEFAULT_PLATE_MODE,
+            # Takes the slicer's plate type; off, only the user's mmpp_plate mark counts.
+            buildPlateSlicerType=True,
             # Filled on first start, see _resolveInstanceName().
             instanceName="",
+            # Filled on first start: tells instances with the same name apart.
+            instanceId="",
+            # Local SQLite file, or an external MySQL/MariaDB that instances share.
+            databaseUseExternal=False,
+            databaseHost=DEFAULT_DATABASE_HOST,
+            databasePort=DEFAULT_DATABASE_PORT,
+            databaseName=DEFAULT_DATABASE_NAME,
+            databaseUser="",
+            databasePassword="",
+            # Copies the local data into the external database at the next start.
+            databaseCopyOnStart=False,
+            databaseCopySourceName="",
         )
 
+    def get_settings_restricted_paths(self):
+        return {"admin": [["databasePassword"]]}
+
     def on_settings_save(self, data):
+        if isinstance(data, dict) and isinstance(data.get("instanceName"), str):
+            data["instanceName"] = data["instanceName"].strip()
         octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
+        if self.databaseRestartRequired():
+            self._logger.info(
+                "The database settings changed; they apply after a restart of OctoPrint"
+            )
+        self.push_database_status()
         self._applyPublishInterval()
         if self.setupService is not None:
             self.setupService.apply()
@@ -410,13 +1267,18 @@ class MaintenanceManagerProPlusPlugin(
     def get_assets(self):
         return {
             "js": [
+                "js/quill.min.js",
                 "js/MaintenanceManagerProPlus-format.js",
+                "js/MaintenanceManagerProPlus-notes.js",
                 "js/MaintenanceManagerProPlus-mqtt.js",
                 "js/MaintenanceManagerProPlus-setup.js",
+                "js/MaintenanceManagerProPlus-parts.js",
+                "js/MaintenanceManagerProPlus-guides.js",
+                "js/MaintenanceManagerProPlus-database.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
             ],
-            "css": ["css/MaintenanceManagerProPlus.css"],
+            "css": ["css/quill.snow.css", "css/MaintenanceManagerProPlus.css"],
         }
 
     ##~~ Softwareupdate hook
@@ -433,17 +1295,15 @@ class MaintenanceManagerProPlusPlugin(
                 user="Ajimaru",
                 repo="OctoPrint-MaintenanceManagerProPlus",
                 current=self._plugin_version,
-                # Release channels. All releases are tagged on master; the pre-release
-                # channel needs its own key, a channel equal to the stable one counts as stable.
-                stable_branch=dict(
-                    name="Only Release", branch="master", commitish=["master"]
-                ),
+                # Pre-releases are offered only on the pre-release channel; its key must
+                # differ from the stable branch, or OctoPrint treats the channel as stable.
+                stable_branch=dict(name="Stable", branch="master", commitish=["master"]),
                 prerelease_branches=[
                     dict(
-                        name="Release & Pre-Release",
+                        name="Pre-release",
                         branch="prerelease",
-                        commitish=["master"],
-                    ),
+                        commitish=["master", "dev"],
+                    )
                 ],
                 # update method: pip
                 pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/{target_version}.zip",
@@ -486,5 +1346,8 @@ def __plugin_load__():
         "octoprint.plugin.softwareupdate.check_config": __plugin_implementation__.get_update_information,
         "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.sentGCodeHook,
         "octoprint.comm.protocol.firmware.capability_report": __plugin_implementation__.capabilityReportHook,
+        "octoprint.filemanager.preprocessor": __plugin_implementation__.filePreprocessorHook,
         "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
+        "octoprint.server.api.before_request": __plugin_implementation__.get_before_request_handlers,
+        "octoprint.events.register_custom_events": __plugin_implementation__.get_custom_events,
     }

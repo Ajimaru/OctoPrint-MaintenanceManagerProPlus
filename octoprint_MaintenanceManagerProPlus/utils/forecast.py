@@ -9,7 +9,8 @@ DAY = 86400.0
 WINDOW_DAYS = 30
 # ... or over the stored days once they span at least this many ...
 MIN_WINDOW_DAYS = 7
-# ... else over the whole tracking time, once it spans this many.
+# ... else over the whole tracking time, once it spans this many. A counter that came
+# later is averaged from its first stored day, once that is as long ago.
 MIN_LIFETIME_DAYS = 1
 
 BASIS_RECENT = "recent"
@@ -29,11 +30,13 @@ def usageRates(current, baseline, trackingStarted, now, start):
     """Average use per day of each trigger counter.
 
     current maps trigger keys to their values now. baseline is the stored state
-    at the window start ({"updated": Unix timestamp, "counters": {...}}) or None;
+    at the window start ({"updated": Unix timestamp, "counters": {...}, "added":
+    {key: {"updated", "value"}} for counters first stored after it}) or None;
     start is the window start, trackingStarted a Unix timestamp or None.
     Returns key -> {"perDay", "days", "basis"}; a counter without enough data is left out.
     """
     since = None
+    added = (baseline or {}).get("added") or {}
     if baseline is not None:
         # A row from before the window holds the values at its start; a later one
         # holds its own.
@@ -48,7 +51,14 @@ def usageRates(current, baseline, trackingStarted, now, start):
     for key, value in current.items():
         if not isNumber(value):
             continue
-        if since is not None:
+        if key in added:
+            first = added[key]
+            if now - first["updated"] < MIN_LIFETIME_DAYS * DAY:
+                continue
+            used = value - first["value"]
+            days = (now - first["updated"]) / DAY
+            basis = BASIS_RECENT
+        elif since is not None:
             # A counter missing from the row started later, so from zero.
             used = value - (baseline["counters"].get(key) or 0.0)
             days = (now - since) / DAY

@@ -1,5 +1,8 @@
 """Tests for TrackingService: print-time accounting, storage and MQTT publishing."""
 
+import logging
+from datetime import datetime
+
 import pytest
 
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseManager
@@ -53,6 +56,18 @@ class FakePlugin:
         # What mqtt_tick() answers next: True asks for a republish of the counters.
         self.republish = False
         self.mqttTicks = 0
+        self.filterTicks = 0
+        self.printerConnected = False
+        # Called on every filter tick, as the air filter service would.
+        self.onFilterTick = None
+
+    def filter_tick(self):
+        self.filterTicks += 1
+        if self.onFilterTick is not None:
+            self.onFilterTick()
+
+    def printer_connected(self):
+        return self.printerConnected
 
     def mqtt_tick(self):
         self.mqttTicks += 1
@@ -632,6 +647,32 @@ def test_the_next_print_starts_a_new_job(make_service, clock):
     assert job(service)["counters"]["printTime"] == 20
 
 
+def test_every_started_print_counts_once_and_its_job_has_it(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    assert job(service)["counters"]["prints"] == 1
+    service.stopTracking()
+    service.startTracking()  # a cancelled print counts as well
+    service.stopTracking()
+    service.stopTracking()
+
+    assert service.getCounters()["prints"] == 2
+    assert stored(service)["prints"] == 2
+    assert job(service)["counters"]["prints"] == 1
+    # The baseline of the job is taken before the print is counted.
+    assert service.trips["job"]["baseline"]["prints"] == 1
+    assert make_service().getCounters()["prints"] == 2
+
+
+def test_prints_off_in_the_printer_setup_are_not_counted(make_service):
+    service = make_service()
+    service.setActiveCounters(["printTime"])
+    service.startTracking()
+    service.stopTracking()
+
+    assert service.getCounters()["prints"] == 0
+
+
 def test_the_last_job_survives_a_restart(make_service, clock):
     service = make_service()
     service.startTracking()
@@ -907,3 +948,597 @@ def test_a_job_counts_its_fan_time(make_service, clock):
     service.stopTracking()
 
     assert service.getTrips()["job"]["counters"]["fanTime"] == {"fan": 50}
+
+
+# ~~ travel from the print file
+
+
+def test_added_travel_counts_like_sent_gcode(make_service, timers):
+    service = make_service()
+    service.startTracking()
+    service.addTravel(10, 20, 0.4, [3])
+    service.addTravel(5, 0, 0, [1])
+    service.stopTracking()
+
+    values = service.getCounters()
+    assert (values["axisX"], values["axisY"], values["axisZ"]) == (15, 20, 0.4)
+    assert values["extrusion"] == [4]
+    assert job(service)["counters"]["axisX"] == 15
+    assert job(service)["counters"]["extrusion"] == [4]
+    assert stored(service)["axisX"] == 15
+
+
+def test_added_travel_leaves_switched_off_counters_alone(make_service):
+    service = make_service()
+    service.setActiveCounters(["axisY"])
+    service.addTravel(10, 20, 0.4, [3])
+
+    values = service.getCounters()
+    assert (values["axisX"], values["axisY"], values["axisZ"]) == (0, 20, 0)
+    assert values["extrusion"] == [0]
+
+
+# ~~ tool heads
+
+
+def test_tool_heads_count_extrusion_and_changes_and_survive_a_restart(make_service):
+    service = make_service()
+    service.setTools(4)
+    for line in ("M83", "T0", "G1 E1", "T3", "G1 E2", "T0", "G1 E0.5"):
+        service.processGCodeLine(line)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [1.5, 0.0, 0.0, 2.0]
+    assert values["toolChanges"] == [1, 0, 0, 1]
+    service.shutdown()
+
+    restarted = make_service()
+    assert restarted.getCounters()["extrusion"] == [1.5, 0.0, 0.0, 2.0]
+    assert restarted.getCounters()["toolChanges"] == [1, 0, 0, 1]
+
+
+def test_a_print_start_makes_its_first_tool_command_no_change(make_service):
+    service = make_service()
+    service.setTools(2)
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    service.startTracking()
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    service.stopTracking()
+
+    assert service.getCounters()["toolChanges"] == [0, 2]
+    assert job(service)["counters"]["toolChanges"] == [0, 1]
+
+
+def test_filament_changes_on_one_nozzle(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    for line in ("T0", "T2", "T255", "T1"):
+        service.processGCodeLine(line)
+
+    assert service.getCounters()["filamentChanges"] == 2
+    assert stored(service)["filamentChanges"] == 0
+    service.shutdown()
+    assert stored(service)["filamentChanges"] == 2
+
+
+def test_switched_off_tool_head_counters_keep_their_value(make_service):
+    service = make_service()
+    service.setTools(2)
+    service.setActiveCounters(["extrusion", "toolChanges:tool0"])
+    for line in ("M83", "T0", "G1 E1", "T1", "G1 E2", "T0", "G1 E3"):
+        service.processGCodeLine(line)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [4.0, 0.0]
+    assert values["toolChanges"] == [1, 0]
+
+
+def test_switched_off_filament_changes_keep_their_value(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    service.setActiveCounters(["extrusion"])
+    for line in ("T0", "T1"):
+        service.processGCodeLine(line)
+    assert service.getCounters()["filamentChanges"] == 0
+
+
+def test_added_travel_counts_per_tool_head(make_service):
+    service = make_service()
+    service.setTools(3)
+    service.setActiveCounters(
+        ["extrusion", "extrusion:tool2", "toolChanges:tool0", "toolChanges:tool2"]
+    )
+    service.addTravel(0, 0, 0, [1, 2, 3], [1, 1, 1], 4)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [1, 0, 3]
+    assert values["toolChanges"] == [1, 0, 1]
+    assert values["filamentChanges"] == 0
+
+
+def test_added_filament_changes_count_when_switched_on(make_service):
+    service = make_service()
+    service.setTools(1, True)
+    service.setActiveCounters(["filamentChanges"])
+    service.addTravel(0, 0, 0, [5], [], 2)
+
+    values = service.getCounters()
+    assert values["extrusion"] == [0.0]
+    assert values["filamentChanges"] == 2
+    assert service.toolConfig() == (1, True)
+
+
+# ~~ motors of CoreXY and the like
+
+
+def test_corexy_motors_count_and_survive_a_restart(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.startTracking()
+    for line in ("G1 X10", "G1 Y10"):
+        service.processGCodeLine(line)
+    service.stopTracking()
+
+    values = service.getCounters()
+    assert values["motorTravel"] == {"a": 20, "b": 20}
+    assert job(service)["counters"]["motorTravel"] == {"a": 20, "b": 20}
+    assert stored(service)["motorTravel"] == {"a": 20, "b": 20}
+    service.shutdown()
+
+    restarted = make_service()
+    assert restarted.getCounters()["motorTravel"] == {"a": 20, "b": 20}
+    assert restarted.motorModel() is None
+
+
+def test_a_cartesian_printer_counts_no_motors(make_service):
+    service = make_service()
+    service.processGCodeLine("G1 X10")
+    assert service.getCounters()["motorTravel"] == {}
+
+
+def test_switched_off_motor_counters_keep_their_value(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.setActiveCounters(["axisX", "axisY", "motor:a"])
+    service.processGCodeLine("G1 X10 Y10")
+
+    values = service.getCounters()
+    assert values["motorTravel"] == {"a": 20, "b": 0}
+    assert (values["axisX"], values["axisY"]) == (10, 10)
+
+
+def test_added_travel_counts_per_motor(make_service):
+    service = make_service()
+    service.setMotorModel("corexy")
+    service.setActiveCounters(["motor:a"])
+    service.addTravel(0, 0, 0, motors={"a": 5.0, "b": 7.0})
+    service.addTravel(0, 0, 0, motors={"a": 1.0})
+
+    assert service.getCounters()["motorTravel"] == {"a": 6.0, "b": 0.0}
+
+
+# ~~ air filters
+
+
+def run_filters(service, clock, seconds, on, step=1):
+    """Air filter ticks every second, as the storage timer runs them."""
+    service.processFilterStates(on)
+    for _ in range(int(seconds // step)):
+        clock.advance(step)
+        service.processFilterStates(on)
+
+
+def test_a_running_air_filter_counts_whole_seconds(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    service.addFilter("2")
+
+    run_filters(service, clock, 90, {"1"})
+    clock.advance(0.6)
+    service.processFilterStates(set())
+
+    assert service.getCounters()["filterTime"] == {"1": 90, "2": 0}
+
+
+def test_air_filter_time_is_saved_and_survives_a_restart(make_service, clock, timers):
+    service = make_service()
+    service.database.createFilter(
+        {"name": "HEPA", "place": "", "source": "manual", "ref": None, "manualOn": True}
+    )
+    service.addFilter("1")
+    run_filters(service, clock, TrackingService.SAVE_INTERVAL, {"1"})
+    tick(timers)
+
+    assert stored(service)["filterTime"] == {"1": 60}
+    restarted = make_service()
+    # The time OctoPrint was off does not count.
+    clock.advance(3600)
+    run_filters(restarted, clock, 5, {"1"})
+    assert restarted.getCounters()["filterTime"] == {"1": 65}
+
+
+def test_a_removed_air_filter_is_neither_counted_nor_saved(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    run_filters(service, clock, 10, {"1"})
+    service.removeFilter("1")
+    run_filters(service, clock, 10, {"1"})
+
+    assert service.getCounters()["filterTime"] == {}
+
+
+def test_the_printer_counter_is_saved_with_its_reading(
+    make_service, clock, timers, monkeypatch
+):
+    wall = {"now": 1000.0}
+    monkeypatch.setattr(tracking_module.time, "time", lambda: wall["now"])
+    service = make_service()
+    service.database.createFilter(
+        {
+            "name": "Purifier",
+            "place": "",
+            "source": "printerCounter",
+            "ref": None,
+            "manualOn": False,
+        }
+    )
+    service.addFilter("1")
+
+    service.processFilterStates(set(), {"1": 50000.0})
+    wall["now"] += 120
+    service.processFilterStates(set(), {"1": 50100.0})
+    service._saveValues(force=True)
+
+    assert stored(service)["filterTime"] == {"1": 100}
+    assert stored(service)["filterBases"] == {"1": (50100.0, 1120.0)}
+    # After a restart the printer's count while OctoPrint was off is added.
+    restarted = make_service()
+    wall["now"] += 3600
+    restarted.processFilterStates(set(), {"1": 53700.0})
+    assert restarted.getCounters()["filterTime"] == {"1": 3700}
+
+
+def test_a_reset_printer_counter_is_logged_and_not_counted(make_service, caplog):
+    service = make_service()
+    service.addFilter("1")
+    service.processFilterStates(set(), {"1": 500.0})
+
+    with caplog.at_level(logging.INFO):
+        service.processFilterStates(set(), {"1": 10.0})
+
+    assert "went back" in caplog.text
+    assert service.getCounters()["filterTime"] == {"1": 0}
+
+
+def test_a_counter_ahead_of_the_clock_is_logged_once(make_service, caplog):
+    service = make_service()
+    service.addFilter("1")
+    service.processFilterStates(set(), {"1": 0.0})
+
+    with caplog.at_level(logging.INFO):
+        for raw in (5000.0, 5000.0, 10000.0, 15000.0):
+            service.processFilterStates(set(), {"1": raw})
+
+    assert caplog.text.count("ran ahead of the clock") == 1
+    assert service.getCounters()["filterTime"] == {"1": 0}
+
+
+def test_a_job_and_the_trips_count_air_filter_time(make_service, clock):
+    service = make_service()
+    service.addFilter("1")
+    run_filters(service, clock, 100, {"1"})
+    service.startTracking()
+    run_filters(service, clock, 40, {"1"})
+    service.stopTracking()
+
+    trips = service.getTrips()
+    assert trips["job"]["counters"]["filterTime"] == {"1": 40}
+    assert trips["a"]["counters"]["filterTime"] == {"1": 140}
+
+
+def test_the_air_filters_tick_before_the_counters_are_saved(make_service, timers):
+    service = make_service()
+    order = []
+    service.maintenance_manager.onFilterTick = lambda: order.append("filters")
+    service.maintenance_manager.mqtt_tick = lambda: order.append("mqtt") or False
+
+    tick(timers)
+
+    assert order == ["filters", "mqtt"]
+
+
+def test_a_failing_air_filter_tick_does_not_stop_the_save(make_service, timers, writes):
+    service = make_service()
+
+    def fail():
+        raise RuntimeError("boom")
+
+    service.maintenance_manager.onFilterTick = fail
+    service.addFilter("1")
+    service.requestPush()
+    tick(timers)
+
+    assert service.maintenance_manager.pushed
+
+
+def test_stop_returns_the_ended_job_only_once(make_service, clock):
+    # PrintCancelled and the PrintFailed after it must not report the job twice.
+    service = make_service()
+    service.startTracking()
+    clock.advance(100)
+
+    job = service.stopTracking()
+
+    assert job is not None
+    assert job["final"]["printTime"] - job["baseline"]["printTime"] == 100
+    assert job["endedAt"] is not None
+    assert service.stopTracking() is None
+
+
+def test_stop_without_start_returns_no_job(make_service):
+    assert make_service().stopTracking() is None
+
+
+def test_the_chamber_read_by_the_plugin_counts_beside_the_temperatures(
+    make_service, clock
+):
+    service = make_service()
+    service.processChamber(True)
+    heat(service, clock, 10, bed=60.0)
+    service.processChamber(False)
+    clock.advance(10)
+    service.processChamber(None)
+
+    assert service.getCounters()["heaterTime"] == {"bed": 10, "chamber": 10}
+
+
+# ~~ database not usable at the start
+
+
+def test_counters_load_once_the_database_becomes_usable(tmp_path, clock, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    database.saveCounters(
+        {
+            "trackingStarted": datetime(2026, 1, 1),
+            "printTime": 500,
+            "axisX": 10.0,
+            "axisY": 20.0,
+            "axisZ": 30.0,
+            "extrusion": [40.0],
+            "toolChanges": [0],
+            "heaterTime": {"bed": 7},
+            "fanTime": {},
+            "motorTravel": {},
+            "filterTime": {},
+        }
+    )
+    # The external database is not reachable yet when the service starts.
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    assert service.readOnly
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+
+    values = service.getCounters()
+    assert not service.readOnly
+    # What was counted meanwhile is dropped for the stored counters.
+    assert values["printTime"] == 500
+    assert values["axisX"] == 10.0
+    assert values["heaterTime"] == {"bed": 7}
+    assert stored(service)["printTime"] == 500
+
+
+def test_counters_not_loaded_yet_are_not_published(tmp_path, clock, timers):
+    # Home Assistant would take totals starting at zero for a reset.
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    first = TrackingService(FakePlugin())
+    first.initialize(database)
+    first.startTracking()
+    clock.advance(500)
+    first.stopTracking()
+    tick(timers)
+    database._status = "upgradeNeeded"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+    service.republish()
+    tick(timers)
+    assert service.maintenance_manager.published == []
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+    tick(timers)
+
+    assert published(service) == [500]
+
+
+def test_a_reload_while_still_unusable_changes_nothing(tmp_path, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+
+    assert not service.reloadFromDatabase()
+    assert service.readOnly
+
+
+def test_a_refused_write_is_logged_once(make_service, caplog):
+    service = make_service()
+    service.database._status = "newer"
+    service.startTracking()
+
+    with caplog.at_level(logging.WARNING):
+        service.stopTracking()
+        service.pauseTracking()
+        service._saveValues(force=True)
+
+    assert caplog.text.count("The counters are not saved") == 1
+
+
+def test_a_reload_on_an_empty_database_keeps_what_was_counted(tmp_path, clock, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    # The external database comes up empty after the start, e.g. on the first switch.
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    service.stopTracking()
+
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+
+    values = service.getCounters()
+    assert values["printTime"] == 30
+    assert values["axisX"] == 0.0
+    assert stored(service)["printTime"] == 30
+    service._storageTimerFunction()
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_recovery_keeps_running_job_and_rebases_only_stored_totals(
+    tmp_path, clock, timers, populated
+):
+    from tests.test_database_manager import VALUES
+
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    if populated:
+        database.saveCounters({**VALUES, "printTime": 500})
+    database._status = "connecting"
+    service = TrackingService(FakePlugin())
+    service.initialize(database)
+    service.startTracking()
+    clock.advance(30)
+    database._status = "ok"
+    assert service.reloadFromDatabase()
+    clock.advance(10)
+    job = service.stopTracking()
+    assert job["baseline"]["printTime"] == (500 if populated else 0)
+    assert job["final"]["printTime"] == (510 if populated else 40)
+
+
+# ~~ power-on time
+
+
+def run(service, timers, clock, seconds, step=1):
+    for _ in range(seconds // step):
+        clock.advance(step)
+        tick(timers)
+
+
+def test_the_power_on_time_counts_while_the_printer_is_connected(
+    make_service, clock, timers
+):
+    service = make_service()
+    run(service, timers, clock, 600)
+    assert service.getCounters()["powerOnTime"] == 0
+
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 600)
+    service.maintenance_manager.printerConnected = False
+    run(service, timers, clock, 3600)
+
+    assert service.powerOnTime == 600
+    assert service.getCounters()["powerOnTime"] == 600
+
+
+def test_pauses_count_as_power_on_time_and_the_job_is_exact(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 47)
+    service.startTracking()
+    run(service, timers, clock, 100)
+    service.pauseTracking()
+    run(service, timers, clock, 23)
+    service.stopTracking()
+
+    assert job(service)["counters"]["printTime"] == 100
+    assert job(service)["counters"]["powerOnTime"] == 123
+    # What is shown never goes back once the print is over.
+    run(service, timers, clock, 10)
+    assert service.getCounters()["powerOnTime"] == 170
+
+
+def test_an_idle_printer_is_not_pushed_or_saved_every_second(
+    make_service, clock, timers, writes
+):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    pushed = len(service.maintenance_manager.pushed)
+    published = len(service.maintenance_manager.published)
+    saved = len(writes)
+
+    run(service, timers, clock, 900)
+
+    assert len(service.maintenance_manager.pushed) == pushed + 3
+    assert len(service.maintenance_manager.published) == published + 3
+    assert len(writes) == saved + 3
+
+
+def test_a_restart_loses_no_power_on_time(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 250)
+    assert service.getCounters()["powerOnTime"] == 0
+    service.shutdown()
+
+    assert stored(service)["powerOnTime"] == 250
+    assert make_service().getCounters()["powerOnTime"] == 250
+
+
+def test_a_stalled_timer_counts_no_more_than_the_longest_gap(make_service, clock, timers):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    clock.advance(86400)
+    tick(timers)
+
+    assert service.powerOnTime == service.POWER_ON_MAX_GAP
+
+
+def test_the_power_on_time_off_in_the_printer_setup_is_not_counted(
+    make_service, clock, timers
+):
+    service = make_service()
+    service.maintenance_manager.printerConnected = True
+    tick(timers)
+    run(service, timers, clock, 300)
+    service.setActiveCounters(["printTime"])
+    run(service, timers, clock, 600)
+    service.setActiveCounters(["powerOnTime"])
+    run(service, timers, clock, 301)
+
+    assert service.getCounters()["powerOnTime"] == 600
+
+
+def test_a_failing_connection_check_does_not_stop_the_timer(
+    make_service, clock, timers, monkeypatch
+):
+    service = make_service()
+
+    def fail():
+        raise RuntimeError("no printer")
+
+    monkeypatch.setattr(service.maintenance_manager, "printer_connected", fail)
+    ticks = len(service.maintenance_manager.taskTicks)
+    tick(timers)
+
+    assert len(service.maintenance_manager.taskTicks) == ticks + 1

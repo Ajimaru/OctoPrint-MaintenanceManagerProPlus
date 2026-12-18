@@ -3,6 +3,9 @@
 import math
 import numbers
 
+from octoprint_MaintenanceManagerProPlus.utils.guides import validateGuideIds
+from octoprint_MaintenanceManagerProPlus.utils.notes import validateNote
+
 # Share of an interval from which a task is shown as due soon.
 SOON = 0.9
 
@@ -13,13 +16,40 @@ STATUS_DUE = "due"
 STATUS_RANK = {STATUS_OK: 0, STATUS_SOON: 1, STATUS_DUE: 2}
 
 # Counters with a fixed place in the counter snapshot; heaters follow as "heater:<name>",
-# fans as "fan:<id>".
-FIXED_COUNTERS = ("printTime", "axisX", "axisY", "axisZ", "extrusion")
+# fans as "fan:<id>", motors that drive several axes as "motor:<id>", air filters as
+# "filter:<id>". "extrusion" is the first tool head, the others follow as
+# "extrusion:tool<n>"; tool changes as "toolChanges:tool<n>" for every head.
+# Tracked parts count as "part:<id>:<metric>" (utils/parts.py); their values come
+# with the counters as "partMetrics" by part id.
+FIXED_COUNTERS = (
+    "printTime",
+    "powerOnTime",
+    "prints",
+    "axisX",
+    "axisY",
+    "axisZ",
+    "extrusion",
+)
 HEATER_PREFIX = "heater:"
 FAN_PREFIX = "fan:"
+MOTOR_PREFIX = "motor:"
+FILTER_PREFIX = "filter:"
+PART_PREFIX = "part:"
+EXTRUSION = "extrusion"
+EXTRUSION_PREFIX = "extrusion:"
+TOOL_CHANGES_PREFIX = "toolChanges:"
+FILAMENT_CHANGES = "filamentChanges"
+# Prints started, whatever their end.
+PRINTS = "prints"
+# How long the printer was connected, printing or not.
+POWER_ON = "powerOnTime"
+TOOL_PREFIX = "tool"
 
 NAME_MAX_LENGTH = 100
-NOTES_MAX_LENGTH = 2000
+# Parts a task uses: a name, how many, and a part number or shop link.
+PARTS_MAX_COUNT = 30
+PART_REF_MAX_LENGTH = 300
+PART_QUANTITY_MAX = 10000
 
 # Days are measured in whole minutes, so the state changes about once a minute.
 DAYS_RESOLUTION = 60
@@ -33,6 +63,58 @@ class TaskValidationError(ValueError):
         self.messages = list(messages)
 
 
+def extrusionKey(index):
+    """The extrusion counter of a tool head; the first one is plain "extrusion"."""
+    return EXTRUSION if index == 0 else "%s%s%d" % (EXTRUSION_PREFIX, TOOL_PREFIX, index)
+
+
+def toolChangesKey(index):
+    """The counter of how often a tool head was picked up."""
+    return "%s%s%d" % (TOOL_CHANGES_PREFIX, TOOL_PREFIX, index)
+
+
+def filterKey(filterId):
+    """The run time counter of an air filter."""
+    return "%s%s" % (FILTER_PREFIX, filterId)
+
+
+def filterId(key):
+    """The air filter id (a string) of a filter counter, or None."""
+    if not isinstance(key, str) or not key.startswith(FILTER_PREFIX):
+        return None
+    digits = key[len(FILTER_PREFIX) :]
+    if not digits.isdigit() or (len(digits) > 1 and digits[0] == "0"):
+        return None
+    return digits
+
+
+def toolIndex(key, prefix):
+    """The head number of a key like "<prefix>tool<n>", or None."""
+    if not isinstance(key, str) or not key.startswith(prefix + TOOL_PREFIX):
+        return None
+    digits = key[len(prefix) + len(TOOL_PREFIX) :]
+    if not digits.isdigit() or (len(digits) > 1 and digits[0] == "0"):
+        return None
+    return int(digits)
+
+
+def extrusionIndex(key):
+    """The head number of an extrusion counter, or None."""
+    if key == EXTRUSION:
+        return 0
+    index = toolIndex(key, EXTRUSION_PREFIX)
+    return index if index else None
+
+
+def toolChangesIndex(key):
+    return toolIndex(key, TOOL_CHANGES_PREFIX)
+
+
+def _listValue(values, index):
+    values = values or []
+    return values[index] if index is not None and index < len(values) else None
+
+
 def counterValue(counters, key):
     """The current value of a trigger counter, or None if the snapshot lacks it."""
     if not counters or not key:
@@ -41,10 +123,18 @@ def counterValue(counters, key):
         value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX) :])
     elif key.startswith(FAN_PREFIX):
         value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
-    elif key == "extrusion":
-        extrusion = counters.get("extrusion") or []
-        value = extrusion[0] if extrusion else None
-    elif key in FIXED_COUNTERS:
+    elif key.startswith(MOTOR_PREFIX):
+        value = (counters.get("motorTravel") or {}).get(key[len(MOTOR_PREFIX) :])
+    elif key.startswith(FILTER_PREFIX):
+        value = (counters.get("filterTime") or {}).get(key[len(FILTER_PREFIX) :])
+    elif key.startswith(PART_PREFIX):
+        partId, _, metric = key[len(PART_PREFIX) :].partition(":")
+        value = ((counters.get("partMetrics") or {}).get(partId) or {}).get(metric)
+    elif key == EXTRUSION or key.startswith(EXTRUSION_PREFIX):
+        value = _listValue(counters.get("extrusion"), extrusionIndex(key))
+    elif key.startswith(TOOL_CHANGES_PREFIX):
+        value = _listValue(counters.get("toolChanges"), toolChangesIndex(key))
+    elif key == FILAMENT_CHANGES or key in FIXED_COUNTERS:
         value = counters.get(key)
     else:
         value = None
@@ -53,16 +143,35 @@ def counterValue(counters, key):
 
 def availableCounters(counters, active=None):
     """The counters a task can use: the counted ones (active, printer setup), or
-    without a setup the fixed ones and every heater and fan counted so far."""
+    without a setup the fixed ones and every heater, fan, motor, air filter and tool
+    head counted so far."""
     if active is not None:
         return list(active)
-    heaters = sorted((counters or {}).get("heaterTime") or {})
-    fans = sorted((counters or {}).get("fanTime") or {})
-    return (
+    counters = counters or {}
+    heaters = sorted(counters.get("heaterTime") or {})
+    fans = sorted(counters.get("fanTime") or {})
+    motors = sorted(counters.get("motorTravel") or {})
+    filters = sorted(counters.get("filterTime") or {}, key=_numericFirst)
+    heads = len(counters.get("extrusion") or [])
+    changes = len(counters.get("toolChanges") or [])
+    keys = (
         list(FIXED_COUNTERS)
+        + [extrusionKey(index) for index in range(1, heads)]
         + [HEATER_PREFIX + name for name in heaters]
         + [FAN_PREFIX + name for name in fans]
+        + [MOTOR_PREFIX + name for name in motors]
+        + [filterKey(name) for name in filters]
     )
+    # Changes count only between several heads.
+    if changes > 1:
+        keys += [toolChangesKey(index) for index in range(changes)]
+    if counters.get(FILAMENT_CHANGES):
+        keys.append(FILAMENT_CHANGES)
+    return keys
+
+
+def _numericFirst(name):
+    return (0, int(name), "") if str(name).isdigit() else (1, 0, str(name))
 
 
 def triggerValues(counters):
@@ -83,12 +192,14 @@ def isNumber(value):
     )
 
 
-def validateTask(data, available, now=None, current=None):
+def validateTask(data, available, now=None, current=None, guides=None):
     """Checks a submitted task and returns its cleaned fields.
 
     available lists the counters a task may use; the counter of the task being
     edited (current) stays allowed, even if it is not reported right now.
     lastDone (a Unix timestamp, only for new tasks) must not lie after now.
+    guides is the set of existing guide ids, None skips that check; a change
+    that does not send guides keeps them.
     """
     if not isinstance(data, dict):
         raise TaskValidationError(["The task must be a JSON object"])
@@ -102,6 +213,9 @@ def validateTask(data, available, now=None, current=None):
         errors.append("The name is longer than {} characters".format(NAME_MAX_LENGTH))
 
     counter = data.get("counter") or None
+    # A counter without an interval is no trigger; the days may be enough.
+    if data.get("interval") in (None, ""):
+        counter = None
     interval = None
     allowed = set(available)
     if current and current.get("counter"):
@@ -143,15 +257,15 @@ def validateTask(data, available, now=None, current=None):
         else:
             durationMinutes = int(durationMinutes)
 
-    notes = data.get("notes")
-    if notes is None:
-        notes = ""
-    if not isinstance(notes, str):
-        errors.append("The notes must be text")
-        notes = ""
-    elif len(notes) > NOTES_MAX_LENGTH:
-        errors.append("The notes are longer than {} characters".format(NOTES_MAX_LENGTH))
+    notes, notesDelta, notesHtml = validateNote(
+        data, "notes", "notesDelta", "notesHtml", "notes", errors
+    )
 
+    parts = validateParts(data.get("parts"), errors)
+    sendsGuides = current is None or "guides" in data
+    guideIds = (
+        validateGuideIds(data.get("guides"), errors, guides) if sendsGuides else None
+    )
     recurring = _flag(data, "recurring", "Recurring", errors)
     alerts = _flag(data, "alerts", "Alerts", errors)
 
@@ -161,17 +275,75 @@ def validateTask(data, available, now=None, current=None):
 
     if errors:
         raise TaskValidationError(errors)
-    return {
+    fields = {
         "name": name,
         "counter": counter,
         "interval": interval,
         "intervalDays": intervalDays,
         "durationMinutes": durationMinutes,
         "notes": notes,
+        "notesDelta": notesDelta,
+        "notesHtml": notesHtml,
+        "parts": parts,
         "recurring": recurring,
         "alerts": alerts,
         "lastDone": float(lastDone) if lastDone is not None else None,
     }
+    if sendsGuides:
+        fields["guides"] = guideIds
+    return fields
+
+
+def validateParts(value, errors):
+    """Checks a list of parts; returns it cleaned, an empty list if there is none."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        errors.append("The parts must be a list")
+        return []
+    if len(value) > PARTS_MAX_COUNT:
+        errors.append("A list holds at most {} parts".format(PARTS_MAX_COUNT))
+        return []
+    parts = []
+    for number, part in enumerate(value, 1):
+        if not isinstance(part, dict):
+            errors.append("Part {} must be a JSON object".format(number))
+            continue
+        name = part.get("name")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name:
+            errors.append("Part {} needs a name".format(number))
+        elif len(name) > NAME_MAX_LENGTH:
+            errors.append(
+                "The name of part {} is longer than {} characters".format(
+                    number, NAME_MAX_LENGTH
+                )
+            )
+        quantity = part.get("quantity", 1)
+        if not isNumber(quantity) or not 0 < quantity <= PART_QUANTITY_MAX:
+            errors.append(
+                "The quantity of part {} must be a number above zero, at most {}".format(
+                    number, PART_QUANTITY_MAX
+                )
+            )
+            quantity = 1
+        ref = part.get("ref")
+        if ref is None:
+            ref = ""
+        if not isinstance(ref, str):
+            errors.append(
+                "The part number or link of part {} must be text".format(number)
+            )
+            ref = ""
+        ref = ref.strip()
+        if len(ref) > PART_REF_MAX_LENGTH:
+            errors.append(
+                "The part number or link of part {} is longer than {} characters".format(
+                    number, PART_REF_MAX_LENGTH
+                )
+            )
+        parts.append({"name": name, "quantity": float(quantity), "ref": ref})
+    return parts
 
 
 def _flag(data, key, label, errors):
@@ -186,26 +358,29 @@ def _flag(data, key, label, errors):
 
 
 def validateDone(data, now=None):
-    """Checks a "done" request; returns (note, doneAt as Unix timestamp or None)."""
+    """Checks a "done" request; returns (note fields, doneAt, parts).
+
+    doneAt is a Unix timestamp or None; parts are the parts used, or None when the
+    request names none, so the task's own list applies.
+    """
     if data is None:
         data = {}
     if not isinstance(data, dict):
         raise TaskValidationError(["The request must be a JSON object"])
     errors = []
-    note = data.get("note")
-    if note is None:
-        note = ""
-    if not isinstance(note, str):
-        errors.append("The note must be text")
-        note = ""
-    elif len(note) > NOTES_MAX_LENGTH:
-        errors.append("The note is longer than {} characters".format(NOTES_MAX_LENGTH))
+    note, noteDelta, noteHtml = validateNote(
+        data, "note", "noteDelta", "noteHtml", "note", errors
+    )
     doneAt = data.get("doneAt")
     if doneAt is not None:
         errors.extend(_checkTimestamp(doneAt, now, "done"))
+    parts = data.get("parts")
+    if parts is not None:
+        parts = validateParts(parts, errors)
     if errors:
         raise TaskValidationError(errors)
-    return note.strip(), float(doneAt) if doneAt is not None else None
+    note = {"note": note, "noteDelta": noteDelta, "noteHtml": noteHtml}
+    return note, float(doneAt) if doneAt is not None else None, parts
 
 
 def _checkTimestamp(value, now, label):

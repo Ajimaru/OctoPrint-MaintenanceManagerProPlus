@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
 from octoprint_MaintenanceManagerProPlus.utils import fantime, hadiscovery, mqttpayloads
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import (
     DEFAULT_PREFIX,
@@ -14,7 +15,7 @@ from octoprint_MaintenanceManagerProPlus.utils.mqttcore import (
     coerceInt,
     lwtTopic,
 )
-from octoprint_MaintenanceManagerProPlus.utils.tasks import HEATER_PREFIX
+from octoprint_MaintenanceManagerProPlus.utils.tasks import FILTER_PREFIX, HEATER_PREFIX
 
 DEFAULT_TOPIC = "octoprint/plugin/MaintenanceManagerProPlus"
 # Topics of plugin versions before 1.0.0.dev18; their retained values are cleared.
@@ -25,6 +26,10 @@ LEGACY_TOPICS = (
 # Alerts sent while the broker is offline wait at most this long, this many.
 ALERT_RETRY_LIMIT = 20
 ALERT_RETRY_AGE = 24 * 3600.0
+# Switch commands waiting for the next tick, at most.
+COMMAND_LIMIT = 50
+COMMAND_ON = "ON"
+COMMAND_OFF = "OFF"
 
 
 class MqttService:
@@ -43,6 +48,11 @@ class MqttService:
         self._lastTasksSignature = None
         self._lastTasksAt = None
         self._pendingAlerts = collections.deque(maxlen=ALERT_RETRY_LIMIT)
+        # Commands from Home Assistant: (topic, payload), taken on the next tick.
+        self._commands = collections.deque(maxlen=COMMAND_LIMIT)
+        self._subscribe = None
+        # Never unsubscribed: OctoPrint-MQTT shares one broker subscription per topic.
+        self._commandTopics = set()
 
     # ~~ settings
 
@@ -75,6 +85,13 @@ class MqttService:
             lwt=lwtTopic(self._plugin._settings.global_get),
             legacyTopics=tuple(LEGACY_TOPICS) + tuple(legacyTopics),
         )
+        try:
+            helpers = pluginManager.get_helpers("mqtt", "mqtt_subscribe") or {}
+        except Exception as error:
+            self._logger.debug("Could not query the MQTT plugin helpers: %s", error)
+            helpers = {}
+        self._subscribe = helpers.get("mqtt_subscribe")
+        self._ensureCommandSubscription()
 
     def reconfigure(self):
         self.core.reconfigure(
@@ -101,8 +118,94 @@ class MqttService:
         identity = self.core.identity
         return self.core.publish(
             identity.topic,
-            mqttpayloads.countersMessage(values, trips, self._activeCounters()),
+            mqttpayloads.countersMessage(
+                values,
+                trips,
+                self._activeCounters(),
+                self._filterInfo(),
+                self._maintenanceMode(),
+                self._partInfo(values),
+            ),
         )
+
+    def _partInfo(self, values):
+        partInfo = getattr(self._plugin, "partMqttInfo", None)
+        if partInfo is None:
+            return []
+        try:
+            return partInfo(values)
+        except Exception:
+            self._logger.exception("Could not read the tracked parts")
+            return []
+
+    def _maintenanceMode(self):
+        active = getattr(self._plugin, "maintenanceModeActive", None)
+        return active() if active is not None else None
+
+    def _filterInfo(self):
+        filterInfo = getattr(self._plugin, "filterInfo", None)
+        if filterInfo is None:
+            return []
+        try:
+            return filterInfo()
+        except Exception:
+            self._logger.exception("Could not read the air filters")
+            return []
+
+    # ~~ commands
+
+    def _ensureCommandSubscription(self):
+        # Called on the timer thread and from start(); OctoPrint-MQTT keeps the topic.
+        identity = self.core.identity
+        if self._subscribe is None or identity is None:
+            return
+        for topic in (
+            hadiscovery.filterCommandWildcard(identity),
+            hadiscovery.maintenanceCommandTopic(identity),
+        ):
+            if topic in self._commandTopics:
+                continue
+            try:
+                self._subscribe(topic, self._onCommand)
+            except Exception as error:
+                self._logger.warning("Subscribing to %s failed: %s", topic, error)
+                continue
+            self._commandTopics.add(topic)
+
+    def _onCommand(self, topic, payload, *args, **kwargs):
+        # OctoPrint-MQTT's network thread: queue only. A retained command is stale.
+        if kwargs.get("retained"):
+            return
+        self._commands.append((topic, payload))
+
+    def _handleCommands(self):
+        identity = self.core.identity
+        while self._commands:
+            topic, payload = self._commands.popleft()
+            if identity is None or not self.core.enabled:
+                continue
+            maintenance = topic == hadiscovery.maintenanceCommandTopic(identity)
+            filterId = hadiscovery.filterCommandId(identity, topic)
+            if filterId is None and not maintenance:
+                continue
+            if isinstance(payload, bytes):
+                payload = payload.decode("utf-8", "replace")
+            command = str(payload or "").strip().upper()
+            if command not in (COMMAND_ON, COMMAND_OFF):
+                self._logger.info(
+                    "Ignored the command %r for %s",
+                    command,
+                    "the maintenance mode" if maintenance else "air filter " + filterId,
+                )
+                continue
+            if maintenance:
+                setMode = getattr(self._plugin, "set_maintenance_mode", None)
+                if setMode is not None:
+                    setMode(command == COMMAND_ON)
+                continue
+            setManual = getattr(self._plugin, "set_filter_manual", None)
+            if setManual is not None:
+                setManual(filterId, command == COMMAND_ON)
 
     def _activeCounters(self):
         active = getattr(self._plugin, "activeCounters", None)
@@ -137,6 +240,8 @@ class MqttService:
 
     def tick(self):
         """Runs on the counter timer; True when the counters must be republished."""
+        # A switch changed here goes out with this tick's counters.
+        self._handleCommands()
         with self._lock:
             states = self._states
         tracking = self._plugin.trackingService
@@ -164,9 +269,19 @@ class MqttService:
                 self._plugin._plugin_version,
                 active,
                 fans,
+                self._countedFilters(active),
+                [(entry[0], entry[1], entry[2]) for entry in self._partInfo(None)],
             )
-        reliable = states is not None and not tracking.readOnly
+        # A failed part load must not clear the part sensors.
+        partsLoaded = getattr(self._plugin, "partsLoaded", None)
+        reliable = (
+            states is not None
+            and not tracking.readOnly
+            and (partsLoaded is None or bool(partsLoaded()))
+        )
         republish = self.core.tick(desired, reliable)
+        # The identity may have moved with this tick.
+        self._ensureCommandSubscription()
         if republish:
             with self._lock:
                 self._tasksImmediate = True
@@ -187,6 +302,14 @@ class MqttService:
             return []
         return [(fan["id"], fantime.fanLabel(fan, toolCount)) for fan in fans]
 
+    def _countedFilters(self, active):
+        """(id, name, manual) of every counted air filter, as named in Home Assistant."""
+        return [
+            (entry["id"], entry["name"], entry.get("manual") is not None)
+            for entry in self._filterInfo()
+            if active is None or FILTER_PREFIX + str(entry["id"]) in active
+        ]
+
     def _publishTasks(self):
         with self._lock:
             states = self._states
@@ -202,6 +325,10 @@ class MqttService:
                 return
         try:
             forecasts = self._plugin.taskService.forecasts(states)
+        except DatabaseUnavailable as error:
+            # The database manager has logged its state; the due dates come back with it.
+            self._logger.debug("No due dates for the tasks: %s", error)
+            forecasts = {}
         except Exception:
             self._logger.exception("Working out when the tasks fall due failed")
             forecasts = {}

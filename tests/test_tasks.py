@@ -3,6 +3,7 @@
 import pytest
 
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    PARTS_MAX_COUNT,
     STATUS_DUE,
     STATUS_OK,
     STATUS_SOON,
@@ -10,6 +11,8 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     alertTransition,
     availableCounters,
     counterValue,
+    filterId,
+    filterKey,
     taskState,
     validateDone,
     validateTask,
@@ -37,6 +40,8 @@ FAN_COUNTERS = {**COUNTERS, "fanTime": {"fan": 3000, "e1_fan": 20}}
 def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
     assert AVAILABLE == [
         "printTime",
+        "powerOnTime",
+        "prints",
         "axisX",
         "axisY",
         "axisZ",
@@ -44,7 +49,15 @@ def test_the_counters_are_the_fixed_ones_and_every_reported_heater():
         "heater:bed",
         "heater:tool0",
     ]
-    assert availableCounters({}) == ["printTime", "axisX", "axisY", "axisZ", "extrusion"]
+    assert availableCounters({}) == [
+        "printTime",
+        "powerOnTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "extrusion",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -70,8 +83,91 @@ def test_fans_are_trigger_counters():
     assert availableCounters(FAN_COUNTERS)[-2:] == ["fan:e1_fan", "fan:fan"]
 
 
+def test_air_filters_are_trigger_counters():
+    counters = {**COUNTERS, "filterTime": {"10": 50, "2": 3600}}
+    assert counterValue(counters, "filter:2") == 3600.0
+    assert counterValue(counters, "filter:3") is None
+    assert counterValue(COUNTERS, "filter:2") is None
+    # By id as a number, so filter 10 follows filter 2.
+    assert availableCounters(counters)[-2:] == ["filter:2", "filter:10"]
+
+
+def test_air_filter_keys():
+    assert filterKey(7) == "filter:7"
+    assert filterId("filter:7") == "7"
+    assert filterId("filter:07") is None
+    assert filterId("filter:") is None
+    assert filterId("fan:7") is None
+    assert filterId(None) is None
+
+
+def test_motors_are_trigger_counters():
+    counters = {**COUNTERS, "motorTravel": {"b": 20.0, "a": 30.0}}
+    assert counterValue(counters, "motor:a") == 30.0
+    assert counterValue(counters, "motor:c") is None
+    assert counterValue(COUNTERS, "motor:a") is None
+    assert availableCounters(counters)[-2:] == ["motor:a", "motor:b"]
+
+
 def test_no_extrusion_value_without_an_extruder():
     assert counterValue({**COUNTERS, "extrusion": []}, "extrusion") is None
+
+
+U1_COUNTERS = {
+    **COUNTERS,
+    "extrusion": [152.3, 20.0, 0.0, 4.5],
+    "toolChanges": [3, 4, 0, 1],
+    "filamentChanges": 0,
+}
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("extrusion", 152.3),
+        ("extrusion:tool1", 20.0),
+        ("extrusion:tool3", 4.5),
+        ("extrusion:tool4", None),
+        ("extrusion:tool0", None),
+        ("extrusion:tool01", None),
+        ("toolChanges:tool0", 3.0),
+        ("toolChanges:tool3", 1.0),
+        ("toolChanges:tool4", None),
+        ("toolChanges:x", None),
+        ("filamentChanges", 0.0),
+    ],
+)
+def test_tool_head_counter_values(key, value):
+    assert counterValue(U1_COUNTERS, key) == value
+
+
+def test_every_tool_head_is_a_trigger_counter():
+    assert availableCounters(U1_COUNTERS) == [
+        "printTime",
+        "powerOnTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "extrusion",
+        "extrusion:tool1",
+        "extrusion:tool2",
+        "extrusion:tool3",
+        "heater:bed",
+        "heater:tool0",
+        "toolChanges:tool0",
+        "toolChanges:tool1",
+        "toolChanges:tool2",
+        "toolChanges:tool3",
+    ]
+
+
+def test_one_head_has_no_tool_changes_and_filament_changes_once_counted():
+    single = {**COUNTERS, "toolChanges": [0], "filamentChanges": 0}
+    assert availableCounters(single) == AVAILABLE
+    changed = {**single, "filamentChanges": 2}
+    assert availableCounters(changed) == AVAILABLE + ["filamentChanges"]
+    assert counterValue(changed, "filamentChanges") == 2.0
 
 
 # ~~ validation
@@ -95,9 +191,13 @@ def test_a_valid_task_is_cleaned_up():
         "intervalDays": 180,
         "durationMinutes": None,
         "notes": "",
+        "notesDelta": "",
+        "notesHtml": "",
+        "parts": [],
         "recurring": True,
         "alerts": True,
         "lastDone": None,
+        "guides": [],
     }
 
 
@@ -122,6 +222,20 @@ def test_a_task_on_days_only_is_valid():
 def test_an_empty_counter_means_none():
     fields = validateTask(valid(counter="", intervalDays=30), AVAILABLE)
     assert fields["counter"] is None
+
+
+def test_a_counter_without_interval_leaves_the_days():
+    fields = validateTask(valid(interval=None, intervalDays=30), AVAILABLE)
+    assert fields["counter"] is None
+    assert fields["interval"] is None
+    assert fields["intervalDays"] == 30
+    assert validateTask(valid(interval="", intervalDays=30), AVAILABLE)["counter"] is None
+
+
+def test_a_counter_without_interval_and_days_is_no_trigger():
+    assert errors(valid(interval=None, intervalDays=None)) == [
+        "A task needs a counter interval, an interval in days or both"
+    ]
 
 
 def test_a_task_needs_a_trigger():
@@ -200,10 +314,12 @@ def test_the_counter_of_an_edited_task_stays_allowed():
 
 
 def test_done_takes_an_optional_note_and_date():
-    assert validateDone(None) == ("", None)
+    empty = {"note": "", "noteDelta": "", "noteHtml": ""}
+    assert validateDone(None) == (empty, None, None)
     assert validateDone({"note": " swapped ", "doneAt": NOW - DAY}, now=NOW) == (
-        "swapped",
+        {**empty, "note": "swapped"},
         NOW - DAY,
+        None,
     )
     with pytest.raises(TaskValidationError):
         validateDone({"doneAt": NOW + DAY}, now=NOW)
@@ -380,3 +496,93 @@ def test_the_printer_setup_decides_the_offered_counters():
         "printTime",
         "heater:tool0",
     ]
+
+
+def test_parts_are_cleaned_up():
+    fields = validateTask(
+        valid(
+            parts=[
+                {
+                    "name": "  Nozzle 0.4 ",
+                    "quantity": 2,
+                    "ref": " https://example.com/n ",
+                },
+                {"name": "PTFE tube", "quantity": 0.5},
+                {"name": "Grease", "ref": None},
+            ]
+        ),
+        AVAILABLE,
+    )
+    assert fields["parts"] == [
+        {"name": "Nozzle 0.4", "quantity": 2.0, "ref": "https://example.com/n"},
+        {"name": "PTFE tube", "quantity": 0.5, "ref": ""},
+        {"name": "Grease", "quantity": 1.0, "ref": ""},
+    ]
+    assert validateTask(valid(parts=None), AVAILABLE)["parts"] == []
+    assert validateTask(valid(parts=[]), AVAILABLE)["parts"] == []
+
+
+@pytest.mark.parametrize(
+    "parts, message",
+    [
+        ("Nozzle", "The parts must be a list"),
+        ([{"name": "x"}] * (PARTS_MAX_COUNT + 1), "A list holds at most 30 parts"),
+        (["Nozzle"], "Part 1 must be a JSON object"),
+        ([{"name": " "}], "Part 1 needs a name"),
+        ([{"name": "x" * 101}], "The name of part 1 is longer than 100 characters"),
+        (
+            [{"name": "a"}, {"name": "b", "quantity": 0}],
+            "The quantity of part 2 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": "2"}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": float("nan")}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": True}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        (
+            [{"name": "a", "quantity": 10001}],
+            "The quantity of part 1 must be a number above zero, at most 10000",
+        ),
+        ([{"name": "a", "ref": 5}], "The part number or link of part 1 must be text"),
+        (
+            [{"name": "a", "ref": "x" * 301}],
+            "The part number or link of part 1 is longer than 300 characters",
+        ),
+    ],
+)
+def test_wrong_parts_are_reported(parts, message):
+    assert errors(valid(parts=parts)) == [message]
+
+
+def test_done_takes_the_parts_used():
+    note, doneAt, parts = validateDone({"parts": [{"name": " Nozzle ", "quantity": 1}]})
+    assert parts == [{"name": "Nozzle", "quantity": 1.0, "ref": ""}]
+    # An empty list says no part was used, none leaves it to the task.
+    assert validateDone({"parts": []})[2] == []
+    assert validateDone({"parts": None})[2] is None
+    with pytest.raises(TaskValidationError):
+        validateDone({"parts": [{"quantity": 1}]})
+
+
+def test_a_task_on_the_power_on_time_stands_still_while_the_printer_is_off():
+    item = {
+        "counter": "powerOnTime",
+        "interval": 36000.0,
+        "reference": 3600.0,
+        "intervalDays": None,
+        "since": 0.0,
+    }
+    counters = {"powerOnTime": 21600}
+
+    evening = taskState(item, counters, 1000.0)
+    morning = taskState(item, counters, 1000.0 + 10 * 3600)
+
+    assert evening["counter"]["progress"] == 0.5
+    assert morning == evening

@@ -3,6 +3,7 @@
 import dataclasses
 import enum
 import logging
+from concurrent.futures import Future
 from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
@@ -84,15 +85,16 @@ class Capabilities:
     has_dual_extruder: bool = False
 
 
-def bambu(ams=()):
+def bambu(ams=(), hasAms=None, existBits=None):
+    state = SimpleNamespace(ams_units=[SimpleNamespace(model=model) for model in ams])
+    if existBits is not None:
+        state.ams_exist_bits = existBits
     client = SimpleNamespace(
         config=SimpleNamespace(
             printer_model=PrinterModel.A1_MINI,
-            capabilities=Capabilities(has_ams=bool(ams)),
+            capabilities=Capabilities(has_ams=bool(ams) if hasAms is None else hasAms),
         ),
-        printer_state=SimpleNamespace(
-            ams_units=[SimpleNamespace(model=model) for model in ams]
-        ),
+        printer_state=state,
     )
     return SimpleNamespace(connector="bambu", name="Bambu (local)", _client=client)
 
@@ -116,7 +118,19 @@ def test_initialize_applies_the_stored_setup():
     service.initialize()
 
     assert service.facts() == {"connector": "bambu"}
-    assert plugin.changes == [["printTime", "heater:tool0", "heater:bed"]]
+    assert plugin.changes == [
+        [
+            "printTime",
+            "powerOnTime",
+            "prints",
+            "axisX",
+            "axisY",
+            "axisZ",
+            "heater:tool0",
+            "extrusion",
+            "heater:bed",
+        ]
+    ]
     assert service.countedHeaters() == {"tool0", "bed"}
 
 
@@ -152,12 +166,30 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
     assert facts["tools"] == 4
     assert facts["complete"] is True
     assert database.saved[-1][0] == facts
+    # The payload says what the printer reports about its heated bed.
+    assert service.payload()["heatedBedDetected"] is facts.get("heatedBed")
+    assert service.payload()["toolsDetected"] == 4
     assert plugin.changes[-1] == [
         "printTime",
+        "powerOnTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
+        "motor:a",
+        "motor:b",
         "heater:tool0",
+        "extrusion",
+        "toolChanges:tool0",
         "heater:tool1",
+        "extrusion:tool1",
+        "toolChanges:tool1",
         "heater:tool2",
+        "extrusion:tool2",
+        "toolChanges:tool2",
         "heater:tool3",
+        "extrusion:tool3",
+        "toolChanges:tool3",
         "heater:bed",
         "heater:chamber",
         "fan:fan",
@@ -222,11 +254,19 @@ def test_detect_reads_the_bambu_connector():
     }
     assert plugin.changes[-1] == [
         "printTime",
+        "powerOnTime",
+        "prints",
+        "axisX",
+        "axisY",
+        "axisZ",
         "heater:tool0",
+        "extrusion",
         "heater:bed",
+        "filamentChanges",
         "fan:part",
         "fan:heatbreak",
     ]
+    assert service.toolConfig() == (1, True)
 
 
 def test_bambu_falls_back_to_the_firmware_model():
@@ -331,7 +371,11 @@ def test_a_new_connect_stops_the_reads_of_the_last_one():
     assert database.saved == []
 
 
-def test_payload_for_the_settings_tab():
+def test_payload_for_the_settings_tab(monkeypatch):
+    # The purifier count is asked for over HTTP here, which is down.
+    monkeypatch.setattr(
+        moonraker_module.requests, "request", mock.Mock(side_effect=OSError("down"))
+    )
     plugins = {"pandabreath": SimpleNamespace(loaded=True)}
     settings = FakeSettings(
         {"disabledCounters": ["heater:tool3"]},
@@ -348,7 +392,8 @@ def test_payload_for_the_settings_tab():
     assert payload["profile"]["name"] == "U1"
     assert payload["profile"]["tools"] == 4
     assert isinstance(payload["detectedAt"], float)
-    assert payload["properties"]["externalChamberHeater"]["counter"] == "heater:chamber"
+    assert payload["chamberHeater"]["value"] == "klipper:panda_breath"
+    assert payload["chamberHeater"]["external"] is True
     assert payload["properties"]["externalChamberHeater"]["plugin"] is True
     assert payload["fans"][0]["id"] == "fan"
     assert payload["fans"][0]["role"] == "part"
@@ -357,6 +402,7 @@ def test_payload_for_the_settings_tab():
         "key": "heater:tool3",
         "available": True,
         "reason": None,
+        "note": None,
         "defaultOn": True,
         "enabled": False,
         "tasks": 1,
@@ -406,3 +452,160 @@ def test_switched_on_fans_come_from_the_settings():
     service.initialize()
 
     assert [fan["id"] for fan in service.countedFans()] == ["fan0", "fan2"]
+
+
+def test_a_new_motor_model_alone_is_handed_on():
+    service, plugin, _ = make(U1_PROFILE, moonraker())
+    service.initialize()
+    service.detect()
+    assert service.motorModel() == "corexy"
+    changes = len(plugin.changes)
+
+    # Same counters, other motors: CoreXZ instead of CoreXY.
+    with service._lock:
+        service._facts["kinematics"] = {
+            **service._facts["kinematics"],
+            "detail": "corexz",
+        }
+    assert service.apply() is True
+    assert service.motorModel() == "corexz"
+    assert len(plugin.changes) == changes + 1
+
+
+# ~~ air filters
+
+
+FILTERS = [
+    {"id": "1", "name": "Purifier", "place": "", "source": "printerCounter", "ref": None},
+]
+
+
+def test_the_air_filters_are_counted_with_the_setup():
+    service, plugin, _ = make(K9_PROFILE)
+    filters = []
+    service._filters = lambda: list(filters)
+    service.apply()
+
+    filters.extend(FILTERS)
+    assert service.apply() is True
+    assert "filter:1" in plugin.changes[-1]
+
+
+def test_a_failing_filter_list_counts_no_filters():
+    service, plugin, _ = make(K9_PROFILE)
+
+    def fail():
+        raise RuntimeError("boom")
+
+    service._filters = fail
+    service.apply()
+
+    assert not any(key.startswith("filter:") for key in plugin.changes[-1])
+
+
+def test_the_payload_offers_sources_suggestions_and_the_purifier_count(monkeypatch):
+    def call_method(method, params=None):
+        future = Future()
+        future.set_result({"status": {"purifier": {"inner_fan_work_time": 50355.7}}})
+        return future
+
+    connection = moonraker()
+    connection._client.call_method = call_method
+    service, _, _ = make(U1_PROFILE, connection)
+    service._filters = lambda: list(FILTERS)
+    service.detect()
+
+    payload = service.payload()
+
+    filters = payload["airFilters"]
+    assert filters["filters"] == FILTERS
+    assert filters["choices"]["printerCounter"] is True
+    assert [entry["kind"] for entry in filters["suggestions"]] == ["pandaBreath"]
+    assert filters["printerCounterSeconds"] == 50355.7
+    assert payload["parts"][-1]["key"] == "airFilter"
+    assert payload["parts"][-1]["counters"][0]["key"] == "filter:1"
+
+
+def test_without_a_purifier_its_count_is_not_asked_for():
+    service, _, _ = make(K9_PROFILE, SimpleNamespace(connector="serial"))
+
+    assert service.payload()["airFilters"]["printerCounterSeconds"] is None
+
+
+def test_a_chamber_heater_read_by_name_is_left_out_of_the_temperatures():
+    service, _, _ = make(U1_PROFILE, moonraker())
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] == "klipper"
+    assert service.chamberHeater()["name"] == "panda_breath"
+    assert "heater:chamber" in service.activeCounters()
+    assert "chamber" not in service.countedHeaters()
+    assert "bed" in service.countedHeaters()
+
+
+def test_the_printers_own_chamber_heater_counts_from_the_temperatures():
+    connection = SimpleNamespace(connector="serial", name="Serial Connection")
+    service, _, _ = make({**K9_PROFILE, "heatedChamber": True}, connection)
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] == "printer"
+    assert "chamber" in service.countedHeaters()
+
+
+def test_a_switched_off_chamber_counter_is_read_nowhere():
+    settings = FakeSettings({"disabledCounters": ["heater:chamber"]})
+    service, _, _ = make(U1_PROFILE, moonraker(), settings=settings)
+    service.initialize()
+    service.detect()
+
+    assert service.chamberHeater()["kind"] is None
+    assert "chamber" not in service.countedHeaters()
+
+
+def test_picking_another_chamber_heater_applies_the_setup_anew():
+    settings = FakeSettings({"setupOverrides": {"chamberHeater": "auto"}})
+    service, plugin, _ = make(K9_PROFILE, None, settings=settings)
+    service.initialize()
+    before = len(plugin.changes)
+    assert service.chamberHeater()["kind"] is None
+
+    settings.values["setupOverrides"] = {"chamberHeater": "printer"}
+    assert service.apply() is True
+    assert len(plugin.changes) == before + 1
+    assert service.chamberHeater()["kind"] == "printer"
+    assert "chamber" in service.countedHeaters()
+
+
+def test_bambu_ams_data_without_an_attached_unit_is_no_filament_changer():
+    # The printer sends its AMS block without an AMS too, which sets has_ams.
+    service, plugin, _ = make(A1MINI_PROFILE, bambu(hasAms=True, existBits=0))
+    service.initialize()
+
+    facts = service.detect()
+
+    assert facts["filamentChanger"] == {
+        "value": "none",
+        "source": "printer",
+        "detail": None,
+    }
+    assert "filamentChanges" not in plugin.changes[-1]
+
+
+def test_bambu_counts_attached_units_from_their_mask():
+    service, _, _ = make(A1MINI_PROFILE, bambu(hasAms=True, existBits="1"))
+    service.initialize()
+
+    assert service.detect()["filamentChanger"]["value"] == "ams"
+    for bits, expected in (
+        (0, 0),
+        (5, 2),
+        ("3", 2),
+        ("zz", None),
+        (-1, None),
+        (True, None),
+    ):
+        state = SimpleNamespace(ams_exist_bits=bits)
+        assert PrinterSetupService._amsConnected(state) == expected
+    assert PrinterSetupService._amsConnected(SimpleNamespace()) is None

@@ -1,0 +1,3324 @@
+# German translations for OctoPrint-MaintenanceManagerProPlus.
+# Copyright (C) 2026 The OctoPrint Project
+# This file is distributed under the same license as the
+# OctoPrint-MaintenanceManagerProPlus project.
+# Ajimaru, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: OctoPrint-MaintenanceManagerProPlus 1.0.0.dev23\n"
+"Report-Msgid-Bugs-To: i18n@octoprint.org\n"
+"POT-Creation-Date: 2026-12-17 07:11+0100\n"
+"PO-Revision-Date: 2026-12-04 16:09+0100\n"
+"Last-Translator: Ajimaru\n"
+"Language: de\n"
+"Language-Team: German\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1132
+msgid ""
+"Allows to add, change, delete and complete maintenance tasks, to add, "
+"install and remove tracked parts, to reset the trip counters, to switch "
+"air filters run by hand and to switch the maintenance mode"
+msgstr ""
+"Erlaubt das Anlegen, Ändern, Löschen und Erledigen von Wartungsaufgaben, "
+"das Anlegen, Einbauen und Ausbauen erfasster Teile, das Zurücksetzen der "
+"Trip-Zähler, das Schalten von Hand geschalteter Luftfilter und das "
+"Schalten des Wartungsmodus"
+
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1232
+msgid "Maintenance"
+msgstr "Wartung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:44
+msgid "Access denied. Check the user name and password."
+msgstr "Zugriff verweigert. Benutzername und Passwort prüfen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:47
+msgid "The database does not exist on the server. Create it first."
+msgstr "Die Datenbank existiert auf dem Server nicht. Zuerst anlegen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:50
+msgid "The database host is unknown. Check the host name."
+msgstr "Der Datenbank-Host ist unbekannt. Hostnamen prüfen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:53
+msgid "Could not reach the database server. Check host and port."
+msgstr "Der Datenbankserver ist nicht erreichbar. Host und Port prüfen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:56
+msgid "The database server did not answer in time."
+msgstr "Der Datenbankserver hat nicht rechtzeitig geantwortet."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:59
+msgid "The database server refused the connection."
+msgstr "Der Datenbankserver hat die Verbindung abgelehnt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:62
+msgid "The secure connection to the database server failed."
+msgstr "Die sichere Verbindung zum Datenbankserver ist fehlgeschlagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:65
+msgid "The Python package cryptography is needed for this server."
+msgstr "Für diesen Server wird das Python-Paket cryptography gebraucht."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:68
+msgid "The MySQL driver (PyMySQL) is not installed."
+msgstr "Der MySQL-Treiber (PyMySQL) ist nicht installiert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:71
+msgid "Could not connect to the database. See the OctoPrint log for details."
+msgstr "Keine Verbindung zur Datenbank. Details im OctoPrint-Log."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:94
+msgid "External database not reachable"
+msgstr "Externe Datenbank nicht erreichbar"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:96
+#, python-format
+msgid ""
+"Nothing is saved until it is reachable; it is tried again every 30 "
+"seconds. %(reason)s"
+msgstr ""
+"Bis sie erreichbar ist, wird nichts gespeichert; neuer Versuch alle 30 "
+"Sekunden. %(reason)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:106
+msgid "Database scheme is outdated"
+msgstr "Datenbankschema ist veraltet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:108
+#, python-format
+msgid ""
+"The external database has scheme version %(database)s, this plugin needs "
+"%(plugin)s. Open Settings → Maintenance Manager Pro Plus → Database and "
+"press 'Upgrade database scheme'. Nothing is saved until then."
+msgstr ""
+"Die externe Datenbank hat Schemaversion %(database)s, dieses Plugin "
+"braucht %(plugin)s. Einstellungen → Maintenance Manager Pro Plus → "
+"Datenbank öffnen und „Datenbankschema aktualisieren“ drücken. Bis dahin "
+"wird nichts gespeichert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:121
+msgid "Database scheme is newer than this plugin"
+msgstr "Datenbankschema ist neuer als dieses Plugin"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:123
+#, python-format
+msgid ""
+"Another instance upgraded the external database to scheme version "
+"%(database)s. Update Maintenance Manager Pro Plus on this instance; until"
+" then nothing is saved."
+msgstr ""
+"Eine andere Instanz hat die externe Datenbank auf Schemaversion "
+"%(database)s aktualisiert. Maintenance Manager Pro Plus auf dieser "
+"Instanz aktualisieren; bis dahin wird nichts gespeichert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:133
+msgid "Instance name in use"
+msgstr "Instanzname belegt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:135
+#, python-format
+msgid ""
+"Another running OctoPrint (%(host)s) uses the instance name %(name)s in "
+"the external database. Give this instance its own name under Settings → "
+"Maintenance Manager Pro Plus → Database and restart. Nothing is saved "
+"until then."
+msgstr ""
+"Ein anderes laufendes OctoPrint (%(host)s) nutzt den Instanznamen "
+"%(name)s in der externen Datenbank. Dieser Instanz unter Einstellungen → "
+"Maintenance Manager Pro Plus → Datenbank einen eigenen Namen geben und "
+"neu starten. Bis dahin wird nichts gespeichert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:154
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:178
+msgid "stopped"
+msgstr "beendet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:157
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:115
+msgid "just now"
+msgstr "gerade eben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:160
+#, python-format
+msgid "%(count)s min ago"
+msgstr "vor %(count)s min"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:163
+#, python-format
+msgid "%(count)s h ago"
+msgstr "vor %(count)s h"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:165
+#, python-format
+msgid "%(count)s days ago"
+msgstr "vor %(count)s Tagen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:200
+msgid "There is no local database to copy."
+msgstr "Es gibt keine lokale Datenbank zum Kopieren."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:207
+#, python-format
+msgid ""
+"Local data of this instance: tasks %(tasks)s, history entries %(log)s, "
+"parts %(parts)s, guides %(guides)s, air filters %(filters)s."
+msgstr ""
+"Lokale Daten dieser Instanz: Aufgaben %(tasks)s, Verlaufseinträge "
+"%(log)s, Teile %(parts)s, Anleitungen %(guides)s, Luftfilter %(filters)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:227
+#, python-format
+msgid "The local data was not copied: %(reason)s"
+msgstr "Die lokalen Daten wurden nicht kopiert: %(reason)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:231
+#, python-format
+msgid "The local data was copied: %(count)s rows."
+msgstr "Die lokalen Daten wurden kopiert: %(count)s Zeilen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:241
+#, python-format
+msgid "New part numbers: %(list)s."
+msgstr "Neue Teilenummern: %(list)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:259
+msgid "The connection failed."
+msgstr "Die Verbindung ist fehlgeschlagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:261
+msgid "Connected."
+msgstr "Verbunden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:263
+#, python-format
+msgid "Server %(version)s."
+msgstr "Server %(version)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:268
+#, python-format
+msgid ""
+"The database uses %(charset)s; the plugin's tables are switched to "
+"utf8mb4."
+msgstr ""
+"Die Datenbank nutzt %(charset)s; die Tabellen des Plugins werden auf "
+"utf8mb4 umgestellt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:277
+msgid "No tables of this plugin yet: they are made at the next start."
+msgstr ""
+"Noch keine Tabellen dieses Plugins: Sie werden beim nächsten Start "
+"angelegt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:280
+#, python-format
+msgid "Scheme version %(version)s."
+msgstr "Schemaversion %(version)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:284
+#, python-format
+msgid "Instances: %(names)s."
+msgstr "Instanzen: %(names)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:289
+msgid ""
+"It already holds data of this instance name, so the local data cannot be "
+"copied into it."
+msgstr ""
+"Sie enthält schon Daten dieses Instanznamens, daher können die lokalen "
+"Daten nicht hineinkopiert werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:353
+#, python-format
+msgid "Local SQLite file %(file)s"
+msgstr "Lokale SQLite-Datei %(file)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:357
+#, python-format
+msgid "External database %(name)s on %(host)s"
+msgstr "Externe Datenbank %(name)s auf %(host)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:368
+#, python-format
+msgid "Scheme version %(database)s (plugin %(plugin)s)"
+msgstr "Schemaversion %(database)s (Plugin %(plugin)s)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:454
+msgid "Could not load the database state."
+msgstr "Der Datenbankzustand konnte nicht geladen werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:478
+msgid "The test failed."
+msgstr "Der Test ist fehlgeschlagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:489
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:566
+msgid "Upgrade database scheme"
+msgstr "Datenbankschema aktualisieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:490
+msgid ""
+"This changes the shared database for every instance using it. Instances "
+"with an older version of this plugin can only read it afterwards. A "
+"backup (SQL dump) is downloaded first."
+msgstr ""
+"Das ändert die gemeinsame Datenbank für jede Instanz, die sie nutzt. "
+"Instanzen mit einer älteren Version dieses Plugins können sie danach nur "
+"noch lesen. Vorher wird eine Sicherung (SQL-Dump) heruntergeladen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:493
+msgid "Download backup and upgrade"
+msgstr "Sicherung laden und aktualisieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:505
+#, python-format
+msgid "Upgraded from scheme version %(from)s to %(to)s."
+msgstr "Von Schemaversion %(from)s auf %(to)s aktualisiert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:511
+#, python-format
+msgid "A backup is kept on the server: %(file)s"
+msgstr "Eine Sicherung liegt auf dem Server: %(file)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:520
+msgid "The upgrade failed."
+msgstr "Die Aktualisierung ist fehlgeschlagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:535
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2982
+msgid "The dump could not be downloaded."
+msgstr "Der Dump konnte nicht heruntergeladen werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:46
+msgid "Maintenance guide"
+msgstr "Wartungsanleitung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:48
+msgid "Support"
+msgstr "Support"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:50
+msgid "Manual"
+msgstr "Handbuch"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:52
+msgid "Video"
+msgstr "Video"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:54
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:53
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:59
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:65
+msgid "Other"
+msgstr "Andere"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:190
+msgid "All guides"
+msgstr "Alle Anleitungen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:291
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:503
+msgid "Add guide"
+msgstr "Anleitung hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:291
+msgid "Edit guide"
+msgstr "Anleitung bearbeiten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:344
+msgid "Delete guide"
+msgstr "Anleitung löschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:347
+#, python-format
+msgid ""
+"%(guide)s will be deleted and taken off the tasks and parts that link to "
+"it: %(users)s."
+msgstr ""
+"%(guide)s wird gelöscht und von den Aufgaben und Teilen entfernt, die "
+"darauf verweisen: %(users)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:355
+#, python-format
+msgid "%(guide)s will be deleted."
+msgstr "%(guide)s wird gelöscht."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:358
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1044
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1386
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2936
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:152
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:153
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:238
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:413
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:551
+msgid "Delete"
+msgstr "Löschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:118
+#, python-format
+msgid "%(n)s s ago"
+msgstr "vor %(n)s s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:121
+#, python-format
+msgid "%(n)s min ago"
+msgstr "vor %(n)s min"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:123
+#, python-format
+msgid "%(n)s h ago"
+msgstr "vor %(n)s h"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:136
+msgid "checking…"
+msgstr "wird geprüft…"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:137
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:138
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:148
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:156
+msgid "unknown"
+msgstr "unbekannt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:142
+msgid "installed"
+msgstr "installiert"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:143
+msgid "missing"
+msgstr "fehlt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:148
+msgid "MQTT off"
+msgstr "MQTT aus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:152
+msgid "connected"
+msgstr "verbunden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:154
+msgid "not reachable"
+msgstr "nicht erreichbar"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:160
+#, python-format
+msgid "last publish %(age)s"
+msgstr "zuletzt gesendet %(age)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:164
+msgid "discovery off"
+msgstr "Discovery aus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:166
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:176
+msgid "not announced"
+msgstr "nicht angemeldet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:172
+msgid "1 entity"
+msgstr "1 Entität"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:173
+#, python-format
+msgid "%(n)s entities"
+msgstr "%(n)s Entitäten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:230
+msgid "0 – at most once"
+msgstr "0 – höchstens einmal"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:231
+msgid "1 – at least once"
+msgstr "1 – mindestens einmal"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-mqtt.js:232
+msgid "2 – exactly once"
+msgstr "2 – genau einmal"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:79
+#, python-format
+msgid "New part: %(name)s"
+msgstr "Neues Teil: %(name)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:231
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:120
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:101
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:428
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:445
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1247
+msgid "Installed"
+msgstr "Eingebaut"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:232
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:121
+msgid "In stock"
+msgstr "Auf Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:233
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:122
+msgid "Retired"
+msgstr "Ausgemustert"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:234
+msgid "All parts"
+msgstr "Alle Teile"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:461
+#, python-format
+msgid "Copy %(part)s"
+msgstr "%(part)s kopieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:463
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:265
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:862
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1094
+msgid "Add part"
+msgstr "Teil hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:463
+msgid "Edit part"
+msgstr "Teil bearbeiten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:805
+#, python-format
+msgid "The installed pieces must be a whole number from %(least)s to %(most)s."
+msgstr ""
+"Die eingebaute Stückzahl muss eine ganze Zahl von %(least)s bis %(most)s "
+"sein."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:847
+msgid "Replace part"
+msgstr "Teil ersetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:850
+#, python-format
+msgid "Move %(part)s"
+msgstr "%(part)s umsetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:850
+#, python-format
+msgid "Install %(part)s"
+msgstr "%(part)s einbauen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:867
+msgid "Nothing, add it"
+msgstr "Nichts, zusätzlich einbauen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:883
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1452
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:393
+msgid "Retire it"
+msgstr "Ausmustern"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:884
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1453
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:398
+msgid "Back to stock"
+msgstr "Zurück ins Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:976
+msgid "Add a spare part first."
+msgstr "Lege zuerst ein Ersatzteil an."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1003
+#, python-format
+msgid "Remove %(part)s"
+msgstr "%(part)s ausbauen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1037
+msgid "Delete part"
+msgstr "Teil löschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1039
+#, python-format
+msgid ""
+"%(part)s will be deleted with what it counted. Its number is not given "
+"again; tasks on its counters stop."
+msgstr ""
+"%(part)s wird mit allem Gezählten gelöscht. Die Nummer wird nicht neu "
+"vergeben; Aufgaben auf seinen Zählern stehen still."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:50
+msgid "Cartesian"
+msgstr "Kartesisch"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:51
+msgid "CoreXY"
+msgstr "CoreXY"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:52
+msgid "Delta"
+msgstr "Delta"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:56
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:62
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:67
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:132
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:286
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:291
+msgid "Not present"
+msgstr "Nicht vorhanden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:57
+msgid "Bambu AMS"
+msgstr "Bambu AMS"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:58
+msgid "MMU"
+msgstr "MMU"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:63
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:145
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:580
+msgid "Panda Breath"
+msgstr "Panda Breath"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:64
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:147
+msgid "DragonBreath"
+msgstr "DragonBreath"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:67
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:286
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:291
+msgid "Present"
+msgstr "Vorhanden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:73
+msgid "Kinematics"
+msgstr "Kinematik"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:74
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:623
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:117
+msgid "Filament changer"
+msgstr "Filamentwechsler"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:75
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:651
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:652
+msgid "External chamber heater"
+msgstr "Externe Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:76
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:687
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:93
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:253
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2885
+msgid "Air filter"
+msgstr "Luftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:96
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:281
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:321
+msgid "Printer profile"
+msgstr "Druckerprofil"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:99
+msgid "Printer connection"
+msgstr "Druckerverbindung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:105
+msgid "Set here"
+msgstr "Hier festgelegt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:135
+msgid "Reported by the printer"
+msgstr "Vom Drucker gemeldet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:138
+msgid "Panda Breath (OctoPrint-PandaBreath)"
+msgstr "Panda Breath (OctoPrint-PandaBreath)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:142
+#, python-format
+msgid "Klipper heater %(name)s"
+msgstr "Klipper-Heizung %(name)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:178
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:236
+msgid "Auto (none reported)"
+msgstr "Auto (nichts gemeldet)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:179
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:240
+#, python-format
+msgid "Auto (detected: %(value)s)"
+msgstr "Auto (erkannt: %(value)s)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:190
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:572
+#, python-format
+msgid "%(value)s (not on this printer)"
+msgstr "%(value)s (nicht an diesem Drucker)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:205
+msgid "Same device as the external chamber heater"
+msgstr "Dasselbe Gerät wie die externe Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:209
+msgid "Counted chamber heater"
+msgstr "Gezählte Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:233
+msgid "Auto (not detected)"
+msgstr "Auto (nicht erkannt)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:238
+#, python-format
+msgid "Auto (assumed: %(value)s)"
+msgstr "Auto (angenommen: %(value)s)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:285
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:325
+#, python-format
+msgid " (the printer reports: %(value)s)"
+msgstr " (der Drucker meldet: %(value)s)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:290
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:568
+msgid "Heated bed"
+msgstr "Heizbett"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:316
+#, python-format
+msgid "%(count)s (shared nozzle, %(extruders)s extruders)"
+msgstr "%(count)s (gemeinsame Düse, %(extruders)s Extruder)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:328
+msgid "Tool heads"
+msgstr "Druckköpfe"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:361
+msgid "While a fan runs"
+msgstr "Solange ein Lüfter läuft"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:362
+msgid "While a heater is on"
+msgstr "Solange eine Heizung an ist"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:363
+msgid "While printing (pauses included)"
+msgstr "Während des Drucks (mit Pausen)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:364
+msgid "While the Panda Breath runs its filter fan"
+msgstr "Solange der Panda Breath seinen Filterlüfter laufen lässt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:365
+msgid "The printer's own counter (purifier)"
+msgstr "Eigener Zähler des Druckers (Luftreiniger)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:366
+msgid "Switched by hand"
+msgstr "Von Hand geschaltet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:382
+#, python-format
+msgid "Runs with %(name)s"
+msgstr "Läuft mit %(name)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:384
+#, python-format
+msgid "Runs while %(name)s is on"
+msgstr "Läuft, solange %(name)s an ist"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:388
+msgid "Runs while printing"
+msgstr "Läuft während des Drucks"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:390
+msgid "Runs with the Panda Breath's filter fan"
+msgstr "Läuft mit dem Filterlüfter des Panda Breath"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:392
+msgid "Counted by the printer itself"
+msgstr "Zählt der Drucker selbst"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:394
+msgid "Switched by hand in the Maintenance tab"
+msgstr "Wird im Tab „Wartung“ von Hand geschaltet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:409
+msgid "Used by 1 task"
+msgstr "Von 1 Aufgabe genutzt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:410
+#, python-format
+msgid "Used by %(count)d tasks"
+msgstr "Von %(count)d Aufgaben genutzt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:415
+msgid "Its source is not available on this printer"
+msgstr "Seine Quelle gibt es an diesem Drucker nicht"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:423
+msgid "Not reported by this connection"
+msgstr "Von dieser Verbindung nicht gemeldet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:425
+msgid "Assumed: runs while the hotend is at 50 °C or more"
+msgstr "Angenommen: läuft, solange das Hotend 50 °C oder mehr hat"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:427
+msgid "Counted from the print file; manual moves are not"
+msgstr "Aus der Druckdatei gezählt; Handbewegungen nicht"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:429
+msgid "Prints from the SD card count only files uploaded through OctoPrint"
+msgstr "Drucke von der SD-Karte zählen nur über OctoPrint hochgeladene Dateien"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:437
+msgid "1 task waits on its days only"
+msgstr "1 Aufgabe richtet sich nur nach ihren Tagen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:438
+#, python-format
+msgid "%(count)d tasks wait on their days only"
+msgstr "%(count)d Aufgaben richten sich nur nach ihren Tagen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:533
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:113
+msgid "Whole printer"
+msgstr "Ganzer Drucker"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:535
+msgid "Motion system"
+msgstr "Bewegungssystem"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:539
+msgid "Kinematics unknown"
+msgstr "Kinematik unbekannt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:545
+#, python-format
+msgid "%(value)s (assumed)"
+msgstr "%(value)s (angenommen)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:551
+#, python-format
+msgid "Tool head %(number)d"
+msgstr "Druckkopf %(number)d"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:552
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:114
+msgid "Tool head"
+msgstr "Druckkopf"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:555
+msgid "Shared nozzle (printer profile)"
+msgstr "Gemeinsame Düse (Druckerprofil)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:558
+msgid "Fans"
+msgstr "Lüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:560
+msgid "Air filters"
+msgstr "Luftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:570
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:80
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2872
+msgid "Chamber heater"
+msgstr "Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:589
+msgid "Changes apply once saved"
+msgstr "Gilt nach dem Speichern"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:610
+msgid "No air filter yet"
+msgstr "Noch kein Luftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:612
+msgid "Not counted"
+msgstr "Nicht gezählt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:641
+msgid "Not counted with several tool heads"
+msgstr "Bei mehreren Werkzeugköpfen nicht gezählt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:642
+msgid "Counted once saved"
+msgstr "Wird nach dem Speichern gezählt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:656
+msgid "Counted as the chamber heater"
+msgstr "Zählt als Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:657
+msgid "Not counted as the chamber heater"
+msgstr "Zählt nicht als Kammerheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:681
+msgid "Purifier filter"
+msgstr "Luftreiniger-Filter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:683
+msgid "Exhaust filter"
+msgstr "Abluftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:685
+msgid "Panda Breath filter"
+msgstr "Panda-Breath-Filter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:796
+msgid "A name is required"
+msgstr "Ein Name ist nötig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:809
+msgid "Replace after: enter a number above 0"
+msgstr "Wechsel nach: eine Zahl über 0 eingeben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:812
+msgid "Already ran: enter a number"
+msgstr "Bereits gelaufen: eine Zahl eingeben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:819
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1174
+#, python-format
+msgid "Replace %(name)s"
+msgstr "%(name)s wechseln"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:837
+#, python-format
+msgid ""
+"The printer reports %(detected)d tool heads, the printer profile "
+"%(profile)d. The counters follow the printer profile."
+msgstr ""
+"Der Drucker meldet %(detected)d Druckköpfe, das Druckerprofil "
+"%(profile)d. Die Zähler folgen dem Druckerprofil."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:844
+msgid ""
+"The printer reports a heated bed, the printer profile has none. Its on-"
+"time is counted once the printer profile has one."
+msgstr ""
+"Der Drucker meldet ein Heizbett, das Druckerprofil hat keins. Seine "
+"Einschaltzeit wird gezählt, sobald das Druckerprofil eins hat."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:849
+msgid "The printer reports no heated bed, but the printer profile has one."
+msgstr "Der Drucker meldet kein Heizbett, das Druckerprofil hat aber eins."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:854
+msgid ""
+"The printer reports a chamber heater, the printer profile has none. Its "
+"on-time is counted; OctoPrint shows its temperature once the printer "
+"profile has a heated chamber."
+msgstr ""
+"Der Drucker meldet eine Kammerheizung, das Druckerprofil hat keine. Ihre "
+"Einschaltzeit wird gezählt; OctoPrint zeigt ihre Temperatur, sobald das "
+"Druckerprofil eine beheizte Kammer hat."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:859
+msgid ""
+"The printer reports a chamber heater, the printer profile has none. Its "
+"on-time is counted once the printer profile has a heated chamber."
+msgstr ""
+"Der Drucker meldet eine Kammerheizung, das Druckerprofil hat keine. Ihre "
+"Einschaltzeit wird gezählt, sobald das Druckerprofil eine beheizte Kammer"
+" hat."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:891
+msgid "Connected"
+msgstr "Verbunden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:893
+#, python-format
+msgid "Not connected (last: %(name)s)"
+msgstr "Nicht verbunden (zuletzt: %(name)s)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:895
+msgid "Not connected"
+msgstr "Nicht verbunden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:903
+msgid "never"
+msgstr "nie"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:932
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1965
+#, python-format
+msgid "plate type %(type)s"
+msgstr "Plattentyp %(type)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:935
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1972
+#, python-format
+msgid "mark %(mark)s"
+msgstr "Kennung %(mark)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:938
+msgid "fits the installed plate"
+msgstr "passt zur eingebauten Platte"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:939
+#, python-format
+msgid "asks for plate #%(id)s"
+msgstr "verlangt Platte #%(id)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:940
+msgid "several plates fit"
+msgstr "mehrere Platten passen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:941
+msgid "no plate has it"
+msgstr "keine Platte passt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:942
+msgid "no build plate to go by"
+msgstr "keine Druckplatte angegeben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:944
+#, python-format
+msgid "%(file)s: %(asked)s, %(outcome)s"
+msgstr "%(file)s: %(asked)s, %(outcome)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:945
+msgid "Last print"
+msgstr "Letzter Druck"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:946
+msgid "nothing"
+msgstr "nichts"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:951
+msgid "No build plate installed"
+msgstr "Keine Druckplatte eingebaut"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1059
+msgid "Off, do not read the print file"
+msgstr "Aus, Druckdatei nicht lesen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1060
+msgid "Warn until the plate is swapped"
+msgstr "Warnen, bis die Platte getauscht ist"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1061
+msgid "Swap the plate in the Parts tab automatically"
+msgstr "Platte unter Teile automatisch tauschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1155
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:180
+msgid "Add air filter"
+msgstr "Luftfilter hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1155
+msgid "Edit air filter"
+msgstr "Luftfilter bearbeiten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1175
+msgid "air filter"
+msgstr "Luftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1288
+msgid "The air filter was saved, its replacement task not:"
+msgstr "Der Luftfilter ist gespeichert, seine Wechsel-Aufgabe nicht:"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1298
+msgid "The air filter could not be saved."
+msgstr "Der Luftfilter konnte nicht gespeichert werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1337
+msgid "The air filter could not be deleted."
+msgstr "Der Luftfilter konnte nicht gelöscht werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1344
+#, python-format
+msgid ""
+"%(name)s and its run time will be deleted. Tasks on it stay, but wait on "
+"their days only."
+msgstr ""
+"%(name)s und seine Laufzeit werden gelöscht. Aufgaben darauf bleiben, "
+"richten sich aber nur noch nach ihren Tagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1368
+msgid "The printer setup could not be loaded."
+msgstr "Die Drucker-Einrichtung konnte nicht geladen werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:75
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:103
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2867
+msgid "Print time"
+msgstr "Druckzeit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:76
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2868
+msgid "Power-on time"
+msgstr "Einschaltzeit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:77
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:104
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2869
+msgid "Prints"
+msgstr "Drucke"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:78
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2870
+msgid "Bed heater"
+msgstr "Bettheizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:79
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2871
+msgid "Hotend heater"
+msgstr "Hotend-Heizung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:81
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2873
+msgid "Part cooling fan"
+msgstr "Bauteillüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:82
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2874
+msgid "Hotend fan"
+msgstr "Hotend-Lüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:83
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2875
+msgid "Auxiliary fan"
+msgstr "Zusatzlüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:84
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2876
+msgid "Chamber fan"
+msgstr "Kammerlüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:85
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2877
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:234
+msgid "Fan"
+msgstr "Lüfter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:86
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2878
+msgid "X axis"
+msgstr "X-Achse"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:87
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2879
+msgid "Y axis"
+msgstr "Y-Achse"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:88
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2880
+msgid "Z axis"
+msgstr "Z-Achse"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:89
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2881
+msgid "Motor"
+msgstr "Motor"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:90
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2882
+msgid "Extruder"
+msgstr "Extruder"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:91
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:109
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2883
+msgid "Tool changes"
+msgstr "Werkzeugwechsel"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:92
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:110
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2884
+msgid "Filament changes"
+msgstr "Filamentwechsel"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:94
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2886
+msgid "Deleted air filter"
+msgstr "Gelöschter Luftfilter"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:95
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:212
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:934
+msgid "Counter off"
+msgstr "Zähler aus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:96
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:869
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:430
+msgid "Days"
+msgstr "Tage"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:97
+msgid "None (days only)"
+msgstr "Keiner (nur Tage)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:98
+#, python-format
+msgid "Ø %(amount)s per day, last %(days)s days"
+msgstr "Ø %(amount)s pro Tag, letzte %(days)s Tage"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:99
+#, python-format
+msgid "Ø %(amount)s per day since tracking started"
+msgstr "Ø %(amount)s pro Tag seit Beginn der Erfassung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:100
+#, python-format
+msgid "%(amount)s left"
+msgstr "noch %(amount)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:101
+msgid "Deleted part"
+msgstr "Gelöschtes Teil"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:105
+msgid "Heater time"
+msgstr "Heizzeit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:106
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:332
+msgid "Extrusion"
+msgstr "Extrusion"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:107
+msgid "Travel"
+msgstr "Weg"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:108
+msgid "Fan time"
+msgstr "Lüfterzeit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:115
+msgid "Bed"
+msgstr "Druckbett"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:116
+msgid "Heated chamber"
+msgstr "Beheizte Kammer"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:126
+msgid "→ stock"
+msgstr "→ Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:127
+msgid "→ retired"
+msgstr "→ ausgemustert"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:128
+msgid "→ moved"
+msgstr "→ umgesetzt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:129
+#, python-format
+msgid "for %(part)s"
+msgstr "für %(part)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:131
+#, python-format
+msgid "%(count)s in stock"
+msgstr "%(count)s auf Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:134
+msgid "1 spare in stock"
+msgstr "1 Ersatzteil auf Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:135
+#, python-format
+msgid "%(count)s spares in stock"
+msgstr "%(count)s Ersatzteile auf Lager"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:139
+#, python-format
+msgid "%(price)s each"
+msgstr "je %(price)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:140
+#, python-format
+msgid "%(used)s used · %(left)s left"
+msgstr "%(used)s verbraucht · %(left)s Restwert"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:188
+msgid "Lifetime"
+msgstr "Gesamt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:189
+msgid "Current job"
+msgstr "Aktueller Druck"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:190
+msgid "Last job"
+msgstr "Letzter Druck"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:191
+msgid "Trip A"
+msgstr "Trip A"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:192
+msgid "Trip B"
+msgstr "Trip B"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:193
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:355
+#, python-format
+msgid "since %(date)s"
+msgstr "seit %(date)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:194
+#, python-format
+msgid "ended %(date)s"
+msgstr "beendet %(date)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:195
+msgid "No print yet"
+msgstr "Noch kein Druck"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:196
+#, python-format
+msgid "Reset %(name)s"
+msgstr "%(name)s zurücksetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:211
+msgid "Reset trip counter"
+msgstr "Trip-Zähler zurücksetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:214
+#, python-format
+msgid ""
+"%(name)s will count from zero again. The lifetime counters, the job and "
+"the maintenance tasks stay as they are."
+msgstr ""
+"%(name)s zählt wieder ab null. Die Gesamtzähler, der Druck und die "
+"Wartungsaufgaben bleiben, wie sie sind."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:220
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:602
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:230
+msgid "Trip counters"
+msgstr "Trip-Zähler"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:259
+msgid "Running: click to switch off"
+msgstr "Läuft: zum Ausschalten klicken"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:260
+msgid "Off: click to switch on"
+msgstr "Aus: zum Einschalten klicken"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:298
+msgid "Restart needed"
+msgstr "Neustart nötig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:300
+msgid ""
+"The database settings of Maintenance Manager Pro Plus apply after a "
+"restart of OctoPrint."
+msgstr ""
+"Die Datenbankeinstellungen von Maintenance Manager Pro Plus gelten nach "
+"einem Neustart von OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:327
+msgid "Copy of the local data"
+msgstr "Kopie der lokalen Daten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:363
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2408
+msgid "Turn off"
+msgstr "Ausschalten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:364
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:67
+msgid "Turn on maintenance mode"
+msgstr "Wartungsmodus einschalten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:389
+msgid "Maintenance mode"
+msgstr "Wartungsmodus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:401
+msgid ""
+"A print is running or paused. Finish or cancel it before turning the "
+"maintenance mode on."
+msgstr ""
+"Ein Druck läuft oder ist pausiert. Beende ihn oder brich ihn ab, bevor du"
+" den Wartungsmodus einschaltest."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:406
+#, python-format
+msgid "The file \"%(file)s\" is loaded for printing."
+msgstr "Die Datei „%(file)s“ ist zum Drucken geladen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:413
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2757
+msgid "Maintenance mode stays off"
+msgstr "Wartungsmodus bleibt aus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:420
+msgid ""
+"It could not be unloaded. Disconnect the printer, then turn the "
+"maintenance mode on."
+msgstr ""
+"Sie konnte nicht entladen werden. Trenne den Drucker und schalte dann den"
+" Wartungsmodus ein."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:434
+msgid "Unload it and turn the maintenance mode on?"
+msgstr "Datei entladen und den Wartungsmodus einschalten?"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:436
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2407
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2440
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2476
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:296
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:892
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1140
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1419
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1511
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1565
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1642
+msgid "Cancel"
+msgstr "Abbruch"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:437
+msgid "Unload and turn on"
+msgstr "Entladen und einschalten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:474
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2729
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2744
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:14
+msgid ""
+"Loading files and print starts are blocked: maintenance mode status is "
+"unavailable."
+msgstr ""
+"Laden von Dateien und Druckstarts sind gesperrt: Der Zustand des "
+"Wartungsmodus ist nicht verfügbar."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:479
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:13
+msgid "Maintenance mode is on: loading files and print starts are blocked."
+msgstr "Wartungsmodus ist an: Laden von Dateien und Druckstarts sind gesperrt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:546
+msgid "1 task due"
+msgstr "1 Aufgabe fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:547
+#, python-format
+msgid "%(count)d tasks due"
+msgstr "%(count)d Aufgaben fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:552
+msgid "1 task due soon"
+msgstr "1 Aufgabe bald fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:553
+#, python-format
+msgid "%(count)d tasks due soon"
+msgstr "%(count)d Aufgaben bald fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:600
+msgid "All tasks"
+msgstr "Alle Aufgaben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:622
+#, python-format
+msgid "%(first)d–%(last)d of %(total)d"
+msgstr "%(first)d–%(last)d von %(total)d"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:791
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:903
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:47
+msgid "Task history"
+msgstr "Aufgabenverlauf"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:835
+#, python-format
+msgid "Search: %(text)s"
+msgstr "Suche: %(text)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:841
+#, python-format
+msgid "Task: %(name)s"
+msgstr "Aufgabe: %(name)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:863
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:636
+msgid "Date"
+msgstr "Datum"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:864
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:178
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:580
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:637
+msgid "Task"
+msgstr "Aufgabe"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:865
+msgid "One-time"
+msgstr "Einmalig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:866
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:744
+msgid "Counter"
+msgstr "Zähler"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:867
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:981
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1057
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1058
+msgid "Used"
+msgstr "Verbraucht"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:868
+msgid "Unit"
+msgstr "Einheit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:870
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:41
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:824
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:953
+msgid "Parts"
+msgstr "Teile"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:871
+msgid "Part swap"
+msgstr "Teiletausch"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:872
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:649
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:977
+msgid "Done by"
+msgstr "Erledigt von"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:873
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:639
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:990
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1122
+msgid "Note"
+msgstr "Bemerkung"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:874
+msgid "yes"
+msgstr "ja"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:875
+msgid "no"
+msgstr "nein"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:876
+msgid "Maintenance history"
+msgstr "Wartungsverlauf"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:878
+msgid "Generated"
+msgstr "Erstellt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:906
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:925
+msgid "The request failed, please try again."
+msgstr "Die Anfrage ist fehlgeschlagen, bitte versuche es erneut."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:923
+msgid "You are not allowed to manage maintenance tasks."
+msgstr "Du darfst keine Wartungsaufgaben verwalten."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:939
+#, python-format
+msgid ""
+"%(field)s: this date is not complete or does not exist. Check day, month "
+"and the year with four digits."
+msgstr ""
+"%(field)s: Dieses Datum ist unvollständig oder gibt es nicht. Prüfe Tag, "
+"Monat und das Jahr (vierstellig)."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1001
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1641
+msgid "Tracked parts"
+msgstr "Erfasste Teile"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1063
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:44
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:868
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:958
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1033
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1395
+msgid "Guides"
+msgstr "Anleitungen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1182
+msgid "Add maintenance task"
+msgstr "Wartungsaufgabe hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1183
+msgid "Edit maintenance task"
+msgstr "Wartungsaufgabe bearbeiten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1379
+msgid "Delete maintenance task"
+msgstr "Wartungsaufgabe löschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1381
+#, python-format
+msgid "The task \"%(name)s\" will be deleted. Its log entries are kept."
+msgstr ""
+"Die Aufgabe „%(name)s“ wird gelöscht. Ihre Verlaufseinträge bleiben "
+"erhalten."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1400
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1639
+msgid "Maintenance tasks"
+msgstr "Wartungsaufgaben"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1429
+msgid "No part"
+msgstr "Kein Teil"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1557
+msgid "YYYY-MM-DD HH:mm"
+msgstr "DD.MM.YYYY HH:mm"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1559
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:157
+msgid "Planned"
+msgstr "Geplant"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1560
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:156
+msgid "Due soon"
+msgstr "Bald fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1561
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:155
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:920
+msgid "Due"
+msgstr "Fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1562
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:154
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:229
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1011
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1144
+msgid "Done"
+msgstr "Fertig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1628
+msgid "File"
+msgstr "Datei"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1629
+msgid "Result"
+msgstr "Ergebnis"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1631
+msgid "Finished"
+msgstr "Fertig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1632
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1633
+msgid "Cancelled"
+msgstr "Abgebrochen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1635
+msgid "Started"
+msgstr "Gestartet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1636
+msgid "Ended"
+msgstr "Beendet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1637
+msgid "Wear of this print"
+msgstr "Verschleiß dieses Drucks"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1638
+msgid "Nothing counted"
+msgstr "Nichts gezählt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1640
+msgid "No task moved by this print"
+msgstr "Keine Aufgabe durch diesen Druck verändert"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1642
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:78
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1199
+msgid "Build plate"
+msgstr "Druckplatte"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1643
+msgid "Spare parts cost"
+msgstr "Ersatzteilkosten"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1664
+msgid "today"
+msgstr "heute"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1667
+msgid "tomorrow"
+msgstr "morgen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1669
+#, python-format
+msgid "in %(days)d days"
+msgstr "in %(days)d Tagen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1677
+#, python-format
+msgid "Due since %(date)s"
+msgstr "Fällig seit %(date)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1680
+msgid "Due now"
+msgstr "Jetzt fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1683
+msgid "No date yet: its counter has not been used lately"
+msgstr "Noch kein Datum: Der Zähler wurde zuletzt nicht genutzt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1696
+#, python-format
+msgid "%(name)s, done %(date)s"
+msgstr "%(name)s, erledigt %(date)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1804
+msgid "The date moves with how much the printer is used."
+msgstr "Das Datum verschiebt sich mit der Nutzung des Druckers."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1819
+#, python-format
+msgid "until %(date)s"
+msgstr "bis %(date)s"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1827
+#, python-format
+msgid "%(minutes)d min"
+msgstr "%(minutes)d Min"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1836
+msgid "Recurring: Done starts it again"
+msgstr "Wiederkehrend: Fertig startet sie neu"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1837
+msgid "One-time: completed once it is done"
+msgstr "Einmalig: abgeschlossen, sobald erledigt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1985
+#, python-format
+msgid "%(file)s was sliced for %(plate)s (%(asked)s). Installed: %(installed)s."
+msgstr ""
+"%(file)s wurde für %(plate)s gesliced (%(asked)s). Eingebaut: "
+"%(installed)s."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1995
+msgid "no build plate"
+msgstr "keine Druckplatte"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2017
+msgid "Open parts"
+msgstr "Teile öffnen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2026
+msgid "Ignore"
+msgstr "Ignorieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2036
+msgid "Other build plate expected"
+msgstr "Andere Druckplatte erwartet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2064
+msgid "Build plate swapped"
+msgstr "Druckplatte getauscht"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2067
+#, python-format
+msgid "%(plate)s is installed for the print; %(out)s went to stock."
+msgstr "%(plate)s ist für den Druck eingebaut; %(out)s ist jetzt auf Lager."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2070
+#, python-format
+msgid "%(plate)s is installed for the print."
+msgstr "%(plate)s ist für den Druck eingebaut."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2098
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:64
+msgid "Tracking since"
+msgstr "Erfasst seit"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2111
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:4
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:5
+msgid "Maintenance counters"
+msgstr "Wartungszähler"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2217
+msgid "due"
+msgstr "fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2227
+msgid "due soon"
+msgstr "bald fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2240
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:33
+msgid "Task list"
+msgstr "Aufgabenliste"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2248
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1005
+msgid "Close"
+msgstr "Schließen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2266
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2467
+msgid "Maintenance due"
+msgstr "Wartung fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2267
+msgid "Maintenance due soon"
+msgstr "Wartung bald fällig"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2387
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2420
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:10
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:28
+msgid "Maintenance mode is on"
+msgstr "Wartungsmodus ist an"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2389
+msgid "The printer is being serviced, so no file can be loaded."
+msgstr "Der Drucker wird gewartet, deshalb kann keine Datei geladen werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2402
+msgid "Turn the maintenance mode off? Then load the file again."
+msgstr "Wartungsmodus ausschalten? Lade die Datei danach erneut."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2421
+msgid "The printer is being serviced, so print starts are blocked."
+msgstr "Der Drucker wird gewartet, deshalb sind Druckstarts gesperrt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2438
+msgid "Turn the maintenance mode off and print?"
+msgstr "Wartungsmodus ausschalten und drucken?"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2441
+msgid "Turn off and print"
+msgstr "Ausschalten und drucken"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2470
+msgid "These maintenance tasks are due:"
+msgstr "Diese Wartungsaufgaben sind fällig:"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2474
+msgid "Start the print anyway?"
+msgstr "Den Druck trotzdem starten?"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2477
+msgid "Print anyway"
+msgstr "Trotzdem drucken"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2507
+msgid "Print started with maintenance due"
+msgstr "Druck mit fälliger Wartung gestartet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2726
+msgid "Print start blocked"
+msgstr "Druckstart gesperrt"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2732
+msgid "A print was not started: the maintenance mode is on."
+msgstr "Ein Druck wurde nicht gestartet: Der Wartungsmodus ist an."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2741
+msgid "File not loaded"
+msgstr "Datei nicht geladen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2747
+msgid "A file was not loaded: the maintenance mode is on."
+msgstr "Eine Datei wurde nicht geladen: Der Wartungsmodus ist an."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2764
+msgid "Print started in maintenance mode"
+msgstr "Druck im Wartungsmodus gestartet"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2766
+msgid ""
+"A print was started on the printer itself while the maintenance mode is "
+"on."
+msgstr ""
+"Am Drucker selbst wurde ein Druck gestartet, während der Wartungsmodus an"
+" ist."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2825
+msgid "counters"
+msgstr "Zähler"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2826
+msgid "task states, always retained"
+msgstr "Aufgabenzustände, immer retained"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2829
+msgid "alerts, never retained; switched in the Alerts tab"
+msgstr "Alarme, nie retained; Schalter im Tab Alarme"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2835
+msgid "online / offline, always retained"
+msgstr "online / offline, immer retained"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2839
+msgid "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
+msgstr ""
+"abonniert: ON oder OFF schaltet einen von Hand geschalteten Luftfilter (+"
+" ist seine ID)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2845
+msgid "subscribed: ON or OFF switches the maintenance mode"
+msgstr "abonniert: ON oder OFF schaltet den Wartungsmodus"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2934
+msgid "Delete air filter"
+msgstr "Luftfilter löschen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2959
+msgid "The request failed."
+msgstr "Die Anfrage ist fehlgeschlagen."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2991
+msgid "The dump is empty."
+msgstr "Der Dump ist leer."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:27
+msgid "OctoPrint-MQTT:"
+msgstr "OctoPrint-MQTT:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:33
+msgid "Broker:"
+msgstr "Broker:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:39
+msgid "Home Assistant:"
+msgstr "Home Assistant:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:46
+msgid "Refresh"
+msgstr "Auffrischen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:50
+msgid ""
+"The OctoPrint-MQTT plugin is not installed or not enabled. It is needed "
+"to publish anything; the settings below are kept until then."
+msgstr ""
+"Das Plugin OctoPrint-MQTT ist nicht installiert oder nicht aktiviert. "
+"Ohne es wird nichts gesendet; die Einstellungen unten bleiben bis dahin "
+"erhalten."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:53
+msgid "Get the plugin"
+msgstr "Plugin herunterladen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:56
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:12
+msgid "MQTT"
+msgstr "MQTT"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:62
+msgid "Publish via MQTT"
+msgstr "Über MQTT senden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:64
+msgid "The broker (host, login, TLS) is set in the OctoPrint-MQTT plugin."
+msgstr "Den Broker (Host, Login, TLS) stellst du im Plugin OctoPrint-MQTT ein."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:67
+msgid "Topics"
+msgstr "Topics"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:70
+msgid "Base topic"
+msgstr "Basis-Topic"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:83
+msgid "Append the instance name"
+msgstr "Instanznamen anhängen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:89
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:454
+msgid "Instance name"
+msgstr "Instanzname"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:95
+msgid ""
+"Must be unique on the broker. Taken from Settings > Appearance > Title on"
+" the first start, the host name without one."
+msgstr ""
+"Muss auf dem Broker eindeutig sein. Wird beim ersten Start aus "
+"Einstellungen > Erscheinungsbild > Titel übernommen, ohne Titel der "
+"Hostname."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:99
+msgid "Active topics"
+msgstr "Aktive Topics"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:112
+msgid "Publishing"
+msgstr "Senden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:114
+msgid "QoS"
+msgstr "QoS"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:123
+msgid "Retain"
+msgstr "Retain"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:128
+msgid "Retain state messages"
+msgstr "Zustandsmeldungen behalten (Retain)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:130
+msgid "New subscribers such as Home Assistant get the last values right away."
+msgstr "Neue Abonnenten wie Home Assistant bekommen sofort die letzten Werte."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:132
+msgid ""
+"Autodiscovery is on: without retain, Home Assistant shows the sensors as "
+"unknown after a restart until the next value comes in."
+msgstr ""
+"Autodiscovery ist an: Ohne Retain zeigt Home Assistant die Sensoren nach "
+"einem Neustart als unbekannt, bis der nächste Wert kommt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:138
+msgid "Minimum interval"
+msgstr "Minimales Intervall"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:150
+msgid "Home Assistant"
+msgstr "Home Assistant"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:152
+msgid "Autodiscovery"
+msgstr "Autodiscovery"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:157
+msgid "Announce as a Home Assistant device"
+msgstr "Als Home-Assistant-Gerät anmelden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:159
+msgid "Device"
+msgstr "Gerät"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:159
+msgid ""
+"Announced again when Home Assistant or the broker restarts; unavailable "
+"while OctoPrint is stopped."
+msgstr ""
+"Wird nach einem Neustart von Home Assistant oder des Brokers erneut "
+"angemeldet; nicht verfügbar, solange OctoPrint gestoppt ist."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:164
+msgid "Discovery prefix"
+msgstr "Discovery-Präfix"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:170
+msgid "Default:"
+msgstr "Standard:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:173
+msgid "Read-only: nothing in this plugin can be changed via MQTT."
+msgstr "Nur lesend: Über MQTT lässt sich in diesem Plugin nichts ändern."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:35
+msgid "Turn off maintenance mode"
+msgstr "Wartungsmodus ausschalten"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:61
+msgid "Loading…"
+msgstr "Wird geladen…"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:70
+msgid "Details…"
+msgstr "Details…"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:3
+msgid "Printer setup"
+msgstr "Drucker-Einrichtung"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:6
+msgid "Display"
+msgstr "Anzeige"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:9
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:793
+msgid "Alerts"
+msgstr "Alarme"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:15
+msgid "Database"
+msgstr "Datenbank"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:27
+msgid "Connection:"
+msgstr "Verbindung:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:29
+msgid "Model:"
+msgstr "Modell:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:30
+msgid "Printer profile:"
+msgstr "Druckerprofil:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:31
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:166
+msgid "Detected:"
+msgstr "Erkannt:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:37
+msgid "Detect again"
+msgstr "Erneut erkennen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:47
+msgid "Printer properties"
+msgstr "Druckereigenschaften"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:76
+msgid ""
+"Auto takes what the printer or a plugin reports. Tool heads and the "
+"heated bed come from the printer profile (Printer Profiles in the "
+"settings). External chamber heater names the device; Counted chamber "
+"heater picks the heater whose on-time counts, often that same device: on "
+"Klipper any of its heaters, elsewhere the one the printer reports, or a "
+"Panda Breath set up in OctoPrint-PandaBreath."
+msgstr ""
+"Auto übernimmt, was der Drucker oder ein Plugin meldet. Werkzeugköpfe und"
+" Heizbett kommen aus dem Druckerprofil (Druckerprofile in den "
+"Einstellungen). Externe Kammerheizung nennt das Gerät; Gezählte "
+"Kammerheizung wählt die Heizung, deren Einschaltzeit zählt, oft dasselbe "
+"Gerät: bei Klipper jede seiner Heizungen, sonst die vom Drucker gemeldete"
+" oder eine in OctoPrint-PandaBreath eingerichtete Panda Breath."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:82
+msgid "Detection"
+msgstr "Erkennung"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:96
+msgid "Use the plate type of the slicer (OrcaSlicer, Bambu Studio)"
+msgstr "Plattentyp des Slicers verwenden (OrcaSlicer, Bambu Studio)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:111
+msgid ""
+"Build plates are parts with the slicer plate types they stand for, "
+"installed at the bed (Maintenance tab, Parts). At each print start the "
+"print file says which plate it was sliced for: the slicer's plate type "
+"wins, the mark mmpp_plate from a custom start G-code or the notes picks "
+"among plates of one type and stands in for slicers without plate types. "
+"Swapped automatically, the print already counts for the new plate."
+msgstr ""
+"Druckplatten sind Teile mit den Plattentypen des Slicers, für die sie "
+"stehen, eingebaut am Druckbett (Tab Wartung, Teile). Bei jedem Druckstart"
+" sagt die Druckdatei, für welche Platte sie gesliced wurde: Der "
+"Plattentyp des Slicers gewinnt; die Kennung mmpp_plate aus einem eigenen "
+"Start-G-Code oder den Notizen wählt unter Platten eines Typs und ersetzt "
+"ihn bei Slicern ohne Plattentypen. Bei automatischem Tausch zählt der "
+"Druck schon für die neue Platte."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:113
+msgid "Parts and counters"
+msgstr "Bauteile und Zähler"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:117
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:272
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:841
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:842
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1073
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1074
+msgid "Part"
+msgstr "Bauteil"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:118
+msgid "Detected by"
+msgstr "Erkannt durch"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:119
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:26
+msgid "Counters"
+msgstr "Zähler"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:145
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:146
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:233
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:403
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:546
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1008
+msgid "Edit"
+msgstr "Bearbeiten"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:173
+msgid "Add"
+msgstr "Hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:187
+msgid ""
+"A counter that is off does not count and is left out of the navbar, the "
+"Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on "
+"again, it goes on from there. A task on a counter that is off waits on "
+"its days only. Part cooling and hotend fans count from the start, every "
+"other fan once switched on here. Changes apply when the settings are "
+"saved."
+msgstr ""
+"Ein abgeschalteter Zähler zählt nicht und fehlt in der Navbar, im Tab "
+"Wartung, in MQTT und in Home Assistant. Sein Wert bleibt erhalten: Wieder"
+" eingeschaltet, zählt er von dort weiter. Eine Aufgabe auf einem "
+"abgeschalteten Zähler richtet sich nur nach ihren Tagen. Bauteil- und "
+"Hotend-Lüfter zählen von Anfang an, alle anderen Lüfter erst, wenn sie "
+"hier eingeschaltet sind. Änderungen gelten nach dem Speichern der "
+"Einstellungen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:188
+msgid ""
+"Air filters count the hours their source runs. They are added, changed "
+"and deleted at once, without saving the settings."
+msgstr ""
+"Luftfilter zählen die Stunden, die ihre Quelle läuft. Sie werden sofort "
+"hinzugefügt, geändert und gelöscht, ohne die Einstellungen zu speichern."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:200
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:589
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:733
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1175
+msgid "Name"
+msgstr "Name"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:206
+msgid "e.g. HEPA filter"
+msgstr "z. B. HEPA-Filter"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:212
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:427
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1253
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1455
+msgid "Place"
+msgstr "Ort"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:218
+msgid "optional, e.g. in the lid"
+msgstr "optional, z. B. im Deckel"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:224
+msgid "Runs"
+msgstr "Läuft"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:235
+msgid "Heater"
+msgstr "Heizung"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:247
+msgid "Replace after"
+msgstr "Wechsel nach"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:257
+msgid ""
+"Optional: adds a recurring maintenance task on this filter's run time. "
+"Done on that task means the filter was replaced."
+msgstr ""
+"Optional: legt eine wiederkehrende Wartungsaufgabe auf die Laufzeit "
+"dieses Filters an. „Erledigt“ an dieser Aufgabe heißt: Filter gewechselt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:262
+msgid "Already ran"
+msgstr "Bereits gelaufen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:272
+msgid "How long the filter in place has run so far; the task counts it."
+msgstr ""
+"Wie lange der eingesetzte Filter schon gelaufen ist; die Aufgabe zählt "
+"das mit."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:277
+msgid "Task name"
+msgstr "Name der Aufgabe"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:292
+msgid "Save air filter"
+msgstr "Luftfilter speichern"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:312
+msgid "Show the counters in a popup"
+msgstr "Zähler in einem Popup zeigen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:314
+msgid ""
+"In the lower right corner, in addition to the navbar menu and the "
+"Maintenance tab."
+msgstr "Unten rechts, zusätzlich zum Navbar-Menü und zum Tab Wartung."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:318
+msgid "Distances"
+msgstr "Strecken"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:322
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:336
+msgid "Automatic (mm, m, km)"
+msgstr "Automatisch (mm, m, km)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:328
+msgid "Axes and motors."
+msgstr "Achsen und Motoren."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:345
+msgid "Times"
+msgstr "Zeiten"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:349
+msgid "Automatic (1d 04h 05m 09s)"
+msgstr "Automatisch (1d 04h 05m 09s)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:350
+msgid "Automatic (28:05:09)"
+msgstr "Automatisch (28:05:09)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:355
+msgid "Print time, heaters, fans and air filters."
+msgstr "Druckzeit, Heizungen, Lüfter und Luftfilter."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:360
+msgid ""
+"The units apply to the navbar menu, the Maintenance tab, the popup and "
+"the maintenance tasks, where intervals are entered in them too. Automatic"
+" tasks use hours and metres. MQTT and Home Assistant keep seconds and "
+"millimetres."
+msgstr ""
+"Die Einheiten gelten im Navbar-Menü, im Tab Wartung, im Popup und bei den"
+" Wartungsaufgaben, deren Intervalle auch in ihnen eingegeben werden. Bei "
+"Automatisch nutzen Aufgaben Stunden und Meter. MQTT und Home Assistant "
+"bleiben bei Sekunden und Millimetern."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:364
+msgid "Week starts on"
+msgstr "Woche beginnt am"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:368
+msgid "By language"
+msgstr "Nach Sprache"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:369
+msgid "Monday"
+msgstr "Montag"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:370
+msgid "Sunday"
+msgstr "Sonntag"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:372
+msgid "In the schedule. By language follows the language OctoPrint is shown in."
+msgstr ""
+"Im Zeitplan. „Nach Sprache“ folgt der Sprache, in der OctoPrint angezeigt"
+" wird."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:376
+msgid "Currency symbol"
+msgstr "Währungssymbol"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:382
+msgid ""
+"Shown with part prices and part costs. The maintenance report sends it "
+"along with the costs of a print."
+msgstr ""
+"Wird bei Teilepreisen und Teilekosten angezeigt. Der Wartungsbericht "
+"schickt es mit den Kosten eines Drucks mit."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:395
+msgid "Maintenance alerts"
+msgstr "Wartungsalarme"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:397
+#, python-format
+msgid ""
+"A notice in the browser and an MQTT message when a task becomes due soon "
+"(90 %%) or due, once each time. A browser that was closed shows what it "
+"missed the next time it is opened."
+msgstr ""
+"Ein Hinweis im Browser und eine MQTT-Nachricht, wenn eine Aufgabe bald "
+"fällig (90 %%) oder fällig wird, jeweils einmal. Ein geschlossener "
+"Browser zeigt Verpasstes beim nächsten Öffnen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:405
+msgid "Warn at print start"
+msgstr "Beim Druckstart warnen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:407
+msgid ""
+"Asks before a print started in OctoPrint while tasks are due. A print "
+"started elsewhere, on the printer or in another interface, gets a notice "
+"once it runs."
+msgstr ""
+"Fragt vor einem in OctoPrint gestarteten Druck nach, wenn Aufgaben fällig"
+" sind. Ein anderswo gestarteter Druck (am Drucker oder in einer anderen "
+"Oberfläche) bekommt einen Hinweis, sobald er läuft."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:410
+msgid ""
+"Tasks with alerts turned off in the task dialog raise neither. Due tasks "
+"stay marked in the navbar and the Maintenance tab either way."
+msgstr ""
+"Aufgaben, deren Alarme im Aufgabendialog aus sind, lösen beides nicht "
+"aus. Fällige Aufgaben bleiben in der Navbar und im Tab Wartung trotzdem "
+"markiert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:417
+msgid "The counters, the task states and the alerts."
+msgstr "Die Zähler, die Aufgabenzustände und die Alarme."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:418
+msgid ""
+"Only changed values are sent: while printing at most once per interval, "
+"at a pause or the end of a print at once. A task that becomes due soon or"
+" due goes out at once."
+msgstr ""
+"Gesendet werden nur geänderte Werte: beim Drucken höchstens einmal pro "
+"Intervall, bei einer Pause oder am Druckende sofort. Eine Aufgabe, die "
+"bald fällig oder fällig wird, geht sofort raus."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:419
+msgid ""
+"with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament "
+"changes, heater on-times, fan and air filter run times, a switch per air "
+"filter run by hand, the maintenance mode switch, tracking start, due "
+"tasks, one sensor per task and an alert event."
+msgstr ""
+"mit Druckzeit, X/Y/Z-Achse, CoreXY-Motoren, Extrudern, Werkzeug- und "
+"Filamentwechseln, Einschaltzeiten der Heizungen, Laufzeiten der Lüfter "
+"und Luftfilter, einem Schalter pro von Hand geschaltetem Luftfilter, dem "
+"Schalter für den Wartungsmodus, Erfassungsbeginn, fälligen Aufgaben, "
+"einem Sensor pro Aufgabe und einem Alarm-Event."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:420
+msgid ""
+"Only the maintenance mode and air filters switched by hand can be "
+"switched via MQTT: ON or OFF on their set topic. Everything else is read-"
+"only."
+msgstr ""
+"Per MQTT lassen sich nur der Wartungsmodus und von Hand geschaltete "
+"Luftfilter schalten: ON oder OFF auf ihrem set-Topic. Alles andere ist "
+"nur lesbar."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:429
+msgid "In use:"
+msgstr "In Gebrauch:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:445
+msgid "The database settings changed. They apply after a restart of OctoPrint."
+msgstr ""
+"Die Datenbankeinstellungen wurden geändert. Sie gelten nach einem "
+"Neustart von OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:460
+msgid ""
+"Names this OctoPrint in the database; each instance sharing an external "
+"database needs its own. Renaming it starts with empty counters, tasks and"
+" parts: the data stays under the old name."
+msgstr ""
+"Benennt dieses OctoPrint in der Datenbank; jede Instanz, die eine externe"
+" Datenbank teilt, braucht einen eigenen. Nach dem Umbenennen beginnen "
+"Zähler, Aufgaben und Teile leer: Die Daten bleiben unter dem alten Namen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:465
+msgid "Storage"
+msgstr "Speicher"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:471
+msgid "Local SQLite database (part of OctoPrint's backup)"
+msgstr "Lokale SQLite-Datenbank (Teil der OctoPrint-Sicherung)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:477
+msgid "External MySQL or MariaDB database, shared by several OctoPrint instances"
+msgstr ""
+"Externe MySQL- oder MariaDB-Datenbank, von mehreren OctoPrint-Instanzen "
+"geteilt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:479
+msgid ""
+"You are responsible for backups of an external database. A change applies"
+" after a restart of OctoPrint."
+msgstr ""
+"Für Sicherungen einer externen Datenbank ist man selbst verantwortlich. "
+"Eine Änderung gilt nach einem Neustart von OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:485
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:590
+msgid "Host"
+msgstr "Host"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:493
+msgid "Port"
+msgstr "Port"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:503
+msgid "Database name"
+msgstr "Datenbankname"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:508
+msgid ""
+"Must exist on the server. The plugin's tables start with mmpp_, so it may"
+" be shared with other plugins."
+msgstr ""
+"Muss auf dem Server existieren. Die Tabellen des Plugins beginnen mit "
+"mmpp_, die Datenbank kann also mit anderen Plugins geteilt werden."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:512
+msgid "User"
+msgstr "Benutzer"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:521
+msgid "Password"
+msgstr "Passwort"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:527
+msgid "Only administrators see and change it."
+msgstr "Nur Administratoren sehen und ändern es."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:537
+msgid "Test connection"
+msgstr "Verbindung testen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:550
+msgid "Copy the local data into the external database at the next start"
+msgstr "Lokale Daten beim nächsten Start in die externe Datenbank kopieren"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:553
+msgid ""
+"Only if the external database holds no tasks, history, parts, guides or "
+"air filters of this instance name yet. The counters there are replaced. "
+"Copied rows get new numbers: Home Assistant entities of parts, air "
+"filters and tasks are made anew, and build plate marks with a part number"
+" (mmpp_plate = #12) must be changed to the new number."
+msgstr ""
+"Nur wenn die externe Datenbank noch keine Aufgaben, Verlaufseinträge, "
+"Teile, Anleitungen oder Luftfilter dieses Instanznamens enthält. Die "
+"Zähler dort werden ersetzt. Kopierte Zeilen bekommen neue Nummern: Home-"
+"Assistant-Entitäten von Teilen, Luftfiltern und Aufgaben werden neu "
+"angelegt, und Druckplatten-Markierungen mit Teilenummer (mmpp_plate = "
+"#12) müssen auf die neue Nummer geändert werden."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:560
+msgid "Scheme upgrade and backup"
+msgstr "Schema-Aktualisierung und Sicherung"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:561
+msgid ""
+"The external database is not upgraded on its own, since other instances "
+"share it. Upgrade it here once the plugin is updated everywhere; a backup"
+" is downloaded first."
+msgstr ""
+"Die externe Datenbank wird nicht von selbst aktualisiert, da andere "
+"Instanzen sie teilen. Hier aktualisieren, sobald das Plugin überall "
+"aktualisiert ist; vorher wird eine Sicherung heruntergeladen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:572
+msgid "Download SQL dump"
+msgstr "SQL-Dump herunterladen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:575
+msgid "Only administrators can upgrade it."
+msgstr "Nur Administratoren können sie aktualisieren."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:585
+msgid "Instances using the external database"
+msgstr "Instanzen, die die externe Datenbank nutzen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:591
+msgid "Version"
+msgstr "Version"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:592
+msgid "Last seen"
+msgstr "Zuletzt gesehen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:600
+msgid "this one"
+msgstr "diese"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:15
+msgid "Maintenance mode is off."
+msgstr "Wartungsmodus ist aus."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:29
+msgid "Schedule"
+msgstr "Zeitplan"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:88
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:89
+msgid "Running"
+msgstr "Läuft"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:100
+msgid ""
+"Lifetime: counted from the plugin's first start and never reset; the "
+"maintenance tasks and the schedule count with these."
+msgstr ""
+"Gesamt: gezählt seit dem ersten Start des Plugins und nie zurückgesetzt; "
+"die Wartungsaufgaben und der Zeitplan rechnen damit."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:101
+msgid "Job: the running print, or the last one until the next print starts."
+msgstr "Druck: der laufende Druck oder der letzte, bis der nächste beginnt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:102
+msgid "Trip A and B: since their last reset."
+msgstr "Trip A und B: seit ihrem letzten Zurücksetzen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:103
+msgid ""
+"Moves from the Control tab count as well; a heater counts while its "
+"target temperature is above zero and a fan while it runs, printing or "
+"not."
+msgstr ""
+"Bewegungen aus dem Tab Steuerung zählen mit; eine Heizung zählt, solange "
+"ihre Zieltemperatur über null liegt, ein Lüfter, solange er läuft — mit "
+"oder ohne Druck."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:104
+msgid "The power-on time counts while the printer is connected, idle or printing."
+msgstr ""
+"Die Einschaltzeit zählt, solange der Drucker verbunden ist, im Leerlauf "
+"oder beim Drucken."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:105
+msgid ""
+"An air filter counts while its source runs; one switched by hand runs "
+"while its switch is on. Air filters are added in the settings, tab "
+"Printer setup."
+msgstr ""
+"Ein Luftfilter zählt, solange seine Quelle läuft; ein von Hand "
+"geschalteter, solange sein Schalter an ist. Luftfilter werden in den "
+"Einstellungen im Tab „Drucker-Einrichtung“ hinzugefügt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:115
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:116
+msgid "Previous month"
+msgstr "Vorheriger Monat"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:121
+msgid "Today"
+msgstr "Heute"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:125
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:126
+msgid "Next month"
+msgstr "Nächster Monat"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:158
+msgid "Projected from use"
+msgstr "Aus der Nutzung hochgerechnet"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:161
+msgid ""
+"Done tasks show on the day they were done, open tasks on the day they are"
+" due."
+msgstr ""
+"Erledigte Aufgaben stehen am Tag der Erledigung, offene am Tag ihrer "
+"Fälligkeit."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:162
+msgid ""
+"A date marked ≈ is projected from the average use over the last 30 days "
+"and moves with it."
+msgstr ""
+"Ein mit ≈ markiertes Datum ist aus der durchschnittlichen Nutzung der "
+"letzten 30 Tage hochgerechnet und verschiebt sich mit ihr."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:163
+msgid ""
+"Overdue tasks stay on today until they are done. Click an entry for "
+"details."
+msgstr ""
+"Überfällige Aufgaben bleiben auf heute, bis sie erledigt sind. Klicke auf"
+" einen Eintrag für Details."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:171
+msgid "Add task"
+msgstr "Aufgabe hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:179
+msgid "Progress"
+msgstr "Fortschritt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:189
+msgid "Completed once done, does not start again"
+msgstr "Nach dem Erledigen abgeschlossen, startet nicht neu"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:189
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:656
+msgid "one-time"
+msgstr "einmalig"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:192
+msgid "Alerts off"
+msgstr "Alarme aus"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:196
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:944
+msgid "Since"
+msgstr "Seit"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:212
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:934
+msgid "Switched off in the printer setup; the task waits on its days only."
+msgstr ""
+"In der Drucker-Einrichtung abgeschaltet; die Aufgabe richtet sich nur "
+"nach ihren Tagen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:228
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1028
+msgid "Mark as done"
+msgstr "Als erledigt markieren"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:246
+msgid "No open maintenance tasks."
+msgstr "Keine offenen Wartungsaufgaben."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:247
+msgid ""
+"Add one for anything that wears with use or time: nozzle, belts, "
+"lubrication, filters."
+msgstr ""
+"Lege eine für alles an, was mit Nutzung oder Zeit verschleißt: Düse, "
+"Riemen, Schmierung, Filter."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:250
+msgid ""
+"A task is due when its counter has run the interval since it was last "
+"done, or after the given days, whichever comes first."
+msgstr ""
+"Eine Aufgabe ist fällig, wenn ihr Zähler seit der letzten Erledigung das "
+"Intervall erreicht hat oder die angegebenen Tage vergangen sind — je "
+"nachdem, was zuerst eintritt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:251
+msgid ""
+"Done starts a recurring task again; a one-time task leaves this list and "
+"can be repeated from the task history."
+msgstr ""
+"Fertig startet eine wiederkehrende Aufgabe neu; eine einmalige verlässt "
+"diese Liste und lässt sich im Aufgabenverlauf wiederholen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:252
+msgid ""
+"On Bambu and Klipper printers, axis travel and extrusion are counted from"
+" the print file; moves sent by hand are not."
+msgstr ""
+"Bei Bambu- und Klipper-Druckern werden Achswege und Extrusion aus der "
+"Druckdatei gezählt, von Hand gesendete Bewegungen nicht."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:258
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:496
+msgid "Show"
+msgstr "Zeigen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:273
+msgid "Counted while installed"
+msgstr "Gezählt im eingebauten Zustand"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:284
+msgid "Show the single entries"
+msgstr "Einzelne Einträge anzeigen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:306
+msgid "Install one at a place, from the oldest entry"
+msgstr "Eins an einem Platz einbauen, aus dem ältesten Eintrag"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:345
+msgid "since"
+msgstr "seit"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:359
+msgid "Install history"
+msgstr "Einbauverlauf"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:373
+msgid "Replace it with a spare part"
+msgstr "Durch ein Ersatzteil ersetzen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:378
+msgid "Install it at a place"
+msgstr "An einem Platz einbauen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:383
+msgid "Move it to another place"
+msgstr "An einen anderen Platz umsetzen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:388
+msgid "Remove it"
+msgstr "Ausbauen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:408
+msgid "Copy to a new part"
+msgstr "In ein neues Teil kopieren"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:429
+msgid "Removed"
+msgstr "Ausgebaut"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:463
+msgid "Total"
+msgstr "Summe"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:474
+msgid ""
+"Every time the part was installed, newest first, with what it counted "
+"there. The total adds them up."
+msgstr ""
+"Jeder Einbau des Teils, neuester zuerst, mit dem, was es dort gezählt "
+"hat. Die Summe zählt alle zusammen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:485
+msgid "No parts here."
+msgstr "Hier sind keine Teile."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:486
+msgid ""
+"Add the parts that wear, such as nozzles, belts or build plates, to see "
+"what each counted while installed."
+msgstr ""
+"Lege Verschleißteile wie Düsen, Riemen oder Druckplatten an, um zu sehen,"
+" was jedes im eingebauten Zustand gezählt hat."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:489
+msgid ""
+"A part counts what its place counts while it is installed: the prints and"
+" the print time, and at a tool head also its heater time, extrusion and "
+"tool changes; at a heated bed or the chamber the heater time; at an axis "
+"or motor the travel. A fan counts its run time only."
+msgstr ""
+"Ein Teil zählt, solange es eingebaut ist, was sein Platz zählt: Drucke "
+"und Druckzeit, dazu an einem Druckkopf Heizzeit, Extrusion und "
+"Werkzeugwechsel; an einem Heizbett oder in der Kammer die Heizzeit; an "
+"einer Achse oder einem Motor den Weg. Ein Lüfter zählt nur seine "
+"Laufzeit."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:490
+msgid ""
+"Its totals add up over every time it was installed, wherever that was. "
+"Tasks can count on them; done offers to swap the part."
+msgstr ""
+"Die Summen addieren sich über alle Einbauzeiten, egal an welchem Platz. "
+"Aufgaben können auf ihnen zählen; beim Erledigen lässt sich das Teil "
+"tauschen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:510
+msgid "Guide"
+msgstr "Anleitung"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:511
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1615
+msgid "Kind"
+msgstr "Art"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:512
+msgid "Used by"
+msgstr "Verwendet von"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:559
+msgid "No guides here."
+msgstr "Hier sind keine Anleitungen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:560
+msgid ""
+"Add links to the manuals, maintenance guides, videos and support pages of"
+" your printer."
+msgstr ""
+"Füge Links zu Handbüchern, Wartungsanleitungen, Videos und Support-Seiten"
+" deines Druckers hinzu."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:563
+msgid ""
+"Link guides to maintenance tasks and parts in their dialogs; the task "
+"list, the schedule, the alerts and Done then show them."
+msgstr ""
+"Verknüpfe Anleitungen in den Dialogen der Wartungsaufgaben und Teile; "
+"Aufgabenliste, Zeitplan, Alarme und Fertig zeigen sie dann an."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:571
+msgid "Search"
+msgstr "Suche"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:576
+msgid "Task, note, part, user"
+msgstr "Aufgabe, Bemerkung, Teil, Benutzer"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:587
+msgid "From"
+msgstr "Von"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:594
+msgid "To"
+msgstr "Bis"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:608
+msgid "Export the filtered history, all pages"
+msgstr "Gefilterten Verlauf exportieren, alle Seiten"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:611
+msgid "Export"
+msgstr "Export"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:616
+msgid "CSV"
+msgstr "CSV"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:620
+msgid "Excel (XLSX)"
+msgstr "Excel (XLSX)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:624
+msgid "PDF"
+msgstr "PDF"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:630
+msgid "The end date is before the start date."
+msgstr "Das Enddatum liegt vor dem Startdatum."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:638
+msgid "Used since last time"
+msgstr "Verbraucht seit dem letzten Mal"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:674
+msgid "Add this one-time task again; it counts from now"
+msgstr "Diese einmalige Aufgabe erneut anlegen; sie zählt ab jetzt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:675
+msgid "Repeat"
+msgstr "Wiederholen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:686
+msgid "Newer entries"
+msgstr "Neuere Einträge"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:691
+msgid "Older entries"
+msgstr "Ältere Einträge"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:695
+msgid "Per page"
+msgstr "Pro Seite"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:703
+msgid "Nothing done yet."
+msgstr "Noch nichts erledigt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:707
+msgid "No entries match the filter."
+msgstr "Keine Einträge passen zum Filter."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:710
+msgid ""
+"Used since last time: what the task used since it was last done, or since"
+" it was added: its counter and the days."
+msgstr ""
+"Verbraucht seit dem letzten Mal: was die Aufgabe seit ihrer letzten "
+"Erledigung oder seit dem Anlegen verbraucht hat — ihr Zähler und die "
+"Tage."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:711
+msgid "Repeat adds a completed one-time task again."
+msgstr "Wiederholen legt eine abgeschlossene einmalige Aufgabe erneut an."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:712
+msgid ""
+"Under the date: the user who marked the task done; older entries have "
+"none."
+msgstr ""
+"Unter dem Datum: der Benutzer, der die Aufgabe als erledigt markiert hat;"
+" ältere Einträge haben keinen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:753
+msgid "Every"
+msgstr "Alle"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:767
+msgid "At the latest after"
+msgstr "Spätestens nach"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:775
+msgid "days"
+msgstr "Tage"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:777
+msgid ""
+"Optional: the days go on while the printer is off. Meant for what ages "
+"anyway, such as grease, dust or desiccant; leave the interval empty for "
+"days only."
+msgstr ""
+"Optional: Die Tage laufen auch bei ausgeschaltetem Drucker weiter. "
+"Gedacht für alles, was ohnehin altert, etwa Fett, Staub oder "
+"Trockenmittel; für reine Tage das Intervall leer lassen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:784
+msgid "Recurring"
+msgstr "Wiederkehrend"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:786
+msgid "Off: a one-time task, completed once it is done."
+msgstr "Aus: eine einmalige Aufgabe, abgeschlossen, sobald sie erledigt ist."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:795
+msgid ""
+"Off: no notice and no print start warning for this task; it still shows "
+"when it is due."
+msgstr ""
+"Aus: kein Hinweis und keine Warnung beim Druckstart für diese Aufgabe; "
+"sie wird trotzdem angezeigt, wenn sie fällig ist."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:800
+msgid "Last done on"
+msgstr "Zuletzt erledigt am"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:806
+msgid "Optional; moves the days back. The counter starts at its current value."
+msgstr ""
+"Optional; verschiebt die Tage zurück. Der Zähler beginnt bei seinem "
+"aktuellen Wert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:811
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:948
+msgid "Takes about"
+msgstr "Dauert etwa"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:819
+msgid "min"
+msgstr "Min"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:832
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:833
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1064
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1065
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1309
+msgid "Quantity"
+msgstr "Menge"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:848
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:849
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1080
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1081
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1188
+msgid "Part number or link"
+msgstr "Teilenummer oder Link"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:853
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1085
+msgid "Remove part"
+msgstr "Teil entfernen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:864
+msgid ""
+"What the task uses, such as a nozzle or a belt. Done offers them as the "
+"parts used."
+msgstr ""
+"Was die Aufgabe braucht, etwa eine Düse oder einen Riemen. Fertig bietet "
+"sie als verbaute Teile an."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:874
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:964
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1401
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1624
+msgid "Notes"
+msgstr "Hinweise"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:896
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1423
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1646
+msgid "Save"
+msgstr "Speichern"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:968
+msgid "Repeats"
+msgstr "Wiederholt sich"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:973
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1040
+msgid "Done on"
+msgstr "Erledigt am"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:985
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1051
+msgid "Parts used"
+msgstr "Verbaute Teile"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:995
+msgid "Next due"
+msgstr "Nächste Fälligkeit"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1046
+msgid ""
+"The task starts again: its counter from the current value, its days from "
+"this date."
+msgstr ""
+"Die Aufgabe startet neu: ihr Zähler ab dem aktuellen Wert, ihre Tage ab "
+"diesem Datum."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1047
+msgid ""
+"A one-time task: it leaves the list of open tasks; Repeat in the task "
+"history brings it back."
+msgstr ""
+"Eine einmalige Aufgabe: Sie verlässt die Liste der offenen Aufgaben; "
+"Wiederholen im Aufgabenverlauf holt sie zurück."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1096
+msgid ""
+"Kept in the task history. Untick what was not used; the task keeps its "
+"own list."
+msgstr ""
+"Bleibt im Aufgabenverlauf. Nicht Verbautes abwählen; die Aufgabe behält "
+"ihre eigene Liste."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1101
+msgid "Replace a part"
+msgstr "Teil ersetzen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1108
+msgid "by"
+msgstr "durch"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1114
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1476
+msgid "The replaced part"
+msgstr "Das ersetzte Teil"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1118
+msgid ""
+"The new part takes its place; tasks counting on the replaced part follow "
+"the new one and count from zero."
+msgstr ""
+"Das neue Teil übernimmt den Platz; Aufgaben auf dem ersetzten Teil gehen "
+"auf das neue über und zählen ab null."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1182
+msgid "e.g. Nozzle 0.4 hardened"
+msgstr "z. B. Düse 0,4 gehärtet"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1203
+msgid "This part is a build plate"
+msgstr "Dieses Teil ist eine Druckplatte"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1209
+msgid "Plate types"
+msgstr "Plattentypen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1221
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1222
+msgid "Own plate types, comma separated"
+msgstr "Eigene Plattentypen, durch Komma getrennt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1225
+msgid ""
+"Prints whose file asks for one of these plate types use this plate: the "
+"plate type of OrcaSlicer or Bambu Studio, or a mark like the one below in"
+" the start G-code of other slicers."
+msgstr ""
+"Drucke, deren Datei einen dieser Plattentypen verlangt, nutzen diese "
+"Platte: den Plattentyp aus OrcaSlicer oder Bambu Studio oder eine Kennung"
+" wie die unten im Start-G-Code anderer Slicer."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1235
+msgid "Where"
+msgstr "Wo"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1241
+msgid "In stock, as a spare"
+msgstr "Auf Lager, als Ersatzteil"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1264
+msgid "Installed pieces"
+msgstr "Eingebaute Stückzahl"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1272
+msgid ""
+"How many of this part are in the printer at the same time. Each piece "
+"becomes a part with its own number, place and counters."
+msgstr ""
+"Wie viele davon gleichzeitig im Drucker eingebaut sind. Jedes Stück wird "
+"ein Teil mit eigener Nummer, eigenem Platz und eigenen Zählern."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1273
+msgid ""
+"Installed parts with the same name and part number. A higher number adds "
+"further ones; remove a piece in the parts list."
+msgstr ""
+"Eingebaute Teile mit gleichem Namen und gleicher Teilenummer. Eine höhere"
+" Zahl legt weitere an; ausbauen kannst du ein Stück in der Teileliste."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1278
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1281
+msgid "Further pieces at"
+msgstr "Weitere Stücke an"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1288
+msgid "Further pieces since"
+msgstr "Weitere Stücke seit"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1298
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1491
+msgid "Installed on"
+msgstr "Eingebaut am"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1304
+msgid ""
+"A past date counts from that day's stored counters; a date before the "
+"tracking started counts everything since then."
+msgstr ""
+"Ein früheres Datum zählt ab den gespeicherten Zählern dieses Tages; ein "
+"Datum vor dem Tracking-Start zählt alles seitdem."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1318
+msgid ""
+"Equal spares in stock. Installing takes one out as a part with its own "
+"number; price and expected life are per piece."
+msgstr ""
+"Gleiche Ersatzteile auf Lager. Beim Einbau wird eins als Teil mit eigener"
+" Nummer entnommen; Preis und erwartete Lebensdauer gelten pro Stück."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1323
+msgid "Spares in stock"
+msgstr "Ersatz auf Lager"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1333
+msgid ""
+"Unused spares with the same name and part number; installed parts do not "
+"count. At 0 only the entry in stock is deleted, this part stays."
+msgstr ""
+"Unbenutzte Ersatzteile mit gleichem Namen und gleicher Teilenummer; "
+"eingebaute zählen nicht mit. Bei 0 wird nur der Lagereintrag gelöscht, "
+"dieses Teil bleibt."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1334
+msgid ""
+"These spares are in several entries. Change the quantity of an entry in "
+"the parts list."
+msgstr ""
+"Dieser Ersatz verteilt sich auf mehrere Einträge. Ändere die Anzahl am "
+"jeweiligen Eintrag in der Teileliste."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1340
+msgid "Vendor"
+msgstr "Händler"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1352
+msgid "Purchased on"
+msgstr "Gekauft am"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1362
+msgid "Price"
+msgstr "Preis"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1377
+msgid "Expected life"
+msgstr "Erwartete Lebensdauer"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1388
+msgid "Counter of the expected life"
+msgstr "Zähler der erwarteten Lebensdauer"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1391
+msgid ""
+"With a price, each print costs its share of the price by what it counted;"
+" beyond the expected life a part costs nothing more. The maintenance "
+"report sends the costs to other plugins."
+msgstr ""
+"Mit Preis kostet jeder Druck seinen Anteil am Preis nach dem, was er "
+"gezählt hat; über die erwartete Lebensdauer hinaus kostet ein Teil nichts"
+" mehr. Der Wartungsbericht gibt die Kosten an andere Plugins weiter."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1444
+msgid "Spare part"
+msgstr "Ersatzteil"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1450
+msgid "No part in stock. Add the new part as a spare first."
+msgstr "Kein Teil auf Lager. Lege das neue Teil zuerst als Ersatzteil an."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1465
+msgid "Replaces"
+msgstr "Ersetzt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1484
+msgid "Tasks follow the new part"
+msgstr "Aufgaben gehen auf das neue Teil über"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1486
+msgid ""
+"Tasks counting on the replaced part count on the new one then, from zero,"
+" without a history entry. To log the work, use Done on the task instead."
+msgstr ""
+"Aufgaben auf dem ersetzten Teil zählen dann auf dem neuen, ab null und "
+"ohne Verlaufseintrag. Um die Arbeit festzuhalten, stattdessen die Aufgabe"
+" erledigen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1497
+msgid ""
+"A past date counts from that day's stored counters; a replaced part "
+"leaves on that day too."
+msgstr ""
+"Ein vergangenes Datum zählt ab den gespeicherten Zählern dieses Tages; "
+"ein ersetztes Teil wird ebenfalls an diesem Tag ausgebaut."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1515
+msgid "Install"
+msgstr "Einbauen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1535
+msgid "The part"
+msgstr "Das Teil"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1542
+msgid "goes back to stock, to be installed again"
+msgstr "kommt zurück ins Lager und kann wieder eingebaut werden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1549
+msgid "is retired"
+msgstr "wird ausgemustert"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1551
+msgid ""
+"It keeps what it counted. Tasks on its counters stay with it; a retired "
+"part stops them."
+msgstr ""
+"Es behält, was es gezählt hat. Aufgaben auf seinen Zählern bleiben bei "
+"ihm; ein ausgemustertes Teil hält sie an."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1569
+msgid "Remove"
+msgstr "Ausbauen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1590
+msgid "Title"
+msgstr "Titel"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1596
+msgid "e.g. Replacing the hotend"
+msgstr "z. B. Hotend tauschen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1602
+msgid "Link"
+msgstr "Link"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1610
+msgid ""
+"A web address, such as a PDF, a wiki page or a video, or a mail address "
+"of the support."
+msgstr ""
+"Eine Webadresse, etwa ein PDF, eine Wiki-Seite oder ein Video, oder die "
+"Mailadresse des Supports."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1674
+msgid "No guides yet; add them in the Guides tab."
+msgstr "Noch keine Anleitungen; lege sie im Tab Anleitungen an."
+

@@ -68,16 +68,6 @@ test("print time as HH:MM:SS keeps counting past a day", () => {
     assert.equal(format.formatPrintTime(360000, "hms"), "100:00:00");
 });
 
-test("extruder labels are numbered only for several extruders", () => {
-    assert.deepEqual(format.extruderLabels(0, "Extruder"), ["Extruder"]);
-    assert.deepEqual(format.extruderLabels(1, "Extruder"), ["Extruder"]);
-    assert.deepEqual(format.extruderLabels(3, "Extruder"), [
-        "Extruder 1",
-        "Extruder 2",
-        "Extruder 3"
-    ]);
-});
-
 const LABELS = {
     printTime: "Print time",
     bedHeater: "Bed heater",
@@ -86,14 +76,17 @@ const LABELS = {
     axisX: "X axis",
     axisY: "Y axis",
     axisZ: "Z axis",
-    extruder: "Extruder"
+    extruder: "Extruder",
+    toolChanges: "Tool changes",
+    filamentChanges: "Filament changes",
+    prints: "Prints"
 };
 
 function rows(counters, timeFormat) {
     return format.counterRows(counters, {
         labels: LABELS,
         locale: "en",
-        timeFormat: timeFormat || "dhms"
+        units: {time: timeFormat || "dhms"}
     });
 }
 
@@ -172,7 +165,7 @@ function table(counters, trips) {
     return format.counterTable(counters, trips, {
         labels: LABELS,
         locale: "en",
-        timeFormat: "dhms"
+        units: {time: "dhms"}
     });
 }
 
@@ -202,6 +195,9 @@ test("no counters, no table", () => {
 
 test("each row has the lifetime, job and trip values", () => {
     assert.deepEqual(table(COUNTERS, TRIPS)[0], {
+        filterId: null,
+        manual: null,
+        running: false,
         label: "Print time",
         cells: ["1h 00m 00s", "10m 00s", "20m 00s", "1h 00m 00s"]
     });
@@ -261,7 +257,7 @@ test("fans show in the table only, after the heaters", () => {
         ...TRIPS,
         a: {startedAt: 1, counters: {...JOB_COUNTERS, fanTime: {fan: 600}}}
     };
-    const options = {labels: FAN_LABELS, locale: "en", timeFormat: "dhms"};
+    const options = {labels: FAN_LABELS, locale: "en", units: {time: "dhms"}};
     const tableRows = format.counterTable(counters, trips, options);
 
     assert.deepEqual(tableRows.map((row) => row.label).slice(3, 9), [
@@ -284,7 +280,7 @@ test("only the counted fans show", () => {
     const rowsShown = format.counterTable({...COUNTERS, fanTime: {fan: 1}}, null, {
         labels: FAN_LABELS,
         locale: "en",
-        timeFormat: "dhms",
+        units: {time: "dhms"},
         active: ["printTime", "fan:e0_nozzle_fan"]
     });
     assert.deepEqual(
@@ -307,6 +303,110 @@ test("several extruders get a row each in every column", () => {
     assert.deepEqual(extruders[1].cells, ["20 mm", "0 mm", "2 mm", "0 mm"]);
 });
 
+// ~~ tool heads
+
+const U1_COUNTERS = {
+    ...COUNTERS,
+    extrusion: [152.3, 20, 0, 4],
+    toolChanges: [3, 4, 0, 1200],
+    filamentChanges: 0
+};
+const U1_ACTIVE = [
+    "extrusion",
+    "toolChanges:tool0",
+    "extrusion:tool1",
+    "toolChanges:tool1",
+    "extrusion:tool3",
+    "toolChanges:tool3"
+];
+
+function headTable(counters, trips, active) {
+    return format.counterTable(counters, trips, {
+        labels: LABELS,
+        locale: "en",
+        units: {time: "dhms"},
+        active: active
+    });
+}
+
+test("one extruder is just the extruder, several are numbered", () => {
+    assert.deepEqual(
+        rows(COUNTERS)
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("Extruder") === 0),
+        ["Extruder"]
+    );
+    assert.deepEqual(
+        rows({...COUNTERS, extrusion: [1, 2, 3]})
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("Extruder") === 0),
+        ["Extruder 1", "Extruder 2", "Extruder 3"]
+    );
+});
+
+test("each counted tool head has its extruder and tool change rows", () => {
+    const trips = {
+        ...TRIPS,
+        job: {...TRIPS.job, counters: {...JOB_COUNTERS, toolChanges: [1, 2]}}
+    };
+    const shown = headTable(U1_COUNTERS, trips, U1_ACTIVE);
+    assert.deepEqual(
+        shown.map((row) => row.label),
+        [
+            "Extruder 1",
+            "Extruder 2",
+            "Extruder 4",
+            "Tool changes 1",
+            "Tool changes 2",
+            "Tool changes 4"
+        ]
+    );
+    // Trip B counted before the other heads were there.
+    assert.deepEqual(shown[2].cells, ["4 mm", "0 mm", "0 mm", "0 mm"]);
+    assert.deepEqual(shown[4].cells, ["4", "2", "0", "0"]);
+    assert.deepEqual(shown[5].cells[0], "1,200");
+});
+
+test("the navbar leaves the tool and filament changes to the tab", () => {
+    const shown = format.counterRows(U1_COUNTERS, {
+        labels: LABELS,
+        locale: "en",
+        units: {time: "dhms"},
+        active: U1_ACTIVE.concat(["filamentChanges"])
+    });
+    assert.deepEqual(
+        shown.map((row) => row.label),
+        ["Extruder 1", "Extruder 2", "Extruder 4"]
+    );
+});
+
+test("tool changes show without a printer setup only for several heads", () => {
+    const labels = (counters) =>
+        headTable(counters, TRIPS)
+            .map((row) => row.label)
+            .filter((label) => label.indexOf("changes") !== -1);
+    assert.deepEqual(labels({...COUNTERS, toolChanges: [0]}), []);
+    assert.deepEqual(labels({...COUNTERS, extrusion: [1, 2], toolChanges: [1, 2]}), [
+        "Tool changes 1",
+        "Tool changes 2"
+    ]);
+    assert.deepEqual(labels({...COUNTERS, filamentChanges: 3}), ["Filament changes"]);
+});
+
+test("a filament changer has its own row", () => {
+    const shown = headTable({...COUNTERS, filamentChanges: 12}, TRIPS, [
+        "extrusion",
+        "filamentChanges"
+    ]);
+    assert.deepEqual(
+        shown.map((row) => [row.label, row.cells[0]]),
+        [
+            ["Extruder", "152 mm"],
+            ["Filament changes", "12"]
+        ]
+    );
+});
+
 // ~~ maintenance tasks
 
 const TASK_LABELS = {
@@ -318,6 +418,8 @@ const TASK_LABELS = {
     axisY: "Y axis",
     axisZ: "Z axis",
     extruder: "Extruder",
+    toolChanges: "Tool changes",
+    filamentChanges: "Filament changes",
     days: "Days"
 };
 
@@ -327,6 +429,68 @@ test("trigger counters are times or distances", () => {
     assert.equal(format.counterKind("fan:e1_fan"), "time");
     assert.equal(format.counterKind("axisX"), "distance");
     assert.equal(format.counterKind("extrusion"), "distance");
+});
+
+test("the prints are a count, shown last once counted", () => {
+    assert.equal(format.counterKind("prints"), "count");
+    assert.equal(format.counterKind("part:3:prints"), "count");
+    assert.equal(format.counterLabel("prints", {prints: "Prints"}), "Prints");
+    const plain = rows(COUNTERS);
+    const shown = rows(Object.assign({prints: 12}, COUNTERS));
+    assert.equal(shown.length, plain.length + 1);
+    assert.deepEqual(shown[shown.length - 1], {label: "Prints", text: "12"});
+});
+
+test("the power-on time is a time, shown after the print time once counted", () => {
+    assert.equal(format.counterKind("powerOnTime"), "time");
+    assert.equal(format.dialogUnit("powerOnTime"), "h");
+    const labels = {powerOnTime: "Power-on time"};
+    assert.equal(format.counterLabel("powerOnTime", labels), "Power-on time");
+    const plain = rows(COUNTERS);
+    const shown = rows(Object.assign({powerOnTime: 185}, COUNTERS));
+    assert.equal(shown.length, plain.length + 1);
+    assert.equal(shown[1].text, "3m 05s");
+});
+
+test("a new task starts on the power-on time if it is counted", () => {
+    assert.equal(format.defaultTaskCounter(["printTime", "powerOnTime"]), "powerOnTime");
+    assert.equal(format.defaultTaskCounter(["printTime"]), "");
+    assert.equal(format.defaultTaskCounter(null), "");
+});
+
+test("tool and filament changes are counts", () => {
+    assert.equal(format.counterKind("toolChanges:tool2"), "count");
+    assert.equal(format.counterKind("filamentChanges"), "count");
+    assert.equal(format.counterKind("extrusion:tool2"), "distance");
+    assert.equal(format.toDialogUnits("toolChanges:tool0", 500), 500);
+    assert.equal(format.fromDialogUnits("filamentChanges", "250"), 250);
+    assert.equal(format.dialogUnit("toolChanges:tool1"), "×");
+    assert.equal(
+        format.partText("count", {used: 312, interval: 500}, "en"),
+        "312 × / 500 ×"
+    );
+});
+
+test("tool head counters are named and numbered like the counter rows", () => {
+    assert.equal(format.counterLabel("extrusion", TASK_LABELS, 4), "Extruder 1");
+    assert.equal(format.counterLabel("extrusion:tool2", TASK_LABELS, 4), "Extruder 3");
+    assert.equal(format.counterLabel("extrusion:tool1", TASK_LABELS, 1), "Extruder 2");
+    assert.equal(
+        format.counterLabel("toolChanges:tool0", TASK_LABELS, 4),
+        "Tool changes 1"
+    );
+    assert.equal(
+        format.counterLabel("filamentChanges", TASK_LABELS, 1),
+        "Filament changes"
+    );
+    assert.equal(
+        format.counterLabel("extrusion:tool0", TASK_LABELS, 4),
+        "extrusion:tool0"
+    );
+    assert.equal(
+        format.toolHeaterCount(["extrusion", "extrusion:tool1", "toolChanges:tool2"]),
+        3
+    );
 });
 
 test("trigger counters are named like the counter rows", () => {
@@ -608,36 +772,22 @@ test("the history says what was used since the last time", () => {
     );
 });
 
-test("the history can be filtered by task, deleted tasks included", () => {
+test("history rows keep the page as given, with note and user", () => {
     const entries = [
         {
-            taskId: 1,
-            taskName: "Nozzle 0.6",
-            doneAt: 3,
-            note: "",
-            counter: null,
-            secondsUsed: 86400,
-            recurring: true
-        },
-        {
+            id: 3,
             taskId: 2,
             taskName: "Belts",
             doneAt: 2,
             note: "tight",
+            noteHtml: "<p><strong>tight</strong></p>",
             counter: null,
             secondsUsed: 86400,
-            recurring: true
+            recurring: true,
+            user: "alice"
         },
         {
-            taskId: 1,
-            taskName: "Nozzle 0.4",
-            doneAt: 1,
-            note: "",
-            counter: null,
-            secondsUsed: 86400,
-            recurring: true
-        },
-        {
+            id: 1,
             taskId: 9,
             taskName: "PTFE",
             doneAt: 0,
@@ -647,38 +797,38 @@ test("the history can be filtered by task, deleted tasks included", () => {
             recurring: false
         }
     ];
-    const options = {labels: TASK_LABELS, locale: "en", counters: []};
-    assert.deepEqual(format.historyFilterOptions(entries), [
-        {value: "id:2", text: "Belts"},
-        {value: "id:1", text: "Nozzle 0.6"},
-        {value: "id:9", text: "PTFE"}
-    ]);
-    assert.equal(format.historyRows(entries, options).length, 4);
+    const rows = format.historyRows(entries, {
+        labels: TASK_LABELS,
+        locale: "en",
+        counters: []
+    });
     assert.deepEqual(
-        format.historyRows(entries, options, "id:1").map((row) => row.taskName),
-        ["Nozzle 0.6", "Nozzle 0.4"]
+        rows.map((row) => [row.id, row.taskName, row.user]),
+        [
+            [3, "Belts", "alice"],
+            [1, "PTFE", ""]
+        ]
     );
-    const ptfe = format.historyRows(entries, options, "id:9")[0];
-    assert.equal(ptfe.recurring, false);
-    assert.equal(ptfe.used, "-");
-    assert.equal(format.historyKey({taskId: null, taskName: "Old"}), "name:Old");
+    assert.equal(rows[0].note, "tight");
+    assert.equal(rows[0].noteHtml, "<p><strong>tight</strong></p>");
+    assert.equal(rows[1].recurring, false);
+    assert.equal(rows[1].used, "-");
 });
 
-test("only the newest entry of a completed one-time task offers Repeat", () => {
+test("only the entry the server names repeats its one-time task", () => {
     const entries = [
-        {taskId: 5, taskName: "PTFE", doneAt: 4, recurring: false},
-        {taskId: 1, taskName: "Belts", doneAt: 3, recurring: true},
-        {taskId: 5, taskName: "PTFE", doneAt: 2, recurring: false},
-        {taskId: 6, taskName: "Fan", doneAt: 1, recurring: false},
-        {taskId: 7, taskName: "Gone", doneAt: 0, recurring: false}
+        {id: 5, taskId: 5, taskName: "PTFE", doneAt: 4, recurring: false},
+        {id: 4, taskId: 1, taskName: "Belts", doneAt: 3, recurring: true},
+        {id: 3, taskId: 5, taskName: "PTFE", doneAt: 2, recurring: false},
+        {id: 2, taskId: 6, taskName: "Fan", doneAt: 1, recurring: false}
     ];
-    const tasks = [
-        {id: 1, recurring: true, completed: null},
-        {id: 5, recurring: false, completed: 4},
-        // Repeated since, so open again.
-        {id: 6, recurring: false, completed: null}
-    ];
-    const options = {labels: TASK_LABELS, locale: "en", counters: [], tasks: tasks};
+    const options = {
+        labels: TASK_LABELS,
+        locale: "en",
+        counters: [],
+        // Task 1 is recurring: never repeated, whatever the server sends.
+        repeatable: {5: 5, 1: 4}
+    };
     assert.deepEqual(
         format
             .historyRows(entries, options)
@@ -687,19 +837,40 @@ test("only the newest entry of a completed one-time task offers Repeat", () => {
             ["PTFE", 4, true],
             ["Belts", 3, false],
             ["PTFE", 2, false],
-            ["Fan", 1, false],
-            ["Gone", 0, false]
+            ["Fan", 1, false]
         ]
     );
+    // A later page without the newest entry offers no Repeat.
     assert.deepEqual(
-        format.historyRows(entries, options, "id:5").map((row) => row.canRepeat),
-        [true, false]
+        format.historyRows(entries.slice(2), options).map((row) => row.canRepeat),
+        [false, false]
     );
     assert.equal(
         format.historyRows(entries, {labels: TASK_LABELS, locale: "en", counters: []})[0]
             .canRepeat,
         false
     );
+});
+
+test("the export names counters like the task list, in its units", () => {
+    const columns = format.exportCounters(
+        ["heater:tool0", "printTime", "axisX", "prints", "fan:gone"],
+        {
+            labels: Object.assign({}, TASK_LABELS, {prints: "Prints"}),
+            units: {distance: "m", extrusion: "auto", time: "h"},
+            counters: ["heater:tool0"]
+        }
+    );
+    assert.deepEqual(columns["heater:tool0"], {
+        label: TASK_LABELS.hotendHeater,
+        unit: "h",
+        factor: 3600
+    });
+    assert.equal(columns.printTime.unit, "h");
+    assert.deepEqual(columns.axisX, {label: TASK_LABELS.axisX, unit: "m", factor: 1000});
+    assert.deepEqual(columns.prints, {label: "Prints", unit: "", factor: 1});
+    assert.equal(typeof columns["fan:gone"].label, "string");
+    assert.deepEqual(format.exportCounters([], {labels: TASK_LABELS}), {});
 });
 
 // ~~ schedule
@@ -837,6 +1008,32 @@ test("the rate says how much is used per day and over what time", () => {
         "Ø 12 m per day since tracking started"
     );
     assert.equal(format.rateText(null, "printTime", options), "");
+});
+
+test("counts read as they are in the history, the rate and what is left", () => {
+    const options = {labels: {...TASK_LABELS, ...SCHEDULE_LABELS}, locale: "en"};
+    assert.equal(
+        format.usedText(
+            {counter: "toolChanges:tool1", counterUsed: 42, secondsUsed: null},
+            {...options, counters: ["toolChanges:tool0", "toolChanges:tool1"]}
+        ),
+        "42 × Tool changes 2"
+    );
+    assert.equal(
+        format.rateText(
+            {perDay: 2.5, days: 30, basis: "recent"},
+            "filamentChanges",
+            options
+        ),
+        "Ø 2.5 × per day, last 30 days"
+    );
+    assert.equal(
+        format.leftText(
+            {counter: "filamentChanges", interval: 500, state: {counter: {used: 380}}},
+            options
+        ),
+        "120 × left"
+    );
 });
 
 test("the counter trigger says what is left", () => {
@@ -1058,7 +1255,7 @@ test("the printer setup decides which counters show", () => {
         extrusion: [5000],
         heaterTime: {bed: 60, tool0: 120}
     };
-    const options = {labels: LABELS, locale: "en", timeFormat: "hms"};
+    const options = {labels: LABELS, locale: "en", units: {time: "hms"}};
 
     const all = format.counterRows(counters, options).map((row) => row.label);
     assert.ok(all.includes("X axis"));
@@ -1112,4 +1309,992 @@ test("a task on a switched off counter shows it off", () => {
     assert.equal(counterPart.percent, 100);
     assert.equal(daysPart.off, false);
     assert.equal(rows[0].parts[0].kind, "days");
+});
+
+// ~~ motors of CoreXY and the like
+
+const MOTOR_LABELS = {...LABELS, motor: "Motor"};
+
+test("motors show in the table only, after the axes", () => {
+    const counters = {...COUNTERS, motorTravel: {b: 400, a: 1200}};
+    const trips = {
+        ...TRIPS,
+        a: {startedAt: 1, counters: {...JOB_COUNTERS, motorTravel: {a: 20}}}
+    };
+    const options = {labels: MOTOR_LABELS, locale: "en", units: {time: "dhms"}};
+    const tableRows = format.counterTable(counters, trips, options);
+    const labels = tableRows.map((row) => row.label);
+
+    assert.deepEqual(
+        labels.slice(labels.indexOf("Z axis"), labels.indexOf("Z axis") + 3),
+        ["Z axis", "Motor A", "Motor B"]
+    );
+    assert.deepEqual(tableRows[labels.indexOf("Motor A")].cells, [
+        "1.200 m",
+        "0 mm",
+        "20 mm",
+        "0 mm"
+    ]);
+    assert.ok(
+        format
+            .counterRows(counters, options)
+            .every((row) => row.label.indexOf("Motor") === -1)
+    );
+});
+
+test("only the counted motors show and name the task counters", () => {
+    const rowsShown = format.counterTable(
+        {...COUNTERS, motorTravel: {a: 1, b: 2}},
+        null,
+        {
+            labels: MOTOR_LABELS,
+            locale: "en",
+            units: {time: "dhms"},
+            active: ["printTime", "motor:b"]
+        }
+    );
+    assert.deepEqual(
+        rowsShown.map((row) => row.label),
+        ["Print time", "Motor B"]
+    );
+    assert.equal(format.counterLabel("motor:a", MOTOR_LABELS, 1), "Motor A");
+    assert.equal(format.counterKind("motor:a"), "distance");
+    assert.equal(format.dialogUnit("motor:b"), "m");
+});
+
+// Air filters as the plugin sends them: one switched by hand, one on a fan.
+const FILTER_LABELS = {
+    ...LABELS,
+    airFilter: "Air filter",
+    removedFilter: "Deleted air filter",
+    filters: [
+        {
+            id: "2",
+            name: "HEPA",
+            place: "lid",
+            source: "manual",
+            manual: true,
+            running: true
+        },
+        {id: "10", name: "Carbon", place: "", source: "fan", manual: null, running: false}
+    ]
+};
+
+test("air filters show in the navbar and the table, after the times", () => {
+    const counters = {...COUNTERS, filterTime: {2: 7200, 10: 60, 7: 30}};
+    const trips = {
+        ...TRIPS,
+        a: {startedAt: 1, counters: {...JOB_COUNTERS, filterTime: {2: 600}}}
+    };
+    const options = {labels: FILTER_LABELS, locale: "en", units: {time: "dhms"}};
+
+    const navbar = format.counterRows(counters, options).map((row) => row.label);
+    assert.deepEqual(navbar.slice(3, 7), [
+        "HEPA (lid)",
+        "Carbon",
+        "Deleted air filter",
+        "X axis"
+    ]);
+    const tableRows = format.counterTable(counters, trips, options);
+    const hepa = tableRows.find((row) => row.label === "HEPA (lid)");
+    assert.deepEqual(hepa, {
+        filterId: "2",
+        manual: true,
+        running: true,
+        label: "HEPA (lid)",
+        cells: ["2h 00m 00s", "0s", "10m 00s", "0s"]
+    });
+    const carbon = tableRows.find((row) => row.label === "Carbon");
+    assert.equal(carbon.manual, null);
+    assert.equal(carbon.running, false);
+});
+
+test("only the counted air filters show", () => {
+    const counters = {...COUNTERS, filterTime: {2: 7200, 10: 60}};
+    const labels = format
+        .counterRows(counters, {
+            labels: FILTER_LABELS,
+            locale: "en",
+            units: {time: "dhms"},
+            active: ["printTime", "filter:10"]
+        })
+        .map((row) => row.label);
+    assert.deepEqual(labels, ["Print time", "Carbon"]);
+});
+
+test("air filter counters are times named like their rows", () => {
+    assert.equal(format.counterKind("filter:2"), "time");
+    assert.equal(format.counterLabel("filter:2", FILTER_LABELS, 1), "HEPA (lid)");
+    assert.equal(
+        format.counterLabel("filter:99", FILTER_LABELS, 1),
+        "Deleted air filter"
+    );
+    assert.equal(format.toDialogUnits("filter:2", 7200), 2);
+});
+
+// ~~ display units
+
+const PICKED = {distance: "km", extrusion: "m", time: "h"};
+
+test("counters show in the picked units, extrusion in its own", () => {
+    const picked = format.counterRows(COUNTERS, {
+        labels: LABELS,
+        locale: "en",
+        units: PICKED
+    });
+    assert.deepEqual(picked, [
+        {label: "Print time", text: "1.0 h"},
+        {label: "Bed heater", text: "1.5 h"},
+        {label: "Hotend heater", text: "1.1 h"},
+        {label: "X axis", text: "0.001 km"},
+        {label: "Y axis", text: "0.001 km"},
+        {label: "Z axis", text: "0.000 km"},
+        {label: "Extruder", text: "0.152 m"}
+    ]);
+});
+
+test("every unit has its decimals and the locale's separators", () => {
+    assert.equal(format.formatFixed(1234567, "mm", "en"), "1,234,567 mm");
+    assert.equal(format.formatFixed(1234567, "cm", "de"), "123.456,7 cm");
+    assert.equal(format.formatFixed(1234567, "m", "en"), "1,234.567 m");
+    assert.equal(format.formatFixed(1234567, "km", "en"), "1.235 km");
+    assert.equal(format.formatFixed(5430, "min", "en"), "91 min");
+    assert.equal(format.formatFixed(5430, "h", "en"), "1.5 h");
+    assert.equal(format.formatFixed(129600, "d", "en"), "1.50 d");
+    assert.equal(format.formatFixed(null, "h", "en"), "-");
+});
+
+test("a unit that does not fit the measure counts as automatic", () => {
+    assert.equal(format.fixedUnit("distance", {distance: "h"}), null);
+    assert.equal(format.fixedUnit("time", {time: "dhms"}), null);
+    assert.equal(format.fixedUnit("time", {time: "d"}), "d");
+    assert.equal(format.fixedUnit("extrusion", {distance: "km"}), null);
+    assert.equal(format.fixedUnit("distance", undefined), null);
+});
+
+test("the counter table uses the picked units in every column", () => {
+    const table = format.counterTable(
+        COUNTERS,
+        {job: {counters: {...COUNTERS, printTime: 1800, axisX: 50}}},
+        {labels: LABELS, locale: "en", units: {...PICKED, time: "min"}}
+    );
+    assert.deepEqual(table[0].cells, ["60 min", "30 min", "-", "-"]);
+    const axisX = table.find((row) => row.label === "X axis");
+    assert.deepEqual(axisX.cells, ["0.001 km", "0.000 km", "-", "-"]);
+});
+
+test("extrusion keys follow the extrusion unit, motors the distance unit", () => {
+    assert.equal(format.counterMeasure("extrusion"), "extrusion");
+    assert.equal(format.counterMeasure("extrusion:tool2"), "extrusion");
+    assert.equal(format.counterMeasure("motor:a"), "distance");
+    assert.equal(format.counterMeasure("axisZ"), "distance");
+    assert.equal(format.counterMeasure("fan:fan"), "time");
+    assert.equal(format.counterMeasure("filamentChanges"), "count");
+});
+
+test("the task dialog takes intervals in the picked units", () => {
+    assert.equal(format.dialogUnit("printTime", PICKED), "h");
+    assert.equal(format.dialogUnit("axisX", PICKED), "km");
+    assert.equal(format.dialogUnit("extrusion:tool1", PICKED), "m");
+    assert.equal(format.dialogUnit("heater:bed", {time: "d"}), "d");
+    assert.equal(format.dialogUnit("heater:bed", {time: "hms"}), "h");
+    assert.equal(format.dialogUnit("filamentChanges", PICKED), "×");
+    assert.equal(format.toDialogUnits("axisX", 2500000, PICKED), 2.5);
+    assert.equal(format.toDialogUnits("heater:bed", 172800, {time: "d"}), 2);
+    assert.equal(format.fromDialogUnits("axisY", "1,5", PICKED), 1500000);
+    assert.equal(format.fromDialogUnits("printTime", "90", {time: "min"}), 5400);
+    assert.equal(format.fromDialogUnits("extrusion", "250", {extrusion: "cm"}), 2500);
+});
+
+test("task bars, history, rate and what is left use the picked units", () => {
+    assert.equal(
+        format.partText("time", {used: 1123200, interval: 1800000}, "en", {time: "d"}),
+        "13 d / 20.83 d"
+    );
+    assert.equal(
+        format.partText("distance", {used: 2500000, interval: 30000000}, "en", PICKED),
+        "2.5 km / 30 km"
+    );
+    assert.equal(
+        format.partText("extrusion", {used: 54729, interval: 100000}, "en", {
+            extrusion: "cm"
+        }),
+        "5,472 cm / 10,000 cm"
+    );
+    const options = {
+        labels: {...TASK_LABELS, ...SCHEDULE_LABELS},
+        locale: "en",
+        units: {distance: "km", time: "min"},
+        counters: []
+    };
+    assert.equal(
+        format.usedText(
+            {counter: "printTime", counterUsed: 5400, secondsUsed: null},
+            options
+        ),
+        "90 min Print time"
+    );
+    assert.equal(
+        format.rateText(
+            {perDay: 2 * 3600, days: 30, basis: "recent"},
+            "printTime",
+            options
+        ),
+        "Ø 120 min per day, last 30 days"
+    );
+    assert.equal(
+        format.rateText({perDay: 4500, days: 30, basis: "recent"}, "axisX", options),
+        "Ø 0.0045 km per day, last 30 days"
+    );
+    assert.equal(
+        format.leftText(
+            {counter: "axisX", interval: 30000000, state: {counter: {used: 27500000}}},
+            options
+        ),
+        "2.5 km left"
+    );
+});
+
+test("task rows show the picked unit of their counter", () => {
+    const rows = format.taskRows(
+        [
+            {
+                id: 1,
+                name: "Belts",
+                counter: "motor:a",
+                interval: 30000000,
+                state: {
+                    status: "ok",
+                    counter: {used: 3000000, interval: 30000000, progress: 0.1}
+                }
+            }
+        ],
+        {labels: TASK_LABELS, locale: "en", units: PICKED, counters: []}
+    );
+    assert.equal(rows[0].parts[0].text, "3 km / 30 km");
+});
+
+const REPORT_OPTIONS = {
+    labels: {
+        printTime: "Print time",
+        bedHeater: "Bed heater",
+        hotendHeater: "Hotend heater",
+        axisX: "X axis",
+        axisY: "Y axis",
+        axisZ: "Z axis",
+        extruder: "Extruder",
+        toolChanges: "Tool changes",
+        filamentChanges: "Filament changes"
+    },
+    locale: "en",
+    units: {},
+    dateText: (timestamp) => "T" + timestamp,
+    texts: {
+        file: "File",
+        result: "Result",
+        results: {success: "Finished", canceled: "Cancelled"},
+        started: "Started",
+        ended: "Ended",
+        wear: "Wear",
+        noWear: "Nothing counted",
+        tasks: "Maintenance tasks",
+        noTasks: "No task moved",
+        buildPlate: "Build plate",
+        statuses: {ok: "Planned", soon: "Due soon", due: "Due"}
+    }
+};
+
+test("the job report lists only what the print counted", () => {
+    const text = format.jobReportText(
+        {
+            apiVersion: 1,
+            job: {path: "part.gcode", origin: "local", status: "success"},
+            startedAt: 100,
+            endedAt: 200,
+            counters: {
+                printTime: 3725,
+                axisX: 1500,
+                axisY: 0,
+                axisZ: 12,
+                extrusion: [30],
+                heaterTime: {bed: 3600, tool0: 0}
+            },
+            tasks: [
+                {
+                    name: "Clean nozzle",
+                    before: {progress: 0.45, status: "ok"},
+                    after: {progress: 0.9, status: "soon"}
+                },
+                {
+                    name: "Lube rods",
+                    before: {progress: 0.2, status: "ok"},
+                    after: {progress: 0.25, status: "ok"}
+                }
+            ]
+        },
+        REPORT_OPTIONS
+    );
+
+    assert.equal(
+        text,
+        [
+            "File: part.gcode",
+            "Result: Finished",
+            "Started: T100",
+            "Ended: T200",
+            "",
+            "Wear",
+            "  Print time: 1h 02m 05s",
+            "  Bed heater: 1h 00m 00s",
+            "  X axis: 1.500 m",
+            "  Z axis: 12 mm",
+            "  Extruder: 30 mm",
+            "",
+            "Maintenance tasks",
+            "  Clean nozzle: 45 % → 90 %, Planned → Due soon",
+            "  Lube rods: 20 % → 25 %, Planned"
+        ].join("\n")
+    );
+});
+
+test("the job report names the plate and the print it counted", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({prints: "Prints"}, REPORT_OPTIONS.labels)
+    });
+    const text = format.jobReportText(
+        {
+            job: {status: "success"},
+            counters: {printTime: 0, prints: 1, extrusion: [0]},
+            tasks: [],
+            buildPlate: {bedType: "Textured PEI Plate", plateRef: "#2", status: "match"}
+        },
+        options
+    );
+
+    assert.equal(
+        text,
+        [
+            "Result: Finished",
+            "Build plate: Textured PEI Plate, #2",
+            "",
+            "Wear",
+            "  Prints: 1",
+            "",
+            "Maintenance tasks",
+            "  No task moved"
+        ].join("\n")
+    );
+});
+
+test("an empty job report says that nothing was counted", () => {
+    const text = format.jobReportText(
+        {job: {status: "canceled"}, counters: {printTime: 0, extrusion: [0]}, tasks: []},
+        REPORT_OPTIONS
+    );
+
+    assert.equal(
+        text,
+        [
+            "Result: Cancelled",
+            "",
+            "Wear",
+            "  Nothing counted",
+            "",
+            "Maintenance tasks",
+            "  No task moved"
+        ].join("\n")
+    );
+    assert.equal(format.jobReportText(null, REPORT_OPTIONS), "");
+});
+
+test("part quantities show up to three decimals in the locale", () => {
+    assert.equal(format.formatQuantity(1, "en"), "1");
+    assert.equal(format.formatQuantity(0.5, "de"), "0,5");
+    assert.equal(format.formatQuantity(1.23456, "en"), "1.235");
+    assert.equal(format.formatQuantity(undefined, "en"), "1");
+});
+
+test("only http and https part references become links", () => {
+    assert.equal(
+        format.partLink(" https://example.com/nozzle "),
+        "https://example.com/nozzle"
+    );
+    assert.equal(format.partLink("HTTP://example.com"), "HTTP://example.com");
+    assert.equal(format.partLink("E3D-V6-04"), null);
+    assert.equal(format.partLink("javascript:alert(1)"), null);
+    assert.equal(format.partLink("www.example.com"), null);
+    assert.equal(format.partLink("https://exa mple.com"), null);
+    assert.equal(format.partLink(""), null);
+});
+
+test("parts read as one line and as items", () => {
+    const parts = [
+        {name: "Nozzle 0.4", quantity: 2, ref: "https://example.com/n"},
+        {name: "PTFE tube", quantity: 0.5, ref: "PT-50"}
+    ];
+    assert.equal(format.partsText(parts, "en"), "2× Nozzle 0.4, 0.5× PTFE tube");
+    assert.equal(format.partsText([], "en"), "");
+    assert.equal(format.partsText(undefined, "en"), "");
+    assert.deepEqual(format.partItems(parts, "de"), [
+        {
+            text: "2× Nozzle 0.4",
+            ref: "https://example.com/n",
+            link: "https://example.com/n"
+        },
+        {text: "0,5× PTFE tube", ref: "PT-50", link: null}
+    ]);
+});
+
+test("dialog part rows are cleaned up for the server", () => {
+    assert.deepEqual(
+        format.cleanParts([
+            {quantity: " 2 ", name: " Nozzle ", ref: " N-1 ", used: true},
+            {quantity: "0,5", name: "PTFE", ref: ""},
+            {quantity: "", name: "Grease", ref: ""},
+            {quantity: "1", name: " ", ref: " "},
+            {quantity: "1", name: "Belt", ref: "", used: false},
+            {quantity: "two", name: "Screw", ref: ""},
+            {quantity: "1", name: "", ref: "only a number"}
+        ]),
+        [
+            {name: "Nozzle", quantity: 2, ref: "N-1"},
+            {name: "PTFE", quantity: 0.5, ref: ""},
+            {name: "Grease", quantity: 1, ref: ""},
+            {name: "Screw", quantity: "two", ref: ""},
+            {name: "", quantity: 1, ref: "only a number"}
+        ]
+    );
+    assert.deepEqual(format.cleanParts(undefined), []);
+});
+
+test("part names come from tasks and history once, sorted", () => {
+    assert.deepEqual(
+        format.partNames(
+            [{parts: [{name: "Nozzle"}, {name: "belt"}]}, {}],
+            [{parts: [{name: " nozzle "}, {name: "Grease"}]}]
+        ),
+        ["belt", "Grease", "Nozzle"]
+    );
+});
+
+test("task and history rows carry their parts", () => {
+    const parts = [{name: "Nozzle", quantity: 1, ref: ""}];
+    const rows = format.taskRows([{id: 1, name: "Swap", parts: parts, state: {}}], {
+        labels: {},
+        locale: "en"
+    });
+    assert.equal(rows[0].partsText, "1× Nozzle");
+    const history = format.historyRows(
+        [
+            {id: 1, taskId: 1, taskName: "Swap", parts: parts},
+            {id: 2, taskId: 1, taskName: "Swap"}
+        ],
+        {labels: {}, locale: "en", tasks: []}
+    );
+    assert.deepEqual(history[0].partItems, [{text: "1× Nozzle", ref: "", link: null}]);
+    assert.deepEqual(history[1].partItems, []);
+});
+
+// ~~ tracked parts
+
+const PART_LABELS = Object.assign({}, LABELS, {
+    motor: "Motor",
+    removedPart: "Deleted part",
+    metrics: {
+        printTime: "Print time",
+        heaterTime: "Heater time",
+        extrusion: "Extrusion",
+        travel: "Travel",
+        fanTime: "Fan time",
+        toolChanges: "Tool changes",
+        filamentChanges: "Filament changes"
+    },
+    places: {
+        printer: "Whole printer",
+        toolHead: "Tool head",
+        bed: "Heated bed",
+        chamber: "Heated chamber",
+        filamentChanger: "Filament changer"
+    },
+    statuses: {installed: "Installed", stock: "In stock", retired: "Retired"},
+    parts: [{id: 3, name: "Nozzle 0.4"}]
+});
+
+test("part counters are parsed, labelled and measured by their metric", () => {
+    assert.deepEqual(format.parsePartKey("part:3:extrusion"), {
+        id: 3,
+        metric: "extrusion"
+    });
+    assert.equal(format.parsePartKey("part:03:extrusion"), null);
+    assert.equal(format.parsePartKey("part:3:colour"), null);
+    assert.equal(
+        format.counterLabel("part:3:extrusion", PART_LABELS, 1),
+        "#3 Nozzle 0.4: Extrusion"
+    );
+    assert.equal(
+        format.counterLabel("part:9:printTime", PART_LABELS, 1),
+        "#9 Deleted part: Print time"
+    );
+    assert.equal(format.counterKind("part:3:extrusion"), "distance");
+    assert.equal(format.counterMeasure("part:3:extrusion"), "extrusion");
+    assert.equal(format.counterKind("part:3:heaterTime"), "time");
+    assert.equal(format.counterKind("part:3:toolChanges"), "count");
+    assert.equal(format.dialogUnit("part:3:travel", {}), "m");
+});
+
+test("places are named like the counters", () => {
+    assert.equal(format.placeLabel("tool0", PART_LABELS, 1), "Tool head");
+    assert.equal(format.placeLabel("tool1", PART_LABELS, 2), "Tool head 2");
+    assert.equal(format.placeLabel("bed", PART_LABELS, 1), "Heated bed");
+    assert.equal(format.placeLabel("axisY", PART_LABELS, 1), "Y axis");
+    assert.equal(format.placeLabel("motor:a", PART_LABELS, 1), "Motor A");
+    assert.equal(format.placeLabel(null, PART_LABELS, 1), "");
+    assert.equal(format.placeToolCount([{key: "tool0"}, {key: "bed"}, "tool1"]), 2);
+});
+
+const PARTS = [
+    {
+        id: 2,
+        name: "Spare",
+        ref: "",
+        status: "stock",
+        place: null,
+        lastPlace: null,
+        metrics: [],
+        totals: {}
+    },
+    {
+        id: 3,
+        name: "Nozzle 0.4",
+        ref: "https://example.com/n",
+        notes: "hardened",
+        status: "installed",
+        place: "tool0",
+        installedAt: 1000,
+        metrics: ["printTime", "extrusion"],
+        totals: {printTime: 3600, extrusion: 1500}
+    },
+    {
+        id: 1,
+        name: "Old belt",
+        ref: "GT2",
+        status: "retired",
+        place: null,
+        lastPlace: "axisX",
+        metrics: ["travel"],
+        totals: {travel: 12000000}
+    }
+];
+
+function partRows(filter, live) {
+    return format.partRows(
+        PARTS,
+        live || {},
+        {
+            labels: PART_LABELS,
+            locale: "en",
+            units: {},
+            tools: 1,
+            dateText: (timestamp) => "T" + timestamp
+        },
+        filter
+    );
+}
+
+test("the parts table lists installed parts, then spares, then retired ones", () => {
+    const rows = partRows("all");
+    assert.deepEqual(
+        rows.map((row) => row.number),
+        ["#3", "#2", "#1"]
+    );
+    const nozzle = rows[0];
+    assert.equal(nozzle.statusText, "Installed");
+    assert.equal(nozzle.placeText, "Tool head");
+    assert.equal(nozzle.sinceText, "T1000");
+    assert.equal(nozzle.link, "https://example.com/n");
+    assert.deepEqual(nozzle.metrics, [
+        {metric: "printTime", label: "Print time", text: "1h 00m 00s"},
+        {metric: "extrusion", label: "Extrusion", text: "1.500 m"}
+    ]);
+    const retired = partRows("retired");
+    assert.deepEqual(
+        retired.map((row) => [row.number, row.placeText, row.sinceText]),
+        [["#1", "X axis", ""]]
+    );
+    const numbers = (filter) => partRows(filter).map((row) => row.number);
+    assert.deepEqual(numbers("installed"), ["#3"]);
+    assert.deepEqual(numbers("stock"), ["#2"]);
+});
+
+const SPARES = [
+    {id: 4, name: "Nozzle 0.4", ref: "E3D", status: "installed", place: "tool0"},
+    {id: 5, name: "Nozzle 0.4", ref: "E3D", status: "stock", quantity: 4, price: 12.9},
+    {id: 6, name: "Belt", ref: "", status: "stock", quantity: 2},
+    {id: 7, name: "nozzle 0.4 ", ref: "e3d", status: "stock"},
+    // Used, another part number, a plate and a retired one: rows of their own.
+    {id: 8, name: "Nozzle 0.4", ref: "E3D", status: "stock", periods: [{to: 1}]},
+    {id: 9, name: "Nozzle 0.4", ref: "CHT", status: "stock"},
+    {id: 10, name: "Belt", ref: "", status: "stock", bedTypes: ["Cool Plate"]},
+    {id: 11, name: "Belt", ref: "", status: "retired"}
+];
+
+function spareRows(open) {
+    const options = {labels: PART_LABELS, locale: "en", units: {}, currency: "€"};
+    return format.groupPartRows(format.partRows(SPARES, {}, options, "all"), open);
+}
+
+test("equal unused spares share a group row that opens", () => {
+    const rows = spareRows({});
+    assert.deepEqual(
+        rows.map((row) => (row.group ? row.numbers : row.number)),
+        ["#4", "#5, #7", "#6", "#8", "#9", "#10", "#11"]
+    );
+    const group = rows[1];
+    assert.equal(group.quantityText, "5×");
+    assert.equal(group.first.id, 5);
+    assert.equal(group.open, false);
+
+    const open = spareRows({[group.key]: true});
+    assert.equal(open[1].open, true);
+    assert.deepEqual(
+        open.slice(2, 4).map((row) => [row.number, row.member, row.quantityText]),
+        [
+            ["#5", true, "4×"],
+            ["#7", true, ""]
+        ]
+    );
+    assert.deepEqual(format.groupPartRows([], {}), []);
+});
+
+test("an entry with several pieces shows them and its price per piece", () => {
+    const options = {labels: PART_LABELS, locale: "en", units: {}, currency: "€"};
+    const row = format.partRows([SPARES[1]], {}, options, "all")[0];
+    assert.equal(row.quantityText, "4×");
+    assert.match(row.purchaseText, /12\.90.* each$/);
+    assert.equal(format.stockTitle(SPARES[1], {}), "#5 Nozzle 0.4 (4 in stock)");
+    assert.equal(format.stockTitle(SPARES[0], {}), "#4 Nozzle 0.4");
+    assert.equal(format.partQuantity({quantity: null}), 1);
+});
+
+test("an installed part names its unused spares in stock", () => {
+    const options = {labels: PART_LABELS, locale: "en", units: {}};
+    // The filter of the list does not hide the spares from the count.
+    const row = format.partRows(SPARES, {}, options, "installed")[0];
+    assert.equal(row.sparesText, "5 spares in stock");
+    const found = format.sparesOf(SPARES, SPARES[0]);
+    assert.deepEqual(
+        found.entries.map((part) => part.id),
+        [5, 7]
+    );
+    assert.equal(found.count, 5);
+
+    const texts = (parts) =>
+        format.partRows(parts, {}, options, "all").map((entry) => entry.sparesText);
+    assert.deepEqual(texts([SPARES[0], SPARES[3]]), ["1 spare in stock", ""]);
+    assert.deepEqual(texts([SPARES[0]]), [""]);
+    const plate = {...SPARES[0], bedTypes: ["Cool Plate"]};
+    assert.deepEqual(texts([plate, SPARES[3]]), ["", ""]);
+});
+
+test("pushed totals replace the loaded ones", () => {
+    const rows = partRows("installed", {3: {printTime: 7200, extrusion: 2000}});
+    assert.equal(rows[0].metrics[1].text, "2.000 m");
+});
+
+test("every part row has every field the template binds", () => {
+    const fields = [
+        "group",
+        "member",
+        "quantityText",
+        "number",
+        "name",
+        "notes",
+        "ref",
+        "link",
+        "status",
+        "statusText",
+        "installed",
+        "stocked",
+        "retired",
+        "placeText",
+        "sinceText",
+        "historyCount",
+        "purchaseText",
+        "wearText",
+        "sparesText",
+        "metrics"
+    ];
+    partRows("all").forEach((row) => {
+        fields.forEach((field) => {
+            assert.ok(field in row, field);
+        });
+    });
+});
+
+const HISTORY_LABELS = Object.assign({}, PART_LABELS, {
+    history: {
+        toStock: "→ stock",
+        toRetired: "→ retired",
+        moved: "→ moved",
+        forPart: "for %(part)s"
+    }
+});
+
+const PLATE = {
+    id: 3,
+    name: "PEI sheet",
+    status: "installed",
+    place: "bed",
+    metrics: ["printTime", "heaterTime"],
+    totals: {printTime: 7200, heaterTime: 9000},
+    periods: [
+        {
+            place: "bed",
+            from: 0,
+            to: 10 * 86400,
+            out: "stock",
+            replacedBy: 7,
+            metrics: {printTime: 3600, heaterTime: 4000}
+        },
+        {
+            place: "printer",
+            from: 20 * 86400,
+            to: 1848960,
+            out: null,
+            replacedBy: null,
+            metrics: {printTime: 0}
+        },
+        {
+            place: "bed",
+            from: 30 * 86400,
+            to: null,
+            metrics: {printTime: 3600, heaterTime: 5000}
+        }
+    ]
+};
+
+function history(live) {
+    return format.partHistory(PLATE, live || null, {
+        labels: HISTORY_LABELS,
+        locale: "en",
+        units: {},
+        tools: 1,
+        dateText: (timestamp) => "T" + timestamp,
+        now: 37.4 * 86400
+    });
+}
+
+test("the install history lists every install, newest first, with a total", () => {
+    const result = history();
+
+    assert.deepEqual(
+        result.columns.map((column) => column.label),
+        ["Print time", "Heater time"]
+    );
+    assert.deepEqual(
+        result.rows.map((row) => [
+            row.placeText,
+            row.fromText,
+            row.toText,
+            row.open,
+            row.outText,
+            row.daysText
+        ]),
+        [
+            ["Heated bed", "T2592000", "", true, "", "7"],
+            ["Whole printer", "T1728000", "T1848960", false, "", "1"],
+            ["Heated bed", "T0", "T864000", false, "→ stock, for #7", "10"]
+        ]
+    );
+    assert.deepEqual(
+        result.rows[1].cells.map((cell) => cell.text),
+        ["0s", ""]
+    );
+    assert.equal(result.rows[2].cells[0].text, "1h 00m");
+    assert.equal(result.total.daysText, "18");
+    assert.deepEqual(
+        result.total.cells.map((cell) => cell.text),
+        ["2h 00m", "2h 30m"]
+    );
+});
+
+test("the open install takes what pushed totals add over the closed ones", () => {
+    const result = history({printTime: 10800, heaterTime: 9000});
+    assert.deepEqual(
+        result.rows[0].cells.map((cell) => cell.text),
+        ["2h 00m", "1h 23m"]
+    );
+    assert.equal(result.total.cells[0].text, "3h 00m");
+});
+
+test("install history times are short unless a unit is picked", () => {
+    assert.equal(format.formatShortTime(12 * 86400 + 8 * 3600 + 59), "12d 08h");
+    assert.equal(format.formatShortTime(4 * 3600 + 5 * 60), "4h 05m");
+    assert.equal(format.formatShortTime(309), "5m 09s");
+    assert.equal(format.formatShortTime(9), "9s");
+    const total = (units) =>
+        format.partHistory(PLATE, null, {
+            labels: HISTORY_LABELS,
+            locale: "en",
+            units: units,
+            tools: 1,
+            now: 0
+        }).total.cells[0].text;
+    assert.equal(total({}), "2h 00m");
+    assert.equal(total({time: "hms"}), "02:00:00");
+    assert.equal(
+        total({time: "h"}),
+        format.metricText("printTime", 7200, {units: {time: "h"}, locale: "en"})
+    );
+});
+
+test("a removed install says where the part went", () => {
+    const labels = HISTORY_LABELS;
+    const text = (period) =>
+        format.partHistory(
+            {
+                metrics: [],
+                periods: [Object.assign({place: "bed", from: 0, to: 1}, period)]
+            },
+            null,
+            {labels: labels, tools: 1, now: 2}
+        ).rows[0].outText;
+    assert.equal(text({out: "retired"}), "→ retired");
+    assert.equal(text({out: "moved"}), "→ moved");
+    assert.equal(text({replacedBy: 4}), "for #4");
+    assert.equal(text({}), "");
+});
+
+test("names and part numbers are suggested from tasks, history and parts", () => {
+    const tasks = [{parts: [{name: "PTFE tube", ref: "CAP-1"}]}];
+    const entries = [{parts: [{name: "nozzle 0.4", ref: ""}]}];
+    assert.deepEqual(format.partNames(tasks, entries, PARTS), [
+        "nozzle 0.4",
+        "Old belt",
+        "PTFE tube",
+        "Spare"
+    ]);
+    assert.deepEqual(format.partRefs(tasks, entries, PARTS), [
+        "CAP-1",
+        "GT2",
+        "https://example.com/n"
+    ]);
+    assert.equal(format.refForName("Old Belt", tasks, entries, PARTS), "GT2");
+    assert.equal(format.refForName("ptfe tube", tasks, entries, PARTS), "CAP-1");
+    assert.equal(format.refForName("", tasks, entries, PARTS), "");
+});
+
+test("the history shows a part swap", () => {
+    const rows = format.historyRows(
+        [
+            {
+                taskId: 1,
+                taskName: "Swap nozzle",
+                doneAt: 100,
+                parts: [],
+                partSwap: {
+                    out: {id: 3, name: "Nozzle 0.4"},
+                    in: {id: 4, name: "Nozzle 0.4"}
+                }
+            },
+            {taskId: 2, taskName: "Clean", doneAt: 50, parts: []}
+        ],
+        {labels: TASK_LABELS, locale: "en", units: {}, counters: [], tasks: []}
+    );
+    assert.equal(rows[0].swapText, "#3 Nozzle 0.4 → #4 Nozzle 0.4");
+    assert.equal(rows[1].swapText, "");
+});
+
+test("the job report lists what the print added to the parts", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({}, REPORT_OPTIONS.labels, PART_LABELS),
+        texts: Object.assign({}, REPORT_OPTIONS.texts, {parts: "Tracked parts"})
+    });
+    const text = format.jobReportText(
+        {
+            job: {},
+            counters: {printTime: 0, extrusion: [0]},
+            tasks: [],
+            parts: [
+                {
+                    id: 3,
+                    name: "Nozzle 0.4",
+                    place: "tool0",
+                    metrics: {printTime: 600, extrusion: 250}
+                }
+            ]
+        },
+        options
+    );
+    assert.ok(
+        text.endsWith(
+            "Tracked parts\n  #3 Nozzle 0.4 (Tool head): Print time 10m 00s, Extrusion 250 mm"
+        ),
+        text
+    );
+});
+
+test("the job report names the cost of each part and their sum", () => {
+    const options = Object.assign({}, REPORT_OPTIONS, {
+        labels: Object.assign({}, REPORT_OPTIONS.labels, PART_LABELS),
+        texts: Object.assign({}, REPORT_OPTIONS.texts, {
+            parts: "Tracked parts",
+            partsCost: "Spare parts cost"
+        })
+    });
+    const text = format.jobReportText(
+        {
+            job: {},
+            counters: {printTime: 0},
+            tasks: [],
+            parts: [
+                {
+                    id: 3,
+                    name: "Nozzle",
+                    place: "tool0",
+                    metrics: {printTime: 600},
+                    cost: 0.1
+                },
+                {id: 4, name: "Belt", place: "axisX", metrics: {printTime: 600}}
+            ],
+            partsCost: 0.1,
+            currency: "€"
+        },
+        options
+    );
+    assert.ok(text.includes("#3 Nozzle (Tool head): Print time 10m 00s · 0.10 €"), text);
+    assert.ok(text.endsWith("  Spare parts cost: 0.10 €"), text);
+});
+
+test("money is shown with two decimals and the symbol", () => {
+    assert.equal(format.moneyText(24.9, "€", "de"), "24,90 €");
+    assert.equal(format.moneyText(3, "", "en"), "3.00");
+    assert.equal(format.moneyText(null, "€", "en"), "-");
+    assert.equal(format.parseMoney("19,5"), 19.5);
+    assert.equal(format.parseMoney(" "), null);
+    assert.ok(isNaN(format.parseMoney("cheap")));
+});
+
+test("the expected life is entered in the units of its counter", () => {
+    assert.equal(format.lifetimeToDialog("printTime", 7200, {}), 2);
+    assert.equal(format.lifetimeFromDialog("extrusion", "1,5", {}), 1500);
+    assert.equal(format.lifetimeUnit("travel", {distance: "km"}), "km");
+    assert.equal(format.lifetimeUnit("prints", {}), "×");
+    assert.equal(format.partPrimaryMetric(["printTime", "extrusion"]), "extrusion");
+    assert.equal(format.partPrimaryMetric([]), "printTime");
+    assert.deepEqual(
+        format.partWear(
+            {price: 10, lifetime: 100, lifetimeMetric: "printTime"},
+            {printTime: 150}
+        ),
+        {share: 1, left: 0}
+    );
+    assert.equal(format.partWear({price: 10}, {}), null);
+});
+
+test("a date field typed in part or with a short year is no usable day", () => {
+    assert.equal(format.isBadDateInput("", true), true);
+    assert.equal(format.isBadDateInput("0026-05-14", false), true);
+    assert.equal(format.isBadDateInput("", false), false);
+    assert.equal(format.isBadDateInput("2026-05-14", false), false);
 });

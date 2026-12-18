@@ -6,7 +6,8 @@ import threading
 import time
 from datetime import datetime
 
-from octoprint_MaintenanceManagerProPlus.utils import moonraker
+from octoprint_MaintenanceManagerProPlus.DatabaseManager import DatabaseUnavailable
+from octoprint_MaintenanceManagerProPlus.utils import filtertime, moonraker
 from octoprint_MaintenanceManagerProPlus.utils import printersetup as setup
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FAN_PREFIX, HEATER_PREFIX
 
@@ -15,16 +16,26 @@ DETECT_DELAYS = (2, 3, 5, 10, 10)
 
 
 class PrinterSetupService:
-    def __init__(self, plugin, database, logger=None, sleep=time.sleep):
+    # Seconds to wait for the printer's own air filter counter in the settings dialog.
+    PURIFIER_TIMEOUT = 3.0
+
+    def __init__(self, plugin, database, logger=None, sleep=time.sleep, filters=None):
         self._plugin = plugin
         self._database = database
         self._logger = logger or logging.getLogger(__name__)
         self._sleep = sleep
+        # Returns the air filters; their counters belong to the setup.
+        self._filters = filters or (lambda: [])
         # Guards the facts and the active counters.
         self._lock = threading.RLock()
         self._facts = {}
         self._detectedAt = None
         self._active = None
+        self._toolConfig = None
+        # Motor model for the odometer (utils/kinematics.py), None for axes only.
+        self._motorModel = None
+        # The counted chamber heater (printersetup.chamberHeaterSource).
+        self._chamber = None
         # The serial firmware's capability report, by capability; None until it came.
         self._capabilities = None
         # A newer connect stops the reads of an older one.
@@ -35,6 +46,9 @@ class PrinterSetupService:
     def initialize(self):
         try:
             stored = self._database.loadPrinterSetup()
+        except DatabaseUnavailable as error:
+            self._logger.warning("The stored printer setup is not loaded yet: %s", error)
+            stored = None
         except Exception:
             self._logger.exception("Could not read the stored printer setup")
             stored = None
@@ -78,12 +92,42 @@ class PrinterSetupService:
         with self._lock:
             return list(self._active) if self._active is not None else None
 
+    def toolConfig(self):
+        """(tool heads, filament changer) as last applied; one head before that."""
+        with self._lock:
+            return self._toolConfig or (1, False)
+
+    def motorModel(self):
+        """The motor model as last applied; None counts the axes only."""
+        with self._lock:
+            return self._motorModel
+
     def countedHeaters(self):
-        """The OctoPrint heater names whose on-time is counted."""
+        """The OctoPrint heater names whose on-time is counted from its temperatures.
+
+        A chamber heater read by the plugin itself is left out here.
+        """
         active = self.activeCounters() or []
-        return {
+        names = {
             key[len(HEATER_PREFIX) :] for key in active if key.startswith(HEATER_PREFIX)
         }
+        if self.chamberHeater()["kind"] != setup.CHAMBER_PRINTER:
+            names.discard("chamber")
+        return names
+
+    def chamberHeater(self):
+        """The counted chamber heater as last applied: kind, name, value, ...
+
+        Its kind is None when no chamber heater is counted.
+        """
+        with self._lock:
+            chamber = self._chamber
+        if chamber is None:
+            return {"kind": None, "name": None}
+        active = self.activeCounters() or []
+        if HEATER_PREFIX + "chamber" not in active:
+            return {**chamber, "kind": None, "name": None}
+        return dict(chamber)
 
     def fans(self):
         """Every fan of the printer, in display order."""
@@ -94,18 +138,63 @@ class PrinterSetupService:
         active = set(self.activeCounters() or [])
         return [fan for fan in self.fans() if FAN_PREFIX + fan["id"] in active]
 
+    def airFilters(self):
+        try:
+            return list(self._filters() or [])
+        except Exception:
+            self._logger.exception("Could not read the air filters")
+            return []
+
+    def filterChoices(self):
+        """The sources an air filter can run on with this printer."""
+        return setup.filterChoices(self.facts(), self.profile())
+
     def apply(self):
         """Works the counted counters out anew; hands them on when they changed."""
+        profile = self.profile()
+        facts = self.facts()
+        overrides = self.overrides()
         active = setup.activeCounters(
-            self.profile(), self.facts(), self.disabled(), self.enabled()
+            profile,
+            facts,
+            self.disabled(),
+            self.enabled(),
+            overrides,
+            self.airFilters(),
         )
+        tools = setup.toolConfig(profile, facts, overrides)
+        motorModel = setup.motorModel(facts, overrides)
+        chamber = setup.chamberHeaterSource(facts, overrides, profile)
         with self._lock:
-            changed = active != self._active
+            chamberChanged = chamber != self._chamber
+            changed = (
+                active != self._active
+                or tools != self._toolConfig
+                or motorModel != self._motorModel
+                or chamberChanged
+            )
             self._active = active
+            self._toolConfig = tools
+            self._motorModel = motorModel
+            self._chamber = chamber
+        if chamberChanged:
+            self._logger.info("Chamber heater: %s", self._describeChamber(chamber))
         if changed:
             self._logger.info("Counted: %s", ", ".join(active) or "nothing")
             self._plugin.on_counters_changed(active)
         return changed
+
+    @staticmethod
+    def _describeChamber(chamber):
+        if chamber["missing"]:
+            return "%s (not on this printer)" % chamber["value"]
+        if chamber["kind"] == setup.CHAMBER_KLIPPER:
+            return "Klipper heater %s" % chamber["name"]
+        if chamber["kind"] == setup.CHAMBER_PANDA_PLUGIN:
+            return "Panda Breath (OctoPrint-PandaBreath)"
+        if chamber["kind"] == setup.CHAMBER_PRINTER:
+            return "reported by the printer"
+        return "none"
 
     # ~~ detection
 
@@ -177,6 +266,8 @@ class PrinterSetupService:
             self._detectedAt = detectedAt
         try:
             self._database.savePrinterSetup(facts, detectedAt)
+        except DatabaseUnavailable as error:
+            self._logger.warning("The printer setup is not saved: %s", error)
         except Exception:
             self._logger.exception("Saving the printer setup failed")
         if changed:
@@ -273,16 +364,33 @@ class PrinterSetupService:
             )
         except Exception:
             capabilities = {}
+        state = getattr(client, "printer_state", None)
         try:
-            units = (
-                getattr(getattr(client, "printer_state", None), "ams_units", None) or []
-            )
+            units = getattr(state, "ams_units", None) or []
         except Exception:
             units = []
         amsModels = [
             getattr(getattr(unit, "model", None), "name", None) for unit in units
         ]
-        return setup.fromBambu(model, capabilities, [name for name in amsModels if name])
+        return setup.fromBambu(
+            model,
+            capabilities,
+            [name for name in amsModels if name],
+            PrinterSetupService._amsConnected(state),
+        )
+
+    @staticmethod
+    def _amsConnected(state):
+        # The printer's mask of attached AMS units, as an int or a hex string.
+        try:
+            bits = getattr(state, "ams_exist_bits", None)
+            if isinstance(bits, str):
+                bits = int(bits, 16)
+            if isinstance(bits, bool) or not isinstance(bits, int) or bits < 0:
+                return None
+            return bin(bits).count("1")
+        except Exception:
+            return None
 
     def _pandaBreathConfigured(self):
         try:
@@ -296,12 +404,34 @@ class PrinterSetupService:
         host = str(get(["plugins", "pandabreath", "client_host"]) or "").strip()
         return transport != "client" or bool(host)
 
+    def _purifierSeconds(self, connection, facts):
+        # The printer's own air filter count, to start a new filter from.
+        if not facts.get("purifier") or connection is None:
+            return None
+        if getattr(connection, "connector", None) != setup.CONNECTOR_MOONRAKER:
+            return None
+        try:
+            status = moonraker.queryObjects(
+                connection,
+                {
+                    filtertime.KLIPPER_PURIFIER: [filtertime.PURIFIER_SECONDS],
+                },
+                timeout=self.PURIFIER_TIMEOUT,
+                logger=self._logger,
+            )
+        except Exception:
+            self._logger.debug("Could not read the purifier", exc_info=True)
+            return None
+        return filtertime.purifierSeconds((status or {}).get(filtertime.KLIPPER_PURIFIER))
+
     # ~~ settings dialog
 
     def payload(self, taskUsage=None):
         """What the settings tab shows: connection, profile, properties and parts."""
         facts = self.facts()
         profile = self.profile()
+        filters = self.airFilters()
+        overrides = self.overrides()
         with self._lock:
             detectedAt = self._detectedAt
         connection = getattr(self._plugin._printer, "current_connection", None)
@@ -324,9 +454,33 @@ class PrinterSetupService:
                 "heatedChamber": bool(profile.get("heatedChamber")),
             },
             "properties": setup.propertiesPayload(facts),
+            # What the printer reports itself (Klipper), None where it cannot tell.
+            "heatedBedDetected": facts.get("heatedBed"),
+            "toolsDetected": facts.get("tools"),
+            "chamberHeater": setup.chamberHeaterPayload(facts, overrides, profile),
             "fans": setup.fanList(facts, profile),
             "parts": setup.buildParts(
-                profile, facts, self.disabled(), taskUsage, self.enabled()
+                profile,
+                facts,
+                self.disabled(),
+                taskUsage,
+                self.enabled(),
+                overrides,
+                filters,
             ),
-            "warnings": setup.profileWarnings(profile, facts),
+            "warnings": setup.profileWarnings(profile, facts, overrides),
+            "airFilters": {
+                "filters": [
+                    {
+                        name: airFilter.get(name)
+                        for name in ("id", "name", "place", "source", "ref")
+                    }
+                    for airFilter in filters
+                ],
+                "choices": setup.filterChoices(facts, profile),
+                "suggestions": setup.filterSuggestions(
+                    facts, profile, filters, overrides
+                ),
+                "printerCounterSeconds": self._purifierSeconds(connection, facts),
+            },
         }

@@ -10,14 +10,19 @@ page.
 git clone https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus.git
 cd OctoPrint-MaintenanceManagerProPlus
 python -m venv .venv && source .venv/bin/activate
-pip install "OctoPrint>=2,<3" -e .
-pip install pytest pre-commit
+pip install "OctoPrint>=2,<3" pytest pre-commit
+pip install --no-build-isolation -e .   # setup.py needs OctoPrint's setuptools
 pre-commit install               # lint and format hooks, the same ones CI runs
 
 pytest -q                        # Python unit tests
 node --test tests/js/*.test.js   # JavaScript unit tests (format, MQTT tab, printer setup)
 pre-commit run --all-files
 ```
+
+`pre-commit run --all-files` reports `don't commit to branch` as **Failed** while `main`,
+`master`, `dev` or `testing` is checked out: the `no-commit-to-branch` hook blocks direct
+commits to those branches on purpose. Work on a feature branch, or skip that hook for a
+one-off check: `SKIP=no-commit-to-branch pre-commit run --all-files`.
 
 The plugin needs OctoPrint 2.x: `__plugin_check__` refuses to load on 1.x. OctoPrint is
 deliberately not a package requirement, so pip never upgrades a 1.x install. The runtime

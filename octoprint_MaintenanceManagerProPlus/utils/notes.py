@@ -90,10 +90,12 @@ def _getSanitizer():
 
 
 def sanitizeHtml(html):
-    """The note HTML with only the formatting the editor offers; scripts and handlers go."""
+    """The note HTML with only the formatting the editor offers; scripts and handlers
+    go."""
     if not html:
         return ""
-    # The editor writes every space as a no-break space, which would keep lines from wrapping.
+    # The editor writes every space as a no-break space, which would keep lines from
+    # wrapping.
     html = html.replace("&nbsp;", " ").replace("\xa0", " ")
     return _getSanitizer().sanitize(html).strip()
 

@@ -10,8 +10,8 @@ class Vector3D:
     """
     3D vector value
 
-    Supports addition, subtraction and multiplication with a scalar value (float, int) as well as calculating the
-    length of the vector.
+    Supports addition, subtraction and multiplication with a scalar value (float, int) as
+    well as calculating the length of the vector.
 
     Examples:
 
@@ -228,12 +228,14 @@ class Odometer:
         # self._fireExtrusionChangedEvent()
         pass
 
-    # reset only the extruded amount, the other values like relative/absolute mode must be untouched
+    # reset only the extruded amount, the other values like relative/absolute mode must be
+    # untouched
     def reset_extruded_length(self):
         # for toolIndex in range(len(self.maxExtrusion)):
         # 	self.maxExtrusion[toolIndex] = 0.0
         # 	self.totalExtrusion[toolIndex] = 0.0
-        # yes, it it changed, but the UI should present last used value self._fireExtrusionChangedEvent()
+        # yes, it it changed, but the UI should present last used value
+        # self._fireExtrusionChangedEvent()
         pass
 
     def _ensureTools(self, count):

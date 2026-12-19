@@ -130,7 +130,8 @@ class ChamberHeaterService:
     # ~~ timer
 
     def state(self):
-        """Whether the chamber heater read here is on; None when unknown or not read here."""
+        """Whether the chamber heater read here is on; None when unknown or not read
+        here."""
         source = self._source()
         kind = source.get("kind")
         now = self._clock()

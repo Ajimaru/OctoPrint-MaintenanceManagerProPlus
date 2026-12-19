@@ -174,7 +174,8 @@ def test_a_newer_scheme_version_is_reported(tmp_path, caplog):
     connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
     with connection:
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='99' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='99' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -195,7 +196,8 @@ def make_scheme_1_database(folder):
         connection.execute("DROP TABLE mmpp_heatertimemodel")
         connection.execute("DROP TABLE mmpp_usagedaymodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='1' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='1' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -296,7 +298,8 @@ def make_scheme_2_database(folder):
         connection.execute("DROP TABLE mmpp_maintenancelogmodel")
         connection.execute("DROP TABLE mmpp_usagedaymodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='2' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='2' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -537,7 +540,8 @@ def save_at(manager, monkeypatch, when, **values):
 def usage_rows(folder):
     return query(
         folder,
-        "SELECT instanceName, day, counters FROM mmpp_usagedaymodel ORDER BY instanceName, day",
+        "SELECT instanceName, day, counters FROM mmpp_usagedaymodel ORDER BY "
+        "instanceName, day",
     )
 
 
@@ -550,7 +554,8 @@ def test_a_scheme_3_database_is_upgraded_and_keeps_its_tasks(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_usagedaymodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='3' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='3' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -591,7 +596,8 @@ def make_scheme_4_database(folder):
                 "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
             )
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
     return taskId
@@ -634,7 +640,8 @@ def test_the_alert_upgrade_skips_columns_that_exist(tmp_path, caplog):
     connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
     with connection:
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='4' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -807,7 +814,8 @@ def test_a_scheme_5_database_gets_the_trip_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_tripmodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='5' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='5' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -857,7 +865,8 @@ def test_a_scheme_6_database_gets_the_printer_setup_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_printersetupmodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='6' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='6' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -907,7 +916,8 @@ def test_a_scheme_7_database_gets_the_fan_time_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_fantimemodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='7' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='7' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -947,11 +957,13 @@ def make_scheme_8_database(
                 "ALTER TABLE mmpp_countersmodel DROP COLUMN filamentChanges"
             )
         connection.execute(
-            "ALTER TABLE mmpp_countersmodel ADD COLUMN extrusionT0 REAL NOT NULL DEFAULT 0"
+            "ALTER TABLE mmpp_countersmodel ADD COLUMN extrusionT0 REAL NOT NULL DEFAULT "
+            "0"
         )
         connection.execute("UPDATE mmpp_countersmodel SET extrusionT0 = ?", (extrusion,))
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='8' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='8' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1040,7 +1052,8 @@ def test_a_scheme_9_database_gets_the_motor_travel_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_motortravelmodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='9' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='9' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1082,7 +1095,8 @@ def test_a_scheme_10_database_gets_the_air_filter_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_airfiltermodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='10' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='10' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1106,7 +1120,8 @@ def test_a_scheme_11_database_gets_the_maintenance_mode_table(tmp_path, caplog):
     with connection:
         connection.execute("DROP TABLE mmpp_maintenancemodemodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='11' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='11' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1246,7 +1261,8 @@ def test_a_scheme_12_database_gets_the_formatted_note_columns(tmp_path, caplog):
                 "ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN %s" % column
             )
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='12' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='12' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1304,7 +1320,8 @@ def test_a_scheme_13_database_gets_the_part_columns(tmp_path, caplog):
         connection.execute("ALTER TABLE mmpp_maintenancetaskmodel DROP COLUMN parts")
         connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN parts")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='13' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='13' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1551,7 +1568,8 @@ def test_a_scheme_14_database_gets_the_part_table(tmp_path, caplog):
         connection.execute("DROP TABLE mmpp_partmodel")
         connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN partSwap")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='14' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='14' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1578,7 +1596,8 @@ def test_a_scheme_15_database_gets_the_print_counter_and_plate_types(tmp_path, c
         connection.execute("ALTER TABLE mmpp_countersmodel DROP COLUMN prints")
         connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN bedTypes")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='15' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='15' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1603,7 +1622,8 @@ def test_a_scheme_21_database_gets_the_power_on_time(tmp_path, caplog):
     with connection:
         connection.execute("ALTER TABLE mmpp_countersmodel DROP COLUMN powerOnTime")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='21' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='21' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1719,7 +1739,8 @@ def test_a_scheme_16_database_gets_the_guide_columns(tmp_path, caplog):
         connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN guides")
         connection.execute("DROP TABLE mmpp_guidemodel")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='16' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='16' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1765,7 +1786,8 @@ def test_a_scheme_17_database_gets_the_purchase_columns(tmp_path, caplog):
         for column in PURCHASE_COLUMNS:
             connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN " + column)
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='17' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='17' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1794,7 +1816,8 @@ def test_a_scheme_18_database_gets_the_log_user_column(tmp_path, caplog):
     with connection:
         connection.execute("ALTER TABLE mmpp_maintenancelogmodel DROP COLUMN user")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='18' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='18' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 
@@ -1820,7 +1843,8 @@ def test_a_scheme_20_database_gets_the_part_quantity(tmp_path, caplog):
     with connection:
         connection.execute("ALTER TABLE mmpp_partmodel DROP COLUMN quantity")
         connection.execute(
-            "UPDATE mmpp_pluginmetadatamodel SET value='20' WHERE key='databaseSchemeVersion'"
+            "UPDATE mmpp_pluginmetadatamodel SET value='20' WHERE "
+            "key='databaseSchemeVersion'"
         )
     connection.close()
 

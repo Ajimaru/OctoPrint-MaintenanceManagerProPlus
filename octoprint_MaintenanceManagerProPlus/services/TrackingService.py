@@ -32,7 +32,8 @@ from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS, core, tr
 
 
 class CountersReadOnly(RuntimeError):
-    """The stored counters could not be read, so nothing is written until the next start."""
+    """The stored counters could not be read, so nothing is written until the next
+    start."""
 
 
 class TrackingService:
@@ -40,7 +41,8 @@ class TrackingService:
     STORAGE_TIMER_INTERVAL = 1.0
     # Changed counters are written at most this often (seconds), state changes at once.
     SAVE_INTERVAL = 60.0
-    # Default for the same rule on MQTT; the plugin sets publishInterval from its settings.
+    # Default for the same rule on MQTT; the plugin sets publishInterval from its
+    # settings.
     PUBLISH_INTERVAL = 60.0
     # An idle printer moves the shown power-on time in steps of this many seconds, so
     # it causes no push every second and no write every minute.
@@ -537,7 +539,8 @@ class TrackingService:
             self.heaterTime.update(data, timestamp, source=SOURCE_CHAMBER)
 
     def processFanSpeeds(self, speeds):
-        """Takes the speeds of the counted fans (id -> 0..1); fans count printing or not."""
+        """Takes the speeds of the counted fans (id -> 0..1); fans count printing or
+        not."""
         timestamp = now()
         with self._lock:
             self.fanTime.update(speeds, timestamp)

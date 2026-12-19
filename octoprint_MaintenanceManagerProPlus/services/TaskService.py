@@ -328,7 +328,8 @@ class TaskService:
         return task
 
     def update(self, taskId, data):
-        """Changes a task; a new counter starts counting from now, the rest keeps its reference."""
+        """Changes a task; a new counter starts counting from now, the rest keeps its
+        reference."""
         counters = self._counters()
         now = self._clock()
         with self._lock:

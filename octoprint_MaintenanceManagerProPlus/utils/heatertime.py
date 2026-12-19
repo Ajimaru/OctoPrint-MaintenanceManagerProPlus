@@ -61,7 +61,8 @@ class HeaterTime:
         self._last = {}
 
     def update(self, data, timestamp, source=SOURCE_PRINTER):
-        """Adds the time since the last update; timestamp must come from a monotonic clock."""
+        """Adds the time since the last update; timestamp must come from a monotonic
+        clock."""
         heaters = {
             name: values
             for name, values in (data or {}).items()

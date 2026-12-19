@@ -499,7 +499,8 @@ class MaintenanceManagerProPlusPlugin(
         ]
 
     def filterInfo(self):
-        """Every air filter (id, name, place, source, ref, manual, running), for the UI."""
+        """Every air filter (id, name, place, source, ref, manual, running), for the
+        UI."""
         airFilterService = getattr(self, "airFilterService", None)
         if airFilterService is None:
             return []
@@ -578,7 +579,8 @@ class MaintenanceManagerProPlusPlugin(
             airFilterService.tick()
 
     def set_filter_manual(self, filterId, on):
-        """Switches an air filter run by hand, as asked via MQTT; False if it cannot be."""
+        """Switches an air filter run by hand, as asked via MQTT; False if it cannot
+        be."""
         airFilterService = getattr(self, "airFilterService", None)
         if airFilterService is None:
             return False
@@ -831,7 +833,8 @@ class MaintenanceManagerProPlusPlugin(
 
     def on_after_startup(self):
         self._logger.info(
-            "************************************ MaintenanceManagerProPlus starting ************************************"
+            "************************************ MaintenanceManagerProPlus starting "
+            "************************************"
         )
         if self.mqttService is not None:
             self._logger.info(
@@ -1283,9 +1286,10 @@ class MaintenanceManagerProPlusPlugin(
 
     ##~~ Softwareupdate hook
     def get_update_information(self):
-        # Define the configuration for your plugin to use with the Software Update
-        # Plugin here. See https://docs.octoprint.org/en/master/bundledplugins/softwareupdate.html
-        # for details.
+        # Define the configuration for your plugin to use with the Software Update Plugin
+        # here. See
+        # https://docs.octoprint.org/en/master/bundledplugins/softwareupdate.html for
+        # details.
         return dict(
             MaintenanceManagerProPlus=dict(
                 displayName="MaintenanceManagerProPlus",
@@ -1296,7 +1300,8 @@ class MaintenanceManagerProPlusPlugin(
                 repo="OctoPrint-MaintenanceManagerProPlus",
                 current=self._plugin_version,
                 # Pre-releases are offered only on the pre-release channel; its key must
-                # differ from the stable branch, or OctoPrint treats the channel as stable.
+                # differ from the stable branch, or OctoPrint treats the channel as
+                # stable.
                 stable_branch=dict(name="Stable", branch="master", commitish=["master"]),
                 prerelease_branches=[
                     dict(
@@ -1306,14 +1311,15 @@ class MaintenanceManagerProPlusPlugin(
                     )
                 ],
                 # update method: pip
-                pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/{target_version}.zip",
+                pip="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/{target_version}.zip",  # noqa: E501
             )
         )
 
 
-# If you want your plugin to be registered within OctoPrint under a different name than what you defined in setup.py
-# ("OctoPrint-PluginSkeleton"), you may define that here. Same goes for the other metadata derived from setup.py that
-# can be overwritten via __plugin_xyz__ control properties. See the documentation for that.
+# If you want your plugin to be registered within OctoPrint under a different name than
+# what you defined in setup.py ("OctoPrint-PluginSkeleton"), you may define that here.
+# Same goes for the other metadata derived from setup.py that can be overwritten via
+# __plugin_xyz__ control properties. See the documentation for that.
 __plugin_name__ = "MaintenanceManagerProPlus"
 
 __plugin_pythoncompat__ = ">=3.9,<3.16"
@@ -1343,11 +1349,23 @@ def __plugin_load__():
 
     global __plugin_hooks__
     __plugin_hooks__ = {
-        "octoprint.plugin.softwareupdate.check_config": __plugin_implementation__.get_update_information,
+        "octoprint.plugin.softwareupdate.check_config": (
+            __plugin_implementation__.get_update_information
+        ),
         "octoprint.comm.protocol.gcode.sent": __plugin_implementation__.sentGCodeHook,
-        "octoprint.comm.protocol.firmware.capability_report": __plugin_implementation__.capabilityReportHook,
-        "octoprint.filemanager.preprocessor": __plugin_implementation__.filePreprocessorHook,
-        "octoprint.access.permissions": __plugin_implementation__.get_additional_permissions,
-        "octoprint.server.api.before_request": __plugin_implementation__.get_before_request_handlers,
-        "octoprint.events.register_custom_events": __plugin_implementation__.get_custom_events,
+        "octoprint.comm.protocol.firmware.capability_report": (
+            __plugin_implementation__.capabilityReportHook
+        ),
+        "octoprint.filemanager.preprocessor": (
+            __plugin_implementation__.filePreprocessorHook
+        ),
+        "octoprint.access.permissions": (
+            __plugin_implementation__.get_additional_permissions
+        ),
+        "octoprint.server.api.before_request": (
+            __plugin_implementation__.get_before_request_handlers
+        ),
+        "octoprint.events.register_custom_events": (
+            __plugin_implementation__.get_custom_events
+        ),
     }

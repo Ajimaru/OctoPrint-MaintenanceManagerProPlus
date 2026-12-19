@@ -667,7 +667,8 @@ def chamberHeaterSource(facts, overrides=None, profile=None):
 
 
 def chamberHeaterPayload(facts, overrides=None, profile=None):
-    """The chamber heater for the settings tab: choices, detected value and the one in use."""
+    """The chamber heater for the settings tab: choices, detected value and the one in
+    use."""
     source = chamberHeaterSource(facts, overrides, profile)
     return {
         **source,

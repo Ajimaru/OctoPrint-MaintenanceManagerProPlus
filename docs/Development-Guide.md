@@ -24,6 +24,12 @@ pre-commit run --all-files
 commits to those branches on purpose. Work on a feature branch, or skip that hook for a
 one-off check: `SKIP=no-commit-to-branch pre-commit run --all-files`.
 
+Python lines are limited to 90 characters, comments, docstrings and strings included
+(`ruff.toml`, `.flake8` and `.editorconfig` agree). The `ruff-check` hook and CI reject
+longer lines, and `ruff format` does not wrap comments or strings, so break those by hand:
+long strings by implicit concatenation, long dict values in parentheses. `# noqa: E501` is
+only for what cannot be broken, such as URLs, long regexes or hex test data.
+
 The plugin needs OctoPrint 2.x: `__plugin_check__` refuses to load on 1.x. OctoPrint is
 deliberately not a package requirement, so pip never upgrades a 1.x install. The runtime
 dependencies are `peewee` (storage), `pymysql` and `cryptography` (external MySQL/MariaDB

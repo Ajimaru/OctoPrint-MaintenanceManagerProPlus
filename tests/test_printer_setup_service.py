@@ -1,4 +1,5 @@
-"""Tests for PrinterSetupService: reading the connectors, storing and applying the setup."""
+"""Tests for PrinterSetupService: reading the connectors, storing and applying the
+setup."""
 
 import dataclasses
 import enum

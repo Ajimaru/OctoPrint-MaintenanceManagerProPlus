@@ -75,13 +75,15 @@ class FanService:
         self.connected()
 
     def noteGCode(self, line):
-        """Takes a G-code line sent to a serial printer; M106/M107 change a fan at once."""
+        """Takes a G-code line sent to a serial printer; M106/M107 change a fan at
+        once."""
         parsed = fantime.parseFanCommand(line)
         if parsed is not None:
             self.noteFans(dict([parsed]))
 
     def noteFans(self, speeds):
-        """Takes speeds of M106 fans by id, sent or read in the file the printer prints."""
+        """Takes speeds of M106 fans by id, sent or read in the file the printer
+        prints."""
         for fanId in speeds:
             index = fantime.serialFanIndex(fanId)
             if index:
@@ -230,7 +232,8 @@ class FanService:
         return getattr(self._connection(), "connector", None)
 
     def _readFans(self):
-        """(fans to read, ids of the counted ones): the counted fans and the air filters' fans."""
+        """(fans to read, ids of the counted ones): the counted fans and the air
+        filters' fans."""
         try:
             counted = self._setupService.countedFans()
         except Exception:

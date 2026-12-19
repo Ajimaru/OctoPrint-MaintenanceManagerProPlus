@@ -7,7 +7,8 @@ KEYS = (JOB,) + TRIPS
 
 
 def core(snapshot):
-    """The counters of a snapshot without its tracking start, as kept for a job or trip."""
+    """The counters of a snapshot without its tracking start, as kept for a job or
+    trip."""
     result = {
         "printTime": snapshot["printTime"],
         "axisX": snapshot["axisX"],

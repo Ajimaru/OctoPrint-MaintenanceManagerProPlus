@@ -694,7 +694,8 @@ class PartService:
                 ):
                     if own and period["to"] > at:
                         return [
-                            "The part was still installed elsewhere on the installation date"
+                            "The part was still installed elsewhere on the installation "
+                            "date"
                         ]
                     continue
                 following = periods[index + 1] if index + 1 < len(periods) else None
@@ -702,7 +703,8 @@ class PartService:
                     not own and following and (following.get("from") or 0) < at
                 ):
                     return [
-                        "The installation date does not fit what was installed there before"
+                        "The installation date does not fit what was installed there "
+                        "before"
                     ]
                 periods[index] = self._endedAt(period, current, values, at, counters)
             if periods == owner["periods"]:
@@ -759,7 +761,8 @@ class PartService:
 
     @staticmethod
     def _leaveAt(part, status, values, at, counters):
-        """_leave at a past moment: the open period ends with the flat counters of then."""
+        """_leave at a past moment: the open period ends with the flat counters of
+        then."""
         periods = list(part["periods"])
         period = openPeriod(part)
         if period is not None:

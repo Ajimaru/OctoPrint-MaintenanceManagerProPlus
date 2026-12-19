@@ -125,7 +125,8 @@ SCHEME_21_PART_COLUMNS = ("quantity",)
 SCHEME_22_COUNTER_COLUMNS = ("powerOnTime",)
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
-# Air filter fields a caller may set; seconds and the printer counter come with the counters.
+# Air filter fields a caller may set; seconds and the printer counter come with the
+# counters.
 FILTER_FIELDS = ("name", "place", "source", "ref", "manualOn")
 # Tracked part fields a caller may set; periods and bedTypes are lists, stored as JSON.
 PART_FIELDS = (
@@ -201,9 +202,12 @@ class DatabaseUnavailable(Exception):
 
     MESSAGES = {
         STATUS_CONNECTING: "The external database is not reachable",
-        STATUS_UPGRADE_NEEDED: "The external database scheme is outdated; upgrade it in the settings",
-        STATUS_NEWER: "The external database scheme is newer than this plugin; update the plugin",
-        STATUS_NAME_IN_USE: "Another running OctoPrint uses this instance name in the external database",
+        STATUS_UPGRADE_NEEDED: "The external database scheme is outdated; upgrade it in "
+        "the settings",
+        STATUS_NEWER: "The external database scheme is newer than this plugin; update "
+        "the plugin",
+        STATUS_NAME_IN_USE: "Another running OctoPrint uses this instance name in the "
+        "external database",
     }
 
     def __init__(self, status):
@@ -353,7 +357,8 @@ class DatabaseManager:
             self._openExternal()
 
     def _initializeLocal(self):
-        """Opens the SQLite file and creates the scheme; an unreadable file is kept aside."""
+        """Opens the SQLite file and creates the scheme; an unreadable file is kept
+        aside."""
         if os.path.exists(self.fileLocation) and not self._isReadable():
             self._moveAside()
 
@@ -397,7 +402,8 @@ class DatabaseManager:
                 if version < CURRENT_DATABASE_SCHEME_VERSION:
                     status = STATUS_UPGRADE_NEEDED
                     self._logger.warning(
-                        "The external database has scheme version %s, this plugin needs %s:"
+                        "The external database has scheme version %s, this plugin needs "
+                        "%s:"
                         " upgrade it in the plugin settings",
                         version,
                         CURRENT_DATABASE_SCHEME_VERSION,
@@ -466,7 +472,8 @@ class DatabaseManager:
         return int(row.value) if row is not None else None
 
     def _convertToUtf8mb4(self):
-        # Tables take the database's character set; notes need utf8mb4 for every character.
+        # Tables take the database's character set; notes need utf8mb4 for every
+        # character.
         if not self._isMySQL():
             return
         charset = self._database.execute_sql(
@@ -641,7 +648,8 @@ class DatabaseManager:
             self._logger.exception("Closing the database failed")
 
     def loadCounters(self):
-        """Returns the counters stored for this instance, or None if there are none yet."""
+        """Returns the counters stored for this instance, or None if there are none
+        yet."""
         with self._session():
             row = CountersModel.get_or_none(
                 CountersModel.instanceName == self.instanceName
@@ -828,7 +836,8 @@ class DatabaseManager:
             )
 
     def _saveUsageDay(self, values, updated):
-        # One row per day, overwritten by each save: it ends up with the day's last values.
+        # One row per day, overwritten by each save: it ends up with the day's last
+        # values.
         counters = json.dumps(triggerValues(values), sort_keys=True)
         changed = (
             UsageDayModel.update(counters=counters, updated=updated)
@@ -1002,7 +1011,8 @@ class DatabaseManager:
             return [self._filterDict(row) for row in self._ownFilters()]
 
     def createFilter(self, fields):
-        """Stores a new air filter; its run time starts at zero. Returns it with its id."""
+        """Stores a new air filter; its run time starts at zero. Returns it with its
+        id."""
         with self._session(write=True):
             row = AirFilterModel.create(
                 instanceName=self.instanceName,
@@ -1879,7 +1889,8 @@ class DatabaseManager:
             )
 
     def copyFromLocal(self, sourceName=None, checkpoint=None):
-        """Copies this instance's rows from the local SQLite file into the external database.
+        """Copies this instance's rows from the local SQLite file into the external
+        database.
 
         Runs at start, before anything is loaded. Returns (maps, counts), see
         utils/dbcopy.py; raises when there is nothing to copy or the target already

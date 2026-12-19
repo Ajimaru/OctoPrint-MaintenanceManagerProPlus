@@ -306,7 +306,8 @@ class FilterTime:
         self._last = None
 
     def update(self, on, timestamp):
-        """Adds the time since the last update; timestamp must come from a monotonic clock."""
+        """Adds the time since the last update; timestamp must come from a monotonic
+        clock."""
         if self._last is not None:
             lastTime, lastOn = self._last
             elapsed = min(max(0.0, timestamp - lastTime), self.MAX_GAP)
@@ -316,7 +317,8 @@ class FilterTime:
         self._last = (timestamp, frozenset(str(name) for name in (on or ())))
 
     def addReading(self, name, raw, wallTime):
-        """Adds what a printer counter counted since its last reading; returns what happened.
+        """Adds what a printer counter counted since its last reading; returns what
+        happened.
 
         The first reading only sets the base. A counter that went back was reset on
         the printer, and one that ran ahead of the clock belongs elsewhere; both only

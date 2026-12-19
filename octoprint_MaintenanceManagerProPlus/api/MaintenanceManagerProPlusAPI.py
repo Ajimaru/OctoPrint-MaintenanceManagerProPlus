@@ -120,7 +120,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @staticmethod
     def taskPayload(task):
-        """A task for the UI, with its due state when it has one; dates as Unix timestamps."""
+        """A task for the UI, with its due state when it has one; dates as Unix
+        timestamps."""
         payload = {
             "id": task["id"],
             "name": task["name"],
@@ -595,7 +596,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         except CountersReadOnly:
             return self._errors(
                 [
-                    "The stored counters could not be read, so nothing is reset until OctoPrint restarts"
+                    "The stored counters could not be read, so nothing is reset until "
+                    "OctoPrint restarts"
                 ],
                 409,
             )
@@ -718,7 +720,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         ):
             return self._errors(
                 [
-                    "start and end must be Unix timestamps, end after start and at most 62 days later"
+                    "start and end must be Unix timestamps, end after start and at most "
+                    "62 days later"
                 ]
             )
         schedule = self.taskService.schedule(start, end)

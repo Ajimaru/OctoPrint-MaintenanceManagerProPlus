@@ -109,7 +109,8 @@ class AirFilterService:
             return dict(airFilter) if airFilter is not None else None
 
     def info(self):
-        """The filters for the UI and MQTT: id, name, place, source, ref, manual, running."""
+        """The filters for the UI and MQTT: id, name, place, source, ref, manual,
+        running."""
         with self._lock:
             running = self._lastOn
             return [

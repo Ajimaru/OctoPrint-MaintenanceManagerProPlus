@@ -13,7 +13,8 @@ from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel
 
 
 class MaintenanceTaskModel(BaseModel):
-    """A maintenance task of one instance, due on a counter interval, a day interval or both."""
+    """A maintenance task of one instance, due on a counter interval, a day interval or
+    both."""
 
     instanceName = CharField(max_length=191, index=True)
     name = CharField()

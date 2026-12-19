@@ -83,7 +83,8 @@ class MaintenanceModeService:
             self._database.saveMaintenanceMode(**state)
             self._state = state
         self._logger.info(
-            "Maintenance mode switched %s by %s via %s: loading files and print starts %s",
+            "Maintenance mode switched %s by %s via %s: loading files and print starts "
+            "%s",
             "on" if on else "off",
             user or "unknown",
             source,

@@ -44,7 +44,8 @@ class FakeTimer:
 
 
 class FakePlugin:
-    """Records what would go out via MQTT and to the browser; connected=False acts like a missing broker."""
+    """Records what would go out via MQTT and to the browser; connected=False acts like
+    a missing broker."""
 
     def __init__(self):
         self.published = []
@@ -111,7 +112,8 @@ def timers(monkeypatch):
 
 @pytest.fixture
 def make_service(tmp_path, clock, timers):
-    """A service on a real SQLite database in tmp_path; a second call acts as a restart."""
+    """A service on a real SQLite database in tmp_path; a second call acts as a
+    restart."""
 
     def make():
         database = DatabaseManager(str(tmp_path), "test")

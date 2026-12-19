@@ -1,4 +1,5 @@
-"""Works out axis and extruder travel from a print file, for printers without G-code hooks.
+"""Works out axis and extruder travel from a print file, for printers without G-code
+hooks.
 
 The odometer follows the file up to the point the printer has reached, given as a
 byte offset (Klipper's file position) or as the start of a layer (Bambu).

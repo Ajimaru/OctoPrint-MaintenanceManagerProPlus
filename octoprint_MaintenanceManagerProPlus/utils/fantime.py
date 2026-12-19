@@ -114,7 +114,8 @@ class FanTime:
         self._last = None
 
     def update(self, speeds, timestamp):
-        """Adds the time since the last update; timestamp must come from a monotonic clock.
+        """Adds the time since the last update; timestamp must come from a monotonic
+        clock.
 
         speeds maps fan ids to their speed (0 to 1); a fan left out counts as stopped.
         """

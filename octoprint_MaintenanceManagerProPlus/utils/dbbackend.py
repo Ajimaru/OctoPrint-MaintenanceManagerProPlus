@@ -42,7 +42,8 @@ def validateInstanceName(name):
     if len(name) > INSTANCE_NAME_LIMIT:
         raise ValueError(
             "External database instance names must be at most 191 characters. "
-            "Set a shorter instanceName and use databaseCopySourceName for the original SQLite name."
+            "Set a shorter instanceName and use databaseCopySourceName for the original "
+            "SQLite name."
         )
 
 

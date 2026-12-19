@@ -23,6 +23,8 @@ class FiltersReadOnly(RuntimeError):
 
 
 class AirFilterService:
+    """Track air filters: their run time from fan, temperature or Panda Breath inputs."""
+
     # Inputs older than this many seconds count as missing.
     STALE = 60.0
     PANDA_PLUGIN = "pandabreath"
@@ -60,6 +62,7 @@ class AirFilterService:
         self._closed = False
 
     def initialize(self):
+        """Load the stored air filters from the database."""
         with self._lock:
             try:
                 filters = self._database.loadFilters()
@@ -83,6 +86,7 @@ class AirFilterService:
         self._receiver = receiver
 
     def shutdown(self):
+        """Unregister the Panda Breath message receiver and stop tracking."""
         receiver, self._receiver = self._receiver, None
         if receiver is not None:
             try:
@@ -104,6 +108,7 @@ class AirFilterService:
             ]
 
     def get(self, filterId):
+        """Return a copy of an air filter, or None if it does not exist."""
         with self._lock:
             airFilter = self._filters.get(str(filterId))
             return dict(airFilter) if airFilter is not None else None
@@ -155,6 +160,7 @@ class AirFilterService:
     # ~~ inputs; only stored here, the tick works them out
 
     def noteFanSpeeds(self, speeds):
+        """Store the latest fan speeds with their time."""
         with self._lock:
             self._speeds = (self._clock(), dict(speeds or {}))
 
@@ -219,6 +225,7 @@ class AirFilterService:
             self._purifier = None
 
     def disconnected(self):
+        """The printer went away: forget what it reported, as on a new connection."""
         self.connected()
 
     def setActive(self, active):

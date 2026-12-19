@@ -66,6 +66,12 @@
         return delta;
     }
 
+    /**
+     * Escape text for use in HTML.
+     *
+     * @param {string} text - Text.
+     * @returns {string} Escaped text.
+     */
     function escapeHtml(text) {
         return String(text)
             .replace(/&/g, "&amp;")
@@ -106,6 +112,12 @@
         var link = editor.scroll.query("link");
         if (link && !link.__mmppPatched) {
             var sanitize = link.sanitize;
+            /**
+             * Normalize a link URL, then run the original sanitizer on it.
+             *
+             * @param {string} url - Entered URL.
+             * @returns {string} Sanitized URL.
+             */
             link.sanitize = function (url) {
                 // The original still runs, so javascript: and data: stay blocked.
                 return sanitize.call(this, normalizeLinkUrl(url));

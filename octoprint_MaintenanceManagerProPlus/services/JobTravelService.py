@@ -64,6 +64,8 @@ class _Job:
 
 
 class JobTravelService:
+    """Count the travel of prints on Bambu and Moonraker printers from their files."""
+
     # Seconds between two reads of the print's progress.
     POLL_INTERVAL = 5.0
     # Fetching the file: tries and the wait between them, in seconds.
@@ -113,11 +115,13 @@ class JobTravelService:
         self._connectedAt = self._clock()
 
     def start(self):
+        """Clear the working folder and start polling the print progress."""
         self._clearFolder()
         self._timer = RepeatedTimer(self.POLL_INTERVAL, self.poll, daemon=True)
         self._timer.start()
 
     def shutdown(self):
+        """Stop polling and book the travel the running print reached so far."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -127,6 +131,7 @@ class JobTravelService:
     # ~~ events
 
     def connected(self):
+        """Note the time of a new printer connection."""
         self._connectedAt = self._clock()
 
     def jobStarted(self):
@@ -163,6 +168,7 @@ class JobTravelService:
     # Both book at once, so the job counter ends with the print's travel.
 
     def jobDone(self):
+        """A print finished; book its full travel."""
         self._end("done")
 
     def jobStopped(self):

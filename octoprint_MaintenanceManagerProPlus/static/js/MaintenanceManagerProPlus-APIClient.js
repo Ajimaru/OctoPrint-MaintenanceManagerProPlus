@@ -18,6 +18,12 @@ function MaintenanceManagerProPlusAPIClient(pluginId, baseUrl) {
     this.baseUrl = baseUrl;
 
     // Relative to OctoPrint's base URL; OctoPrint's client adds the CSRF token.
+    /**
+     * Return the full URL of a plugin blueprint route.
+     *
+     * @param {string} path - Route path.
+     * @returns {string} URL.
+     */
     var url = function (path) {
         return OctoPrint.getBlueprintUrl(pluginId) + path;
     };

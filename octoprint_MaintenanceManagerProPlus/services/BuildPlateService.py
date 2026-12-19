@@ -31,6 +31,8 @@ INFO_FIELDS = ("bedType", "plateRef", "refSource", "slicer")
 
 
 class BuildPlateService:
+    """Track the installed build plate and warn when a print expects another one."""
+
     def __init__(self, plugin, partService, trackingService, folder, logger=None):
         self._plugin = plugin
         self._parts = partService
@@ -46,6 +48,7 @@ class BuildPlateService:
         self._jobPath = None
 
     def initialize(self):
+        """Load the stored build plate state from its JSON file."""
         try:
             with open(self._path, encoding="utf-8") as source:
                 stored = json.load(source)
@@ -61,6 +64,7 @@ class BuildPlateService:
                         self._state[key] = stored[key]
 
     def mode(self):
+        """Return the configured build plate mode."""
         return cleanMode(self._plugin._settings.get(["buildPlateMode"]))
 
     def usesSlicerType(self):

@@ -1,3 +1,5 @@
+"""Database model of the heater on-times."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, IntegerField

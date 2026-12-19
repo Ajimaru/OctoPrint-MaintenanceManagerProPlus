@@ -38,6 +38,8 @@ class TaskCompleted(ValueError):
 
 
 class TaskService:
+    """Keep the maintenance tasks, their due state and the maintenance log."""
+
     def __init__(
         self,
         database,
@@ -95,6 +97,7 @@ class TaskService:
         return parts.withMetrics(counters)
 
     def availableCounters(self, counters=None):
+        """Return the counters a task can use, including those of tracked parts."""
         if counters is None:
             counters = self.trackingService.getCounters()
         keys = availableCounters(counters, self._activeCounters())
@@ -203,6 +206,7 @@ class TaskService:
         return alerts
 
     def log(self, limit=100):
+        """Return the latest maintenance log entries."""
         return self.database.loadLog(limit)
 
     def history(self, limit=100, offset=0, start=None, end=None, query=None, task=None):
@@ -275,6 +279,7 @@ class TaskService:
         }
 
     def usageRates(self, counters, now):
+        """Return the average daily use of each counter over the rate window."""
         start = windowStart(now)
         baseline = self.database.loadUsageBaseline(datetime.fromtimestamp(start))
         if baseline is not None:
@@ -359,6 +364,11 @@ class TaskService:
         return task
 
     def delete(self, taskId):
+        """Delete a task.
+
+        Raises:
+            TaskNotFound: No task has this id.
+        """
         with self._lock:
             name = self._get(taskId)["name"]
             if not self.database.deleteTask(taskId):

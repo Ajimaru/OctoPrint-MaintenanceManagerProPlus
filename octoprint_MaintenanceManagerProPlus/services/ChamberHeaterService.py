@@ -15,6 +15,8 @@ from octoprint_MaintenanceManagerProPlus.utils.heatertime import isHeaterOn
 
 
 class ChamberHeaterService:
+    """Track the chamber heater's run time from Klipper or Panda Breath inputs."""
+
     # Inputs older than this many seconds count as unknown.
     STALE = 60.0
     PANDA_PLUGIN = "pandabreath"
@@ -48,6 +50,7 @@ class ChamberHeaterService:
         self._receiver = receiver
 
     def shutdown(self):
+        """Unregister the Panda Breath message receiver and stop tracking."""
         receiver, self._receiver = self._receiver, None
         if receiver is not None:
             try:
@@ -125,6 +128,7 @@ class ChamberHeaterService:
             self._bedActual = None
 
     def disconnected(self):
+        """The printer went away: forget what it reported, as on a new connection."""
         self.connected()
 
     # ~~ timer

@@ -1,3 +1,5 @@
+"""Database model of the maintenance tasks."""
+
 import datetime
 
 from peewee import (

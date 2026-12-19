@@ -16,6 +16,8 @@ DETECT_DELAYS = (2, 3, 5, 10, 10)
 
 
 class PrinterSetupService:
+    """Work out which counters apply to the printer from its profile and capabilities."""
+
     # Seconds to wait for the printer's own air filter counter in the settings dialog.
     PURIFIER_TIMEOUT = 3.0
 
@@ -44,6 +46,7 @@ class PrinterSetupService:
         self._serialFanIndices = set()
 
     def initialize(self):
+        """Load the stored printer setup from the database."""
         try:
             stored = self._database.loadPrinterSetup()
         except DatabaseUnavailable as error:
@@ -66,6 +69,7 @@ class PrinterSetupService:
     # ~~ settings
 
     def profile(self):
+        """Return the current printer profile, or an empty dict if it cannot be read."""
         try:
             return self._plugin._printer_profile_manager.get_current_or_default() or {}
         except Exception:
@@ -73,17 +77,21 @@ class PrinterSetupService:
             return {}
 
     def disabled(self):
+        """Return the counters the user disabled."""
         return setup.cleanDisabled(self._plugin._settings.get(["disabledCounters"]))
 
     def enabled(self):
+        """Return the counters the user enabled."""
         return setup.cleanEnabled(self._plugin._settings.get(["enabledCounters"]))
 
     def overrides(self):
+        """Return the user's overrides of the detected setup."""
         return setup.cleanOverrides(self._plugin._settings.get(["setupOverrides"]))
 
     # ~~ counters
 
     def facts(self):
+        """Return a copy of the detected printer facts."""
         with self._lock:
             return dict(self._facts)
 
@@ -139,6 +147,7 @@ class PrinterSetupService:
         return [fan for fan in self.fans() if FAN_PREFIX + fan["id"] in active]
 
     def airFilters(self):
+        """Return the configured air filters, or an empty list if they cannot be read."""
         try:
             return list(self._filters() or [])
         except Exception:

@@ -84,12 +84,14 @@ def fanToolCount(fans):
 
 
 def isFanList(value):
+    """Return whether the value is a list of fan dicts with string ids."""
     return isinstance(value, list) and all(
         isinstance(entry, dict) and isinstance(entry.get("id"), str) for entry in value
     )
 
 
 def isOn(speed):
+    """Return whether a fan speed is a finite number above zero."""
     return (
         isinstance(speed, numbers.Real)
         and not isinstance(speed, bool)
@@ -163,6 +165,7 @@ def parseFanCommand(line):
 
 
 def serialFanIndex(fanId):
+    """Return the fan index of a serial fan id, or None for other ids."""
     match = SERIAL_FAN.match(fanId or "")
     return int(match.group(1)) if match else None
 

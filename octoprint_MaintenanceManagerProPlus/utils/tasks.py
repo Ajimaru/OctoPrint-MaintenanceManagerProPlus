@@ -107,6 +107,7 @@ def extrusionIndex(key):
 
 
 def toolChangesIndex(key):
+    """Return the tool index of a tool changes counter key, or None."""
     return toolIndex(key, TOOL_CHANGES_PREFIX)
 
 
@@ -185,6 +186,7 @@ def triggerValues(counters):
 
 
 def isNumber(value):
+    """Return whether the value is a finite real number (booleans excluded)."""
     return (
         isinstance(value, numbers.Real)
         and not isinstance(value, bool)

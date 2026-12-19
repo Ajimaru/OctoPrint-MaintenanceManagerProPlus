@@ -19,6 +19,8 @@ from octoprint_MaintenanceManagerProPlus.utils.printersetup import (
 
 
 class FanService:
+    """Track fan run times from G-code, Klipper or the printer's reported fan speeds."""
+
     # Seconds between two reads; a fan's run time is exact to about this much.
     POLL_INTERVAL = 5.0
     MOONRAKER_TIMEOUT = 4.0
@@ -52,10 +54,12 @@ class FanService:
         self._timer = None
 
     def start(self):
+        """Start polling the fan speeds."""
         self._timer = RepeatedTimer(self.POLL_INTERVAL, self.poll, daemon=True)
         self._timer.start()
 
     def shutdown(self):
+        """Stop polling and report all fans as stopped."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -72,6 +76,7 @@ class FanService:
         self._emit({})
 
     def disconnected(self):
+        """The printer went away: all fans count as stopped, as on a new connection."""
         self.connected()
 
     def noteGCode(self, line):

@@ -63,6 +63,8 @@ class PartStateError(ValueError):
 
 
 class PartService:
+    """Keep the tracked parts (nozzles, belts, plates, ...) and their usage."""
+
     def __init__(
         self,
         plugin,
@@ -86,6 +88,7 @@ class PartService:
         self.loaded = False
 
     def initialize(self):
+        """Load the stored parts from the database."""
         with self._lock:
             try:
                 parts = self._database.loadParts()
@@ -107,6 +110,7 @@ class PartService:
             return [self._parts[partId] for partId in sorted(self._parts)]
 
     def get(self, partId):
+        """Return a part by id, or None if it does not exist."""
         with self._lock:
             return self._parts.get(int(partId))
 
@@ -124,11 +128,15 @@ class PartService:
         return {str(part["id"]): partValues(part, counters) for part in self.records()}
 
     def taskKeys(self, counters=None):
+        """Return the part counters a task may use: those of stocked and installed
+        parts.
+        """
         if counters is None:
             counters = self._tracking.getCounters()
         return partutils.taskKeys(self.records(), counters)
 
     def rateKeys(self):
+        """Map each installed part counter to the counter key of its place."""
         return partutils.rateKeys(self.records())
 
     def places(self, counters=None):

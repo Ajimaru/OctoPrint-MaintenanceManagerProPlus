@@ -21,6 +21,12 @@
     var CHAMBER_HEATER = "chamberHeater";
     var KLIPPER_PREFIX = "klipper:";
 
+    /**
+     * Return the text unchanged; fallback when no translation function is given.
+     *
+     * @param {string} text - Text.
+     * @returns {string} The same text.
+     */
     function identity(text) {
         return text;
     }
@@ -40,10 +46,22 @@
         });
     }
 
+    /**
+     * Return the value of an observable, or the value itself.
+     *
+     * @param {*} value - Observable or plain value.
+     * @returns {*} The value.
+     */
     function unwrap(value) {
         return typeof value === "function" ? value() : value;
     }
 
+    /**
+     * Return the translated labels of the setup property values.
+     *
+     * @param {Function} t - Translation function.
+     * @returns {Object} Labels by property and value.
+     */
     function valueLabels(t) {
         return {
             kinematics: {
@@ -68,6 +86,12 @@
         };
     }
 
+    /**
+     * Return the translated titles of the setup properties.
+     *
+     * @param {Function} t - Translation function.
+     * @returns {Object} Titles by property.
+     */
     function propertyTitles(t) {
         return {
             kinematics: t("Kinematics"),
@@ -91,6 +115,14 @@
         return {value: detected && detected.value ? detected.value : null, manual: false};
     }
 
+    /**
+     * Return the display text of where a setup value came from.
+     *
+     * @param {string} source - Source such as profile, printer, plugin or manual.
+     * @param {Object} data - Setup data, for the connector name.
+     * @param {Function} t - Translation function.
+     * @returns {string} Source text.
+     */
     function sourceText(source, data, t) {
         if (source === "profile") {
             return t("Printer profile");
@@ -108,6 +140,14 @@
     }
 
     // The value, with the model the printer named, if any.
+    /**
+     * Return the display text of a detected property value, with its detail.
+     *
+     * @param {string} name - Property name.
+     * @param {?Object} detected - Detected value and detail.
+     * @param {Object} labels - Value labels.
+     * @returns {?string} Text, or null if nothing was detected.
+     */
     function detectedText(name, detected, labels) {
         if (!detected || !detected.value) {
             return null;
@@ -151,6 +191,12 @@
         return String(value);
     }
 
+    /**
+     * Return the chamber entry of the setup parts.
+     *
+     * @param {Object} data - Setup data.
+     * @returns {?Object} The chamber part, or null.
+     */
     function chamberPart(data) {
         return (
             ((data && data.parts) || []).filter(function (part) {
@@ -339,6 +385,14 @@
 
     // Whether a counter is switched on: one that is on by default unless switched off
     // (disabled), one that is off by default only once switched on (enabled).
+    /**
+     * Check whether a counter is on, given the user's switches and its default.
+     *
+     * @param {Object} counter - Counter.
+     * @param {Array<string>} disabled - Keys switched off.
+     * @param {Array<string>} enabled - Keys switched on.
+     * @returns {boolean} True if the counter counts.
+     */
     function isSwitchedOn(counter, disabled, enabled) {
         if (counter.defaultOn === false) {
             return enabled.indexOf(counter.key) !== -1;
@@ -356,6 +410,12 @@
         "manual"
     ];
 
+    /**
+     * Return the translated labels of the counter sources.
+     *
+     * @param {Function} t - Translation function.
+     * @returns {Object} Labels by source.
+     */
     function sourceLabels(t) {
         return {
             fan: t("While a fan runs"),
@@ -397,6 +457,14 @@
         }
     }
 
+    /**
+     * Build the table row of a counter: state, notes and switch.
+     *
+     * @param {Object} counter - Counter.
+     * @param {Object} state - Disabled and enabled counter keys.
+     * @param {Object} options - Translation and label options.
+     * @returns {Object} Row.
+     */
     function counterRow(counter, state, options) {
         var t = options.t;
         var on =
@@ -480,9 +548,22 @@
         var overrides = state.overrides || {};
         var labels = valueLabels(t);
         var properties = data.properties || {};
+        /**
+         * Return the effective value of a property: the override, else the detected one.
+         *
+         * @param {string} name - Property name.
+         * @returns {Object} Effective value.
+         */
         var effective = function (name) {
             return effectiveValue(properties[name], overrides[name]);
         };
+        /**
+         * Return the source text of a property's effective value.
+         *
+         * @param {string} name - Property name.
+         * @param {Object} value - Effective value.
+         * @returns {string} Source text.
+         */
         var sourceOf = function (name, value) {
             if (value.manual) {
                 return sourceText("manual", data, t);
@@ -490,6 +571,13 @@
             var detected = properties[name] || {};
             return sourceText(detected.source, data, t);
         };
+        /**
+         * Return the detail of a property's effective value, if it was detected.
+         *
+         * @param {string} name - Property name.
+         * @param {Object} value - Effective value.
+         * @returns {string} Detail.
+         */
         var detailOf = function (name, value) {
             var detected = properties[name] || {};
             if (detected.value === value.value && detected.detail) {
@@ -525,6 +613,12 @@
             chamberInfo.override !== undefined &&
             overrides[CHAMBER_HEATER] !== chamberInfo.override;
 
+        /**
+         * Build the table row of a setup part.
+         *
+         * @param {Object} part - Setup part.
+         * @returns {Object} Row.
+         */
         var partRow = function (part) {
             var title = part.key;
             var detail = part.detail || "";
@@ -968,6 +1062,12 @@
         var t = options.gettext || identity;
         var self = {};
 
+        /**
+         * Return a plugin setting observable.
+         *
+         * @param {string} name - Setting name.
+         * @returns {?Function} The observable, or null.
+         */
         function setting(name) {
             var settings = options.settings();
             return settings && settings[name] ? settings[name] : null;
@@ -996,6 +1096,12 @@
             return result;
         });
 
+        /**
+         * Store a setup override in the settings.
+         *
+         * @param {string} name - Property name.
+         * @param {*} value - Override value.
+         */
         function writeOverride(name, value) {
             var stored = unwrap(setting("setupOverrides"));
             if (stored && typeof stored[name] === "function") {
@@ -1177,6 +1283,11 @@
         });
         self.filterEditor = editor;
 
+        /**
+         * Fill the air filter editor and open it.
+         *
+         * @param {Object} values - Filter values; without id for a new filter.
+         */
         function openEditor(values) {
             editor.id(values.id === undefined ? null : values.id);
             editor.current = {
@@ -1235,10 +1346,18 @@
             }
         };
 
+        /** Close the air filter editor without saving. */
         self.cancelFilter = function () {
             editor.open(false);
         };
 
+        /**
+         * Return the error messages of a failed request.
+         *
+         * @param {Object} jqXHR - Failed request.
+         * @param {string} fallback - Message used when the response has none.
+         * @returns {Array<string>} Error messages.
+         */
         function requestFailed(jqXHR, fallback) {
             var body = jqXHR && jqXHR.responseJSON;
             return body && Array.isArray(body.errors) && body.errors.length
@@ -1311,6 +1430,7 @@
                 return;
             }
             var filter = counter.filter;
+            /** Delete the filter after confirmation and apply the response. */
             var proceed = function () {
                 options.deleteFilter(filter.id).then(
                     function (response) {
@@ -1353,6 +1473,11 @@
             }
         };
 
+        /**
+         * Run a setup request and show its result.
+         *
+         * @param {?Function} request - Function returning the request promise.
+         */
         function load(request) {
             if (!request) {
                 return;

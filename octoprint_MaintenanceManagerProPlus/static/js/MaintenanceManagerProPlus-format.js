@@ -12,6 +12,13 @@
     var formats = {};
 
     // OctoPrint locales use "_" ("zh_TW"), Intl expects "-".
+    /**
+     * Return a cached number format with a fixed number of decimals.
+     *
+     * @param {string} [locale] - Locale tag; underscores are allowed.
+     * @param {number} digits - Number of decimals.
+     * @returns {Intl.NumberFormat} The format.
+     */
     function numberFormat(locale, digits) {
         var options = {minimumFractionDigits: digits, maximumFractionDigits: digits};
         var tag = locale ? String(locale).replace(/_/g, "-") : undefined;
@@ -27,6 +34,12 @@
     }
 
     // Two significant digits, for small amounts per day.
+    /**
+     * Return a cached number format with at most two significant digits.
+     *
+     * @param {string} [locale] - Locale tag; underscores are allowed.
+     * @returns {Intl.NumberFormat} The format.
+     */
     function significantFormat(locale) {
         var tag = locale ? String(locale).replace(/_/g, "-") : undefined;
         var key = tag + "|sig";
@@ -41,6 +54,12 @@
         return formats[key];
     }
 
+    /**
+     * Check for a finite number.
+     *
+     * @param {*} value - Value to check.
+     * @returns {boolean} True for a finite number.
+     */
     function isNumber(value) {
         return typeof value === "number" && isFinite(value);
     }
@@ -80,6 +99,12 @@
         return numberFormat(locale, spec.digits).format(value / spec.factor) + " " + unit;
     }
 
+    /**
+     * Pad a number below ten with a leading zero.
+     *
+     * @param {number} value - Number to pad.
+     * @returns {string} Two-digit number.
+     */
     function pad(value) {
         return (value < 10 ? "0" : "") + value;
     }
@@ -154,11 +179,24 @@
     }
 
     // Number of an OctoPrint tool heater ("tool2" -> 2), null for other names.
+    /**
+     * Return the index of a `toolN` heater name.
+     *
+     * @param {string} name - Heater name.
+     * @returns {?number} Tool index, or null for other heaters.
+     */
     function toolIndex(name) {
         var match = /^tool(\d+)$/.exec(name);
         return match ? parseInt(match[1], 10) : null;
     }
 
+    /**
+     * Check whether a heater name is in a heater map.
+     *
+     * @param {Object} heaters - Heaters by name.
+     * @param {string} name - Heater name.
+     * @returns {boolean} True if the heater exists.
+     */
     function hasHeater(heaters, name) {
         return Object.prototype.hasOwnProperty.call(heaters, name);
     }
@@ -215,6 +253,13 @@
     }
 
     // Head number of a per-head key ("extrusion:tool2" -> 2), null for other keys.
+    /**
+     * Return the tool head index of a per-head counter key.
+     *
+     * @param {string} key - Counter key.
+     * @param {string} prefix - Prefix of the per-head counter.
+     * @returns {?number} Head index, or null if the key does not match.
+     */
     function headIndex(key, prefix) {
         var text = String(key);
         if (text.indexOf(prefix) !== 0) {
@@ -232,25 +277,60 @@
         return index ? index : null;
     }
 
+    /**
+     * Return the tool head index of a tool changes counter key.
+     *
+     * @param {string} key - Counter key.
+     * @returns {?number} Head index, or null.
+     */
     function toolChangesIndex(key) {
         return headIndex(key, TOOL_CHANGES_PREFIX);
     }
 
+    /**
+     * Return the extrusion counter key of a tool head.
+     *
+     * @param {number} index - Head index.
+     * @returns {string} Counter key.
+     */
     function extrusionKey(index) {
         return index === 0 ? "extrusion" : EXTRUSION_PREFIX + "tool" + index;
     }
 
+    /**
+     * Return the tool changes counter key of a tool head.
+     *
+     * @param {number} index - Head index.
+     * @returns {string} Counter key.
+     */
     function toolChangesKey(index) {
         return TOOL_CHANGES_PREFIX + "tool" + index;
     }
 
     // Numbered from 1 when there are several heads or it is not the first one.
+    /**
+     * Append a 1-based number to a label when there are several heads.
+     *
+     * @param {string} label - Base label.
+     * @param {number} index - Head index.
+     * @param {number} count - Number of heads.
+     * @returns {string} Label, numbered if needed.
+     */
     function numbered(label, index, count) {
         return count > 1 || index > 0 ? label + " " + (index + 1) : label;
     }
 
     // The heads a per-head counter is shown for: those counted (active), else those
     // with a value. Tool changes exist only between several heads.
+    /**
+     * Return the head indices to show: the active ones, else those with values.
+     *
+     * @param {Array} values - Per-head values.
+     * @param {?Array<string>} active - Active counter keys, or null for all.
+     * @param {Function} indexOf - Maps a counter key to a head index or null.
+     * @param {number} minimum - Number of heads shown at least.
+     * @returns {Array<number>} Head indices.
+     */
     function headIndices(values, active, indexOf, minimum) {
         var indices = [];
         if (Array.isArray(active)) {
@@ -305,6 +385,13 @@
 
     // The motor ids to show: the counted ones (active) or, without a setup, those the
     // counters know.
+    /**
+     * Return the motor ids to show: the active ones, else those with travel.
+     *
+     * @param {Object} counters - Counter values.
+     * @param {?Array<string>} active - Active counter keys, or null for all.
+     * @returns {Array<string>} Motor ids.
+     */
     function motorIds(counters, active) {
         var ids = {};
         if (Array.isArray(active)) {
@@ -328,6 +415,13 @@
 
     // The fans of the printer setup (labels.fans) in their order, then fans that only
     // the counters know.
+    /**
+     * Return the labelled fans plus fans that only appear in the counters.
+     *
+     * @param {Object} counters - Counter values.
+     * @param {Object} labels - Labels with a `fans` list.
+     * @returns {Array<Object>} Fans with id and label.
+     */
     function fanList(counters, labels) {
         var fans = Array.isArray(labels.fans) ? labels.fans.slice() : [];
         var known = {};
@@ -346,6 +440,13 @@
 
     // The air filters (labels.filters) in their order, then filters that only the
     // counters know.
+    /**
+     * Return the labelled air filters plus filters that only appear in the counters.
+     *
+     * @param {Object} counters - Counter values.
+     * @param {Object} labels - Labels with a `filters` list.
+     * @returns {Array<Object>} Air filters.
+     */
     function filterList(counters, labels) {
         var filters = Array.isArray(labels.filters) ? labels.filters.slice() : [];
         var known = {};
@@ -380,15 +481,35 @@
     // unless the first one is the only one. Fans (labels.fans), motors and the tool
     // and filament changes are only listed with withFans (the counter table); air
     // filters everywhere.
+    /**
+     * Build the specs of all counters to show: key, label, kind and value getter.
+     *
+     * @param {Object} counters - Counter values.
+     * @param {Object} labels - Translated labels.
+     * @param {?Array<string>} active - Active counter keys, or null for all.
+     * @param {boolean} withFans - Whether to include the fans.
+     * @returns {Array<Object>} Counter specs.
+     */
     function counterSpecs(counters, labels, active, withFans) {
         var heaters = {};
         Object.keys(counters.heaterTime || {}).forEach(function (name) {
             heaters[name] = true;
         });
+        /**
+         * Count every counter while no active list is given.
+         *
+         * @returns {boolean} Always true.
+         */
         var counted = function () {
             return true;
         };
         if (Array.isArray(active)) {
+            /**
+             * Check whether a counter is in the active list.
+             *
+             * @param {string} key - Counter key.
+             * @returns {boolean} True if the counter is active.
+             */
             counted = function (key) {
                 return active.indexOf(key) !== -1;
             };
@@ -398,11 +519,23 @@
                 }
             });
         }
+        /**
+         * Return a getter for the on-time of a heater.
+         *
+         * @param {string} name - Heater name.
+         * @returns {Function} Getter that takes the counter values.
+         */
         var heater = function (name) {
             return function (values) {
                 return (values.heaterTime || {})[name];
             };
         };
+        /**
+         * Return a getter for a counter field.
+         *
+         * @param {string} name - Field name.
+         * @returns {Function} Getter that takes the counter values.
+         */
         var field = function (name) {
             return function (values) {
                 return values[name];
@@ -572,11 +705,26 @@
         });
     }
 
+    /**
+     * Format a count without decimals.
+     *
+     * @param {number} value - Count; rounded down.
+     * @param {string} [locale] - Locale tag.
+     * @returns {string} Formatted count.
+     */
     function formatCount(value, locale) {
         return numberFormat(locale, 0).format(Math.floor(value));
     }
 
     // options.units holds the picked units; an automatic time is "dhms" or "hms".
+    /**
+     * Format a counter value according to its spec kind (count, time, length, ...).
+     *
+     * @param {Object} spec - Counter spec.
+     * @param {number} value - Counter value.
+     * @param {Object} options - Formatting options such as `locale` and units.
+     * @returns {string} Formatted value.
+     */
     function specText(spec, value, options) {
         if (spec.kind === "count") {
             return formatCount(value, options.locale);
@@ -595,6 +743,12 @@
     // What a table row knows of its air filter: id, whether it is switched by hand
     // (true or false, null for other sources) and whether it runs. Every row has the
     // fields, as the bindings read them all.
+    /**
+     * Return the air filter fields of a counter spec for the UI.
+     *
+     * @param {Object} spec - Counter spec.
+     * @returns {Object} `filterId`, `manual` and `running`.
+     */
     function filterFields(spec) {
         var entry = spec.filter;
         return {
@@ -663,6 +817,16 @@
     function counterColumns(counters, trips, options) {
         var texts = options.texts;
         // text names the date with %(date)s; without a timestamp it stands alone or is "".
+        /**
+         * Build a column of the counter table header.
+         *
+         * @param {string} key - Counter key.
+         * @param {string} title - Column title.
+         * @param {string} text - Detail text; may contain a `%(date)s` placeholder.
+         * @param {?number} timestamp - Date shown in the detail, if any.
+         * @param {boolean} resettable - Whether the counter can be reset.
+         * @returns {Object} Column data.
+         */
         var column = function (key, title, text, timestamp, resettable) {
             return {
                 key: key,
@@ -760,6 +924,13 @@
     // as they are.
     var TASK_UNITS = {time: "h", distance: "m", extrusion: "m"};
 
+    /**
+     * Return the display factor and unit of a measure.
+     *
+     * @param {string} measure - Measure such as time or length.
+     * @param {Object} units - Unit preferences.
+     * @returns {{factor: number, unit: string}} Factor and unit.
+     */
     function measureUnit(measure, units) {
         if (!Object.prototype.hasOwnProperty.call(TASK_UNITS, measure)) {
             return {factor: 1, unit: "×"};
@@ -776,6 +947,13 @@
         return (available || []).indexOf(POWER_ON) !== -1 ? POWER_ON : "";
     }
 
+    /**
+     * Return the display factor and unit of a counter used by a task.
+     *
+     * @param {string} key - Counter key.
+     * @param {Object} units - Unit preferences.
+     * @returns {{factor: number, unit: string}} Factor and unit.
+     */
     function taskUnit(key, units) {
         return measureUnit(counterMeasure(key), units);
     }
@@ -922,6 +1100,15 @@
 
     // One decimal below 10, only where it is not zero; used amounts are rounded down,
     // so a part never reads full before it is due.
+    /**
+     * Format an amount with a unit: one decimal below 10, else none.
+     *
+     * @param {number} value - Amount.
+     * @param {string} unit - Unit suffix.
+     * @param {string} [locale] - Locale tag.
+     * @param {boolean} roundDown - Round down instead of to the nearest value.
+     * @returns {string} Formatted amount, or "-" if it is not a number.
+     */
     function formatAmount(value, unit, locale, roundDown) {
         if (!isNumber(value)) {
             return "-";
@@ -938,6 +1125,14 @@
     }
 
     // An interval as entered: up to two decimals, trailing zeros dropped.
+    /**
+     * Format an interval as entered: up to two decimals, trailing zeros dropped.
+     *
+     * @param {number} value - Interval.
+     * @param {string} unit - Unit suffix.
+     * @param {string} [locale] - Locale tag.
+     * @returns {string} Formatted interval, or "-" if it is not a number.
+     */
     function formatInterval(value, unit, locale) {
         if (!isNumber(value)) {
             return "-";
@@ -1018,12 +1213,24 @@
         }).length;
     }
 
+    /**
+     * Check whether a task is completed.
+     *
+     * @param {Object} task - Task.
+     * @returns {boolean} True if completed.
+     */
     function isCompleted(task) {
         return Boolean(task && task.completed);
     }
 
     // ~~ alerts
 
+    /**
+     * Return the alert status of a task.
+     *
+     * @param {Object} task - Task.
+     * @returns {?string} "soon" or "due", or null if the task does not alert.
+     */
     function alertStatus(task) {
         var status = task && task.state && task.state.status;
         if (!task || isCompleted(task) || task.alerts === false) {
@@ -1032,6 +1239,13 @@
         return status === "soon" || status === "due" ? status : null;
     }
 
+    /**
+     * Compare two items by name, for sorting.
+     *
+     * @param {Object} a - First item.
+     * @param {Object} b - Second item.
+     * @returns {number} Sort order.
+     */
     function byName(a, b) {
         return String(a.name).localeCompare(String(b.name));
     }
@@ -1227,9 +1441,23 @@
     }
 
     // Every distinct text a field of the parts holds, sorted, for suggestions.
+    /**
+     * Collect distinct values of a part field from tasks, log entries and parts.
+     *
+     * @param {string} field - Part field such as name or ref.
+     * @param {Array} tasks - Tasks.
+     * @param {Array} entries - Log entries.
+     * @param {Array} tracked - Tracked parts.
+     * @returns {Array<string>} Suggestions.
+     */
     function partSuggestions(field, tasks, entries, tracked) {
         var seen = {};
         var values = [];
+        /**
+         * Add a value once, ignoring case and blanks.
+         *
+         * @param {*} value - Value to add.
+         */
         var add = function (value) {
             var text = String(value || "").trim();
             if (text && !seen[text.toLowerCase()]) {
@@ -1272,6 +1500,11 @@
             return "";
         }
         var found = "";
+        /**
+         * Take the reference of the first part whose name matches.
+         *
+         * @param {Object} part - Part to check.
+         */
         var look = function (part) {
             var ref = String(part.ref || "").trim();
             if (
@@ -1378,6 +1611,13 @@
         );
     }
 
+    /**
+     * Return the label of a part metric.
+     *
+     * @param {string} metric - Metric key.
+     * @param {Object} labels - Labels with a `metrics` map.
+     * @returns {string} Label, or the key if there is none.
+     */
     function metricLabel(metric, labels) {
         var metrics = (labels && labels.metrics) || {};
         return metrics[metric] || metric;
@@ -1928,6 +2168,12 @@
     function scheduleEntries(data, today) {
         var days = {};
         var todayKey = dateInputValue(today);
+        /**
+         * Add an entry to a day.
+         *
+         * @param {string} key - Day key.
+         * @param {Object} entry - Schedule entry.
+         */
         var add = function (key, entry) {
             (days[key] = days[key] || []).push(entry);
         };
@@ -1972,6 +2218,15 @@
 
     // An amount per day of a trigger counter in the picked unit; times picked
     // automatically below an hour in minutes. Small amounts keep two digits.
+    /**
+     * Format a counter's average use per day; short times in minutes.
+     *
+     * @param {string} key - Counter key.
+     * @param {number} value - Use per day.
+     * @param {string} [locale] - Locale tag.
+     * @param {Object} units - Unit preferences.
+     * @returns {string} Formatted amount.
+     */
     function perDayAmount(key, value, locale, units) {
         var measure = counterMeasure(key);
         var picked = taskUnit(key, units);
@@ -2036,6 +2291,13 @@
         return date || "YYYY-MM-DD";
     }
 
+    /**
+     * Format a progress fraction as whole percent.
+     *
+     * @param {number} progress - Progress from 0 to 1.
+     * @param {string} [locale] - Locale tag.
+     * @returns {string} Formatted percent, or "-".
+     */
     function reportPercent(progress, locale) {
         if (!isNumber(progress)) {
             return "-";

@@ -1,3 +1,9 @@
+"""OctoPrint-MaintenanceManagerProPlus: track printer wear and plan maintenance.
+
+Counts print time, travel, heater and fan time, filament and more, keeps
+maintenance tasks, parts, guides and a log in a database and reports via MQTT.
+"""
+
 import json
 import logging
 import os
@@ -119,7 +125,10 @@ class MaintenanceManagerProPlusPlugin(
     octoprint.plugin.TemplatePlugin,
     octoprint.plugin.EventHandlerPlugin,
 ):
+    """OctoPrint plugin that tracks printer usage and manages maintenance."""
+
     def is_template_autoescaped(self):
+        """Enable autoescaping for the plugin's templates."""
         return True
 
     def __init__(self):
@@ -155,6 +164,9 @@ class MaintenanceManagerProPlusPlugin(
         self._databaseCopyResult = None
 
     def initialize(self):
+        """Open the database and create the services once OctoPrint has injected
+        everything.
+        """
         self._instanceName = self._resolveInstanceName()
         self._migrateTimeFormat()
         self.databaseManager = self._createDatabaseManager()
@@ -422,6 +434,7 @@ class MaintenanceManagerProPlusPlugin(
         }
 
     def push_database_status(self):
+        """Send the database status to the browser clients, if there is one."""
         payload = self.databaseStatusPayload()
         if payload is None:
             return
@@ -528,6 +541,9 @@ class MaintenanceManagerProPlusPlugin(
         return partService.mqttInfo(counters)
 
     def partsLoaded(self):
+        """Return whether the tracked parts are loaded (True while there is no part
+        service).
+        """
         partService = getattr(self, "partService", None)
         return partService is None or partService.loaded
 
@@ -605,6 +621,7 @@ class MaintenanceManagerProPlusPlugin(
         return self.maintenanceModePayload(service.state())
 
     def maintenanceModeActive(self):
+        """Return whether the maintenance mode is on."""
         service = getattr(self, "maintenanceModeService", None)
         return service is not None and service.active
 
@@ -755,6 +772,7 @@ class MaintenanceManagerProPlusPlugin(
         return flask.make_response(flask.jsonify({"error": message}), 409)
 
     def get_custom_events(self, *args, **kwargs):
+        """Register the plugin's custom events (maintenance mode, job report)."""
         return [MAINTENANCE_MODE_EVENT, JOB_REPORT_EVENT]
 
     def on_counters_changed(self, active):
@@ -832,6 +850,7 @@ class MaintenanceManagerProPlusPlugin(
         return legacyTopics
 
     def on_after_startup(self):
+        """Register the temperature listener and start the services after startup."""
         self._logger.info(
             "************************************ MaintenanceManagerProPlus starting "
             "************************************"
@@ -860,6 +879,7 @@ class MaintenanceManagerProPlusPlugin(
             self.setupService.detectSoon()
 
     def on_shutdown(self):
+        """Stop the listeners and services and save the counters before shutdown."""
         self._printer.unregister_callback(self.temperatureListener)
         if self.fanService is not None:
             self.fanService.shutdown()
@@ -877,6 +897,7 @@ class MaintenanceManagerProPlusPlugin(
         self.databaseManager.close()
 
     def get_sorting_key(self, context=None):
+        """Shut down before OctoPrint-MQTT, so the offline status still goes out."""
         # Before OctoPrint-MQTT disconnects, so the offline status still goes out.
         if context == "ShutdownPlugin.on_shutdown":
             return 1
@@ -984,6 +1005,7 @@ class MaintenanceManagerProPlusPlugin(
         )
 
     def on_event(self, event, payload):
+        """Forward OctoPrint events to the services that track or react to them."""
         if event == Events.CONNECTED:
             if self.airFilterService is not None:
                 self.airFilterService.connected()
@@ -1136,6 +1158,7 @@ class MaintenanceManagerProPlusPlugin(
         )
 
     def capabilityReportHook(self, comm_instance, capabilities, *args, **kwargs):
+        """Firmware capability hook: pass the M115 capabilities to the printer setup."""
         # Serial only: what the firmware's M115 answer says it supports.
         setupService = getattr(self, "setupService", None)
         if setupService is not None:
@@ -1143,12 +1166,14 @@ class MaintenanceManagerProPlusPlugin(
 
     # eval g-code (comm.sending_thread)
     def sentGCodeHook(self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs):
+        """G-code sent hook: count travel from the command and track fan commands."""
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
         if self.fanService is not None:
             self.fanService.noteGCode(cmd)
 
     ##~~ Permissions hook
     def get_additional_permissions(self, *args, **kwargs):
+        """Register the plugin's manage permission."""
         return [
             {
                 "key": "MANAGE",
@@ -1166,6 +1191,7 @@ class MaintenanceManagerProPlusPlugin(
 
     ##~~ SettingsPlugin mixin
     def get_settings_defaults(self):
+        """Return the default plugin settings."""
         return dict(
             installed_version=self._plugin_version,
             # MQTT via the OctoPrint-MQTT plugin, which holds the broker connection.
@@ -1225,9 +1251,13 @@ class MaintenanceManagerProPlusPlugin(
         )
 
     def get_settings_restricted_paths(self):
+        """Restrict the database password to admins."""
         return {"admin": [["databasePassword"]]}
 
     def on_settings_save(self, data):
+        """Save the settings and apply them; database changes take effect after a
+        restart.
+        """
         if isinstance(data, dict) and isinstance(data.get("instanceName"), str):
             data["instanceName"] = data["instanceName"].strip()
         octoprint.plugin.SettingsPlugin.on_settings_save(self, data)
@@ -1252,6 +1282,7 @@ class MaintenanceManagerProPlusPlugin(
 
     ## ~~ TemplatePlugin mixin
     def get_template_configs(self):
+        """Register the navbar, tab and settings templates."""
         return [
             dict(type="navbar", custom_bindings=True, classes=["dropdown"]),
             dict(type="tab", name=gettext("Maintenance"), custom_bindings=True),
@@ -1259,6 +1290,7 @@ class MaintenanceManagerProPlusPlugin(
         ]
 
     def get_template_vars(self):
+        """Expose MQTT defaults and limits to the templates."""
         return {
             "mqttDefaultTopic": DEFAULT_TOPIC,
             "mqttDefaultPrefix": DEFAULT_PREFIX,
@@ -1268,6 +1300,7 @@ class MaintenanceManagerProPlusPlugin(
 
     ##~~ AssetPlugin mixin
     def get_assets(self):
+        """Return the plugin's JavaScript and CSS assets."""
         return {
             "js": [
                 "js/quill.min.js",
@@ -1286,6 +1319,7 @@ class MaintenanceManagerProPlusPlugin(
 
     ##~~ Softwareupdate hook
     def get_update_information(self):
+        """Provide the softwareupdate check configuration for this plugin."""
         # Define the configuration for your plugin to use with the Software Update Plugin
         # here. See
         # https://docs.octoprint.org/en/master/bundledplugins/softwareupdate.html for

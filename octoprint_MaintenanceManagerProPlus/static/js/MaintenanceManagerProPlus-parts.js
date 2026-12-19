@@ -17,6 +17,12 @@
     // Pieces installed in one go; the server takes no more.
     var MORE_PIECES_MAX = 19;
 
+    /**
+     * Return the text unchanged; fallback when no translation function is given.
+     *
+     * @param {string} text - Text.
+     * @returns {string} The same text.
+     */
     function identity(text) {
         return text;
     }
@@ -28,6 +34,13 @@
         });
     }
 
+    /**
+     * Fill `%(name)s` placeholders of a template with values.
+     *
+     * @param {string} template - Template text.
+     * @param {Object} values - Values by placeholder name.
+     * @returns {string} Filled text; unknown placeholders stay.
+     */
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -112,6 +125,12 @@
         return same ? same.id : null;
     }
 
+    /**
+     * Check whether a part is a build plate.
+     *
+     * @param {Object} part - Part.
+     * @returns {boolean} True if the part has bed types.
+     */
     function isPlate(part) {
         return Boolean(part && part.bedTypes && part.bedTypes.length);
     }
@@ -150,6 +169,12 @@
         return isToolHead(first) && free.length ? free[0] : first;
     }
 
+    /**
+     * Check whether a place is a tool head (`toolN`).
+     *
+     * @param {string} place - Place key.
+     * @returns {boolean} True for a tool head.
+     */
     function isToolHead(place) {
         return /^tool\d+$/.test(String(place));
     }
@@ -240,16 +265,32 @@
             return format.placeToolCount(self.places());
         });
 
+        /**
+         * Return the translated labels.
+         *
+         * @returns {Object} Labels.
+         */
         function labels() {
             return options.labels();
         }
 
+        /**
+         * Return the configured currency, or an empty string.
+         *
+         * @returns {string} Currency.
+         */
         function currency() {
             return options.currency ? options.currency() : "";
         }
 
         self.currency = ko.pureComputed(currency);
 
+        /**
+         * Return the display label of a place.
+         *
+         * @param {string} place - Place key.
+         * @returns {string} Label.
+         */
         self.placeText = function (place) {
             return format.placeLabel(place, labels(), self.tools());
         };
@@ -283,6 +324,11 @@
             return format.groupPartRows(self.rows(), self.openGroups());
         });
 
+        /**
+         * Open or close a group of parts in the table.
+         *
+         * @param {Object} row - Group row.
+         */
         self.toggleGroup = function (row) {
             var next = Object.assign({}, self.openGroups());
             if (next[row.key]) {
@@ -301,10 +347,21 @@
         // Part ids whose install history is open; kept while the parts reload.
         self.expanded = ko.observable({});
 
+        /**
+         * Check whether a part's history is shown.
+         *
+         * @param {Object} row - Part row.
+         * @returns {boolean} True if expanded.
+         */
         self.isExpanded = function (row) {
             return Boolean(self.expanded()[String(row.id)]);
         };
 
+        /**
+         * Show or hide a part's history.
+         *
+         * @param {Object} row - Part row.
+         */
         self.toggleHistory = function (row) {
             var next = Object.assign({}, self.expanded());
             if (next[String(row.id)]) {
@@ -338,6 +395,12 @@
             });
         });
 
+        /**
+         * Return a part by id.
+         *
+         * @param {number|string} id - Part id.
+         * @returns {?Object} The part, or null.
+         */
         self.find = function (id) {
             return (
                 self.parts().filter(function (part) {
@@ -346,6 +409,11 @@
             );
         };
 
+        /**
+         * Take parts, places and known bed types from a server response.
+         *
+         * @param {Object} data - Response with the parts.
+         */
         self.apply = function (data) {
             if (!data) {
                 return;
@@ -364,16 +432,27 @@
             }
         };
 
+        /**
+         * Take the live metrics of the installed parts.
+         *
+         * @param {Object} metrics - Metrics by part.
+         */
         self.applyLive = function (metrics) {
             if (metrics && typeof metrics === "object") {
                 self.live(metrics);
             }
         };
 
+        /**
+         * Load the parts from the server.
+         *
+         * @returns {Promise} Resolves once the parts are applied.
+         */
         self.load = function () {
             return options.api.list().then(self.apply);
         };
 
+        /** Forget the loaded parts and live metrics. */
         self.clear = function () {
             self.parts([]);
             self.live({});
@@ -381,6 +460,16 @@
         };
 
         // state holds a dialog's saving and errors; without one an error is notified.
+        /**
+         * Run a part request: show saving state, apply the result, close the dialog.
+         *
+         * On failure the errors go to the dialog state, else to a notification.
+         *
+         * @param {Promise} promise - The API request.
+         * @param {?Object} state - Dialog state with `saving` and `errors`.
+         * @param {?string} modal - Dialog to close on success.
+         * @returns {Promise} The request.
+         */
         function request(promise, state, modal) {
             if (state) {
                 state.saving(true);
@@ -498,6 +587,11 @@
         });
 
         // The pieces as a number, null when it is none that can be saved.
+        /**
+         * Return the number of pieces entered in the editor, if it is in range.
+         *
+         * @returns {?number} Pieces, or null if invalid.
+         */
         function piecesWanted() {
             var editor = self.editor;
             var text = String(editor.pieces()).trim();
@@ -507,6 +601,11 @@
         }
 
         // One place for each further piece; those picked stay unless restart is set.
+        /**
+         * Offer one place for each further piece; picked ones stay unless `restart`.
+         *
+         * @param {boolean} restart - Start the list over.
+         */
         function fillPlaces(restart) {
             var editor = self.editor;
             var count = piecesWanted();
@@ -558,6 +657,13 @@
         var fillingSpares = false;
 
         // Fills in the spares there are of a kind of part; a typed number stays.
+        /**
+         * Show the number of spares of a part's kind in the editor.
+         *
+         * The field is locked when the spares are spread over several entries.
+         *
+         * @param {Object} part - Part.
+         */
         function showSpares(part) {
             var found = format.sparesOf(self.parts(), part);
             var locked = found.entries.length > 1;
@@ -602,6 +708,11 @@
             return id === null ? "" : "; mmpp_plate = #" + id;
         });
 
+        /**
+         * Open the part editor for a part, or for a new part.
+         *
+         * @param {?Object} row - Part row, or null for a new part.
+         */
         self.showEditor = function (row) {
             openEditor(row ? row.part || row : null, false);
         };
@@ -612,6 +723,12 @@
             openEditor(row.part || row, true);
         };
 
+        /**
+         * Fill the part editor and open it.
+         *
+         * @param {?Object} part - Part to edit or copy, or null for a new part.
+         * @param {boolean} copy - Create a copy instead of editing.
+         */
         function openEditor(part, copy) {
             var editor = self.editor;
             var today = options.dateInput(new Date());
@@ -668,6 +785,11 @@
 
         // The part's expected life, else the interval of a task on it as a suggestion,
         // else empty on the metric that wears the part most.
+        /**
+         * Show a part's lifetime in the editor: its own, else the one of its task.
+         *
+         * @param {?Object} part - Part.
+         */
         function showLife(part) {
             var editor = self.editor;
             var life = null;
@@ -691,6 +813,11 @@
                     : null;
         }
 
+        /**
+         * Return the lifetime fields to send; an unchanged value is sent as loaded.
+         *
+         * @returns {Object} `lifetime` and `lifetimeMetric`.
+         */
         function lifeRequest() {
             var editor = self.editor;
             var metric = editor.lifetimeMetric();
@@ -713,6 +840,11 @@
             }
         };
 
+        /**
+         * Build the request body from the part editor.
+         *
+         * @returns {Object} Part fields.
+         */
         self.editorRequest = function () {
             var editor = self.editor;
             var note = options.notes
@@ -775,17 +907,37 @@
         };
 
         // A whole number; anything else goes as typed, the server names the error.
+        /**
+         * Return a whole number as number, anything else as text for the server to
+         * reject.
+         *
+         * @param {string} text - Entered text.
+         * @returns {number|string} Value to send.
+         */
         function countRequest(text) {
             return /^\d+$/.test(text) ? Number(text) : text;
         }
 
         // A price as a number; text that is none goes as typed, the server names it.
+        /**
+         * Return a parsed price, or the text if it cannot be parsed.
+         *
+         * @param {string} text - Entered text.
+         * @returns {?number|string} Value to send.
+         */
         function moneyRequest(text) {
             var value = format.parseMoney(text);
             return typeof value === "number" && isNaN(value) ? String(text) : value;
         }
 
         // Shows a date field that is filled in part, which would be saved as empty.
+        /**
+         * Show a date error in the dialog, if there is one.
+         *
+         * @param {Object} state - Dialog state.
+         * @param {string} modal - Dialog id.
+         * @returns {boolean} True if a date is invalid.
+         */
         function hasBadDate(state, modal) {
             var message = options.dateError ? options.dateError(modal) : "";
             if (message) {
@@ -794,6 +946,11 @@
             return Boolean(message);
         }
 
+        /**
+         * Save the part from the editor.
+         *
+         * @returns {?Promise} The request, or null if the input is invalid.
+         */
         self.saveEditor = function () {
             if (hasBadDate(self.editor, self.EDITOR)) {
                 return null;
@@ -888,6 +1045,14 @@
             self.install.moveTasks(value === RETIRED);
         });
 
+        /**
+         * Fill the install dialog and open it.
+         *
+         * @param {?number} partId - Part to install.
+         * @param {string} place - Place to install it at.
+         * @param {?Object} replaces - Part it replaces, if any.
+         * @param {boolean} pickPart - Whether the user picks the part.
+         */
         function openInstall(partId, place, replaces, pickPart) {
             var install = self.install;
             install.pickPart(pickPart);
@@ -950,6 +1115,11 @@
             );
         };
 
+        /**
+         * Build the request body from the install dialog.
+         *
+         * @returns {Object} Install fields.
+         */
         self.installRequest = function () {
             var install = self.install;
             var replaces = install.replaces();
@@ -971,6 +1141,11 @@
             return data;
         };
 
+        /**
+         * Install the part from the install dialog.
+         *
+         * @returns {?Promise} The request, or null if the input is invalid.
+         */
         self.saveInstall = function () {
             if (self.install.partId() === null) {
                 self.install.errors([t("Add a spare part first.")]);
@@ -1003,6 +1178,11 @@
             return part ? fill(t("Remove %(part)s"), {part: format.partTitle(part)}) : "";
         });
 
+        /**
+         * Open the remove dialog for a part.
+         *
+         * @param {Object} row - Part row.
+         */
         self.showRemove = function (row) {
             var part = row.part || row;
             self.removal.partId(part.id);
@@ -1012,6 +1192,11 @@
             options.modal(self.REMOVE, "show");
         };
 
+        /**
+         * Remove the part as chosen in the remove dialog.
+         *
+         * @returns {Promise} The request.
+         */
         self.saveRemove = function () {
             return request(
                 options.api.take(self.removal.partId(), {to: self.removal.to()}),
@@ -1021,16 +1206,33 @@
         };
 
         // Retiring a spare or bringing a retired part back needs no dialog.
+        /**
+         * Retire a part.
+         *
+         * @param {Object} row - Part row.
+         * @returns {Promise} The request.
+         */
         self.retire = function (row) {
             var part = row.part || row;
             return request(options.api.take(part.id, {to: RETIRED}), null, null);
         };
 
+        /**
+         * Put a part back into stock.
+         *
+         * @param {Object} row - Part row.
+         * @returns {Promise} The request.
+         */
         self.restock = function (row) {
             var part = row.part || row;
             return request(options.api.take(part.id, {to: STOCK}), null, null);
         };
 
+        /**
+         * Ask for confirmation and delete a part.
+         *
+         * @param {Object} row - Part row.
+         */
         self.deletePart = function (row) {
             var part = row.part || row;
             options.confirm({

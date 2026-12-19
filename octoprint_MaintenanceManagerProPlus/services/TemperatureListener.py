@@ -9,6 +9,8 @@ from octoprint.printer import PrinterCallback
 
 
 class TemperatureListener(PrinterCallback):
+    """Printer callback that counts heater time and passes temperatures on."""
+
     def __init__(self, trackingService, heaters=lambda: None, listeners=(), logger=None):
         """heaters returns the names to count, or None for every reported heater;
         listeners get every update as reported (hotend fans, air filters)."""
@@ -18,6 +20,7 @@ class TemperatureListener(PrinterCallback):
         self._logger = logger or logging.getLogger(__name__)
 
     def on_printer_add_temperature(self, data):
+        """Pass a temperature update to the listeners and count the heater time."""
         for listener in self._listeners:
             try:
                 listener(data)

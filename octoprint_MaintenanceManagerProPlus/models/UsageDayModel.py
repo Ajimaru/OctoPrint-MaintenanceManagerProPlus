@@ -1,3 +1,5 @@
+"""Database model of the daily counter snapshots used by the schedule."""
+
 import datetime
 
 from peewee import CharField, DateField, DateTimeField, TextField

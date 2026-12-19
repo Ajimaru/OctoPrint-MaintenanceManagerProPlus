@@ -220,6 +220,12 @@ class SchemeLocked(Exception):
 
 
 class DatabaseManager:
+    """Own the database connection (SQLite or external MySQL/MariaDB) and all queries.
+
+    Rows of every model carry the instance name, so several OctoPrint instances can
+    share one external database.
+    """
+
     # Seconds the readability check waits for a lock held by another connection.
     CHECK_TIMEOUT = 5.0
 
@@ -266,26 +272,32 @@ class DatabaseManager:
 
     @property
     def external(self):
+        """Whether an external database is configured instead of the local SQLite file."""
         return self.settings.useExternal
 
     @property
     def status(self):
+        """Current database status."""
         return self._status
 
     @property
     def readable(self):
+        """Whether the database can be read in the current status."""
         return self._status in READABLE_STATES
 
     @property
     def writable(self):
+        """Whether the database can be written (status OK)."""
         return self._status == STATUS_OK
 
     @property
     def lastError(self):
+        """The last database error, or None."""
         return self._lastError
 
     @property
     def schemeVersion(self):
+        """Schema version of the open database."""
         return self._schemeVersion
 
     def _setStatus(self, status, error=None):
@@ -624,6 +636,7 @@ class DatabaseManager:
             self._logger.warning("The database heartbeat failed: %s", error)
 
     def close(self):
+        """Stop the timer, free the instance name in a shared database and close it."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -974,6 +987,7 @@ class DatabaseManager:
             return {"facts": json.loads(row.facts or "{}"), "detectedAt": row.detectedAt}
 
     def savePrinterSetup(self, facts, detectedAt):
+        """Store the detected printer setup of this instance."""
         fields = {"facts": json.dumps(facts, sort_keys=True), "detectedAt": detectedAt}
         own = PrinterSetupModel.instanceName == self.instanceName
         with self._session(write=True):
@@ -995,6 +1009,7 @@ class DatabaseManager:
             return {"active": bool(row.active), "since": row.since, "user": row.user}
 
     def saveMaintenanceMode(self, active, since, user):
+        """Store the maintenance mode state of this instance."""
         fields = {"active": bool(active), "since": since, "user": user}
         own = MaintenanceModeModel.instanceName == self.instanceName
         with self._session(write=True):
@@ -1881,6 +1896,7 @@ class DatabaseManager:
         return path
 
     def copyCommitted(self, token):
+        """Return whether the database copy with this token was committed."""
         with self._session():
             return (
                 PluginMetaDataModel.select()

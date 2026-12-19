@@ -15,6 +15,7 @@ LOAD_MESSAGE = "Maintenance mode is on: loading files is blocked"
 
 
 def isTrue(value):
+    """Return whether a request value means true (True, 1 or a true word)."""
     if isinstance(value, bool):
         return value
     if isinstance(value, int):

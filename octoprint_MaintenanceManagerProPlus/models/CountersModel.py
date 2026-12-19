@@ -1,3 +1,5 @@
+"""Database model of the counters of each instance."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, DoubleField, IntegerField

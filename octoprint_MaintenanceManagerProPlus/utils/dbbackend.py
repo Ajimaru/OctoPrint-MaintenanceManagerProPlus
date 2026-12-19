@@ -39,6 +39,11 @@ INSTANCE_NAME_LIMIT = 191
 
 
 def validateInstanceName(name):
+    """Check that an instance name fits the external database.
+
+    Raises:
+        ValueError: The name is longer than the column allows.
+    """
     if len(name) > INSTANCE_NAME_LIMIT:
         raise ValueError(
             "External database instance names must be at most 191 characters. "
@@ -156,12 +161,14 @@ def buildMySQL(settings, pooled=True):
 
 
 def isMySQL(database):
+    """Return whether the database is a MySQL/MariaDB database."""
     from peewee import MySQLDatabase
 
     return isinstance(database, MySQLDatabase)
 
 
 def errorCode(exception):
+    """Return the numeric database error code of an exception or its cause, or None."""
     args = getattr(exception, "args", ())
     if args and isinstance(args[0], int):
         return args[0]

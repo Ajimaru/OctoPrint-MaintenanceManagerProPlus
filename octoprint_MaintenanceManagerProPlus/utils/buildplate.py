@@ -40,10 +40,12 @@ KNOWN_BED_TYPES = (
 
 
 def cleanMode(value):
+    """Return the build plate mode if it is known, else the default mode."""
     return value if value in MODES else DEFAULT_MODE
 
 
 def isPlate(part):
+    """Return whether a part is a build plate (it has bed types)."""
     return bool(part.get("bedTypes"))
 
 

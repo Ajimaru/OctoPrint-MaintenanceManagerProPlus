@@ -25,6 +25,8 @@ class JobLoaded(Exception):
 
 
 class MaintenanceModeService:
+    """Switch the maintenance mode, store it and log every switch."""
+
     def __init__(
         self, database, logger=None, onChange=None, clock=datetime.now, beforeOn=None
     ):

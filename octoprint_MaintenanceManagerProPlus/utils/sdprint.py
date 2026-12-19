@@ -156,12 +156,15 @@ class PointCursor:
         self._nextFan = 0
 
     def close(self):
+        """Nothing to close."""
         pass
 
     def advanceTo(self, target):
+        """Move forward to ``target``, never back and never past the end."""
         self.offset = max(self.offset, min(int(target), self.size))
 
     def advanceToEnd(self):
+        """Move to the end."""
         self.offset = self.size
 
     def skipTo(self, target):

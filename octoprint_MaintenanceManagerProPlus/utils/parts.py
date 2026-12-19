@@ -125,6 +125,7 @@ def parsePartKey(key):
 
 
 def isPartKey(key):
+    """Return whether the key is a part counter key."""
     return parsePartKey(key) is not None
 
 
@@ -140,6 +141,7 @@ def retargetKey(key, outId, inId):
 
 
 def toolPlaceIndex(place):
+    """Return the tool index of a tool place, or None for other places."""
     match = TOOL_PLACE.match(str(place or ""))
     return int(match.group(1)) if match else None
 
@@ -216,6 +218,7 @@ def placesFrom(keys):
 
 
 def isPlace(place):
+    """Return whether the place has metrics, i.e. is a known place."""
     return bool(placeMetrics(place))
 
 
@@ -260,6 +263,7 @@ def flatPeriodMetrics(place, values, baseline, heads):
 
 
 def addMetrics(total, more):
+    """Add the numeric metrics of ``more`` to ``total`` and return ``total``."""
     for metric, value in (more or {}).items():
         if _isNumber(value):
             total[metric] = total.get(metric, 0.0) + value
@@ -338,6 +342,7 @@ def shownMetrics(part, totals):
 
 
 def lastPlace(part):
+    """Return the place of a part's last period, or None."""
     periods = part.get("periods") or []
     return periods[-1].get("place") if periods else None
 

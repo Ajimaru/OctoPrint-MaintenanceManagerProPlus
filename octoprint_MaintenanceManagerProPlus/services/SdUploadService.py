@@ -40,9 +40,15 @@ class TeeStream(io.RawIOBase):
         self._ended = False
 
     def readable(self):
+        """Return True: the stream can be read."""
         return True
 
     def readinto(self, buffer):
+        """Read into ``buffer`` and write a copy of the data to the copy file.
+
+        Returns:
+            The number of bytes read; 0 at the end of the source.
+        """
         data = self._source.read(len(buffer))
         if not data:
             self._end(True)
@@ -52,6 +58,7 @@ class TeeStream(io.RawIOBase):
         return len(data)
 
     def close(self):
+        """Close the source and end the copy as incomplete, if not ended yet."""
         if not self.closed:
             try:
                 self._source.close()
@@ -71,6 +78,8 @@ class TeeStream(io.RawIOBase):
 
 
 class SdUploadService:
+    """Analyse G-code files copied to the printer's SD card for travel counting."""
+
     # Analyses kept; the oldest go first.
     MAX_FILES = 100
     # How long a copy waits for the FILE_ADDED event that says where it went (s).
@@ -173,6 +182,7 @@ class SdUploadService:
             self._logger.info("Transfer of %s to the SD card failed", path)
 
     def onFileRemoved(self, storage, path):
+        """Delete the stored analysis of a file removed from the printer."""
         if storage == STORAGE_PRINTER and path:
             self._delete(_key(path))
 

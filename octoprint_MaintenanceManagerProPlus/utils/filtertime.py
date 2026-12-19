@@ -68,6 +68,7 @@ class FilterValidationError(ValueError):
 
 
 def isNumber(value):
+    """Return whether the value is a finite real number (booleans excluded)."""
     return (
         isinstance(value, numbers.Real)
         and not isinstance(value, bool)
@@ -347,6 +348,7 @@ class FilterTime:
         self._totals.setdefault(str(name), float(seconds))
 
     def remove(self, name):
+        """Forget the run time of a filter."""
         name = str(name)
         self._totals.pop(name, None)
         self._bases.pop(name, None)
@@ -356,7 +358,9 @@ class FilterTime:
         self._bases.pop(str(name), None)
 
     def totals(self):
+        """Return a copy of the run time totals by filter."""
         return dict(self._totals)
 
     def bases(self):
+        """Return a copy of the stored base values by filter."""
         return dict(self._bases)

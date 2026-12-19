@@ -1,3 +1,5 @@
+"""Track the printer's counters: print time, travel, heater, fan and filter time."""
+
 import logging
 import threading
 import time
@@ -37,6 +39,8 @@ class CountersReadOnly(RuntimeError):
 
 
 class TrackingService:
+    """Count printer usage and store the counters in the database."""
+
     # Timer tick; it also drives the MQTT publishing.
     STORAGE_TIMER_INTERVAL = 1.0
     # Changed counters are written at most this often (seconds), state changes at once.
@@ -140,6 +144,7 @@ class TrackingService:
         self.maintenance_manager = plugin_reference
 
     def initialize(self, database, logger=None):
+        """Load the counters from the database and start the storage timer."""
         if logger is not None:
             self._logger = logger
         self.database = database
@@ -164,6 +169,7 @@ class TrackingService:
         return not self._readOnly
 
     def shutdown(self):
+        """Stop the storage timer and save the counters."""
         if self._storageTimer is not None:
             self._storageTimer.cancel()
             self._storageTimer = None
@@ -315,6 +321,7 @@ class TrackingService:
         return False
 
     def pauseTracking(self):
+        """Pause the print time tracking (print paused)."""
         with self._lock:
             if self.currentTrackingState == self.TRACKING_STATE_PAUSE:
                 # The event and the state both tell about a pause.
@@ -333,6 +340,7 @@ class TrackingService:
         self._publishValues(force=True)
 
     def resumeTracking(self):
+        """Resume the print time tracking after a pause."""
         with self._lock:
             if self.currentTrackingState == self.TRACKING_STATE_TRACKING:
                 return
@@ -370,6 +378,7 @@ class TrackingService:
     # ~~ counted keys
 
     def counts(self, key):
+        """Return whether the counter is active (all count while none are set)."""
         active = self._active
         return active is None or key in active
 
@@ -441,6 +450,7 @@ class TrackingService:
         return tuple(key for key in self._odometerKeys() if key not in active)
 
     def processGCodeLine(self, gcodeLine: str):
+        """Count the travel and extrusion of a G-code line sent to the printer."""
         # Counted in every state, so jog moves from the Control tab add up as well.
         off = self._odometerOff
         if not off:
@@ -604,6 +614,7 @@ class TrackingService:
         self._pushPending = True
 
     def removeFilter(self, filterId):
+        """Remove an air filter's counter."""
         with self._lock:
             self.filterTime.remove(filterId)
         self._pushPending = True
@@ -618,13 +629,16 @@ class TrackingService:
         self._pushPending = True
 
     def getTrackingSince(self):
+        """Return when the tracking started."""
         return self.trackingStartedDateTime
 
     # Closed segments only; use getCurrentTotalDuration() while a print is running.
     def getTotalDuration(self):
+        """Return the total print time of the closed segments."""
         return self.totalDuration
 
     def getCurrentTotalDuration(self):
+        """Return the total print time including the running segment."""
         with self._lock:
             if (
                 self.currentTrackingState != self.TRACKING_STATE_TRACKING
@@ -682,9 +696,11 @@ class TrackingService:
         return self.getTrips()
 
     def getAxisTraveling(self):
+        """Return the total axis travel."""
         return self.odometer.getTotalAxisTraveling()
 
     def getExtrusionTraveling(self):
+        """Return the total extrusion length."""
         return self.odometer.getTotalExtrusionTraveling()
 
     def _calcTotalDuration(self):

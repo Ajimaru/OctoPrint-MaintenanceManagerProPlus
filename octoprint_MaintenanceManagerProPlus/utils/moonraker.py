@@ -59,6 +59,11 @@ def listObjects(connection, timeout=TIMEOUT, logger=None):
 
 
 def queryObjectsHttp(connection, objects, timeout=TIMEOUT, logger=None):
+    """Query Klipper objects over Moonraker's HTTP API.
+
+    Returns:
+        The status of the queried objects, or None on failure.
+    """
     result = _http(
         connection,
         "post",

@@ -1,3 +1,5 @@
+"""Database model of the maintenance guides."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, TextField

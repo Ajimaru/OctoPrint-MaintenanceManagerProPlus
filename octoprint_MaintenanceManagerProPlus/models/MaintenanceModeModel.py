@@ -1,3 +1,5 @@
+"""Database model of the maintenance mode state."""
+
 from peewee import BooleanField, CharField, DateTimeField
 
 from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel

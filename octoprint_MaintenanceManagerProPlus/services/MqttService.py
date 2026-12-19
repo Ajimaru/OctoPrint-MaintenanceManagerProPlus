@@ -33,6 +33,8 @@ COMMAND_OFF = "OFF"
 
 
 class MqttService:
+    """Publish the plugin's counters and state via OctoPrint-MQTT."""
+
     def __init__(self, plugin, logger=None, clock=time.monotonic, **coreOptions):
         self._plugin = plugin
         self._logger = logger or logging.getLogger(__name__)
@@ -63,6 +65,7 @@ class MqttService:
         return bool(self._plugin._settings.get_boolean([key]))
 
     def identity(self):
+        """Return the MQTT identity (topics, instance name) built from the settings."""
         return Identity(
             hadiscovery.NODE,
             cleanTopic(self._setting("mqttTopicBase"), DEFAULT_TOPIC),
@@ -76,6 +79,12 @@ class MqttService:
         return coerceInt(self._setting("mqttQos"), 0, 0, 2)
 
     def start(self, pluginManager, legacyTopics=()):
+        """Start publishing with the current settings.
+
+        Args:
+            pluginManager: OctoPrint's plugin manager, to find OctoPrint-MQTT.
+            legacyTopics: Topics of older versions to clear.
+        """
         self.core.start(
             pluginManager,
             self.identity(),
@@ -94,6 +103,7 @@ class MqttService:
         self._ensureCommandSubscription()
 
     def reconfigure(self):
+        """Apply changed MQTT settings."""
         self.core.reconfigure(
             self.identity(),
             self._boolean("mqttEnabled"),
@@ -104,9 +114,11 @@ class MqttService:
             self._tasksImmediate = True
 
     def statusInfo(self):
+        """Return the MQTT connection status for the settings dialog."""
         return self.core.statusInfo()
 
     def shutdown(self):
+        """Stop publishing and send the offline status."""
         self.core.shutdown()
 
     # ~~ messages

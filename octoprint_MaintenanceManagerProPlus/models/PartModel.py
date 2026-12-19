@@ -1,3 +1,5 @@
+"""Database model of the tracked parts."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, DoubleField, IntegerField, TextField

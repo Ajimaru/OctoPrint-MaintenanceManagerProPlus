@@ -1,3 +1,5 @@
+"""Count axis travel, extrusion, motor travel and tool changes from G-code."""
+
 import math
 import re
 
@@ -52,6 +54,7 @@ class Vector3D:
 
     @property
     def length(self):
+        """Return the Euclidean length of the vector."""
         return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
 
     def __add__(self, other):
@@ -142,6 +145,8 @@ ARC_EPSILON = 0.000001
 
 
 class Odometer:
+    """Follow G-code lines and add up travel, extrusion and tool and filament changes."""
+
     def __init__(
         self,
         extrusionChangedListener=None,
@@ -205,9 +210,13 @@ class Odometer:
         self.activeTool = None
 
     def set_g90_extruder(self, flag=False):
+        """Set whether G90/G91 also switch the extruder between absolute and relative
+        mode.
+        """
         self.g90_extruder = flag
 
     def reset(self):
+        """Reset position and extrusion state, as at the start of a print."""
         self.currentE = [0.0]
         self.totalExtrusion = [0.0]
         self.lastTotalExtrusion = [0.0]
@@ -231,6 +240,7 @@ class Odometer:
     # reset only the extruded amount, the other values like relative/absolute mode must be
     # untouched
     def reset_extruded_length(self):
+        """Keep the last extruded length for the UI; nothing is reset."""
         # for toolIndex in range(len(self.maxExtrusion)):
         # 	self.maxExtrusion[toolIndex] = 0.0
         # 	self.totalExtrusion[toolIndex] = 0.0
@@ -267,6 +277,7 @@ class Odometer:
             self.activeTool = number
 
     def processGCodeLine(self, line):
+        """Update position and counters from one G-code line."""
 
         # save last position
         self.lastPos = self.pos
@@ -505,18 +516,23 @@ class Odometer:
         return target, travel, motorTravel
 
     def getTotalAxisTraveling(self):
+        """Return the total axis travel."""
         return self.totalAxisTraveling
 
     def getTotalExtrusionTraveling(self):
+        """Return the total extrusion length."""
         return self.totalExtrusionTraveleing
 
     def getMotorTravel(self):
+        """Return the travel per motor."""
         return self.totalMotorTravel
 
     def getToolChanges(self):
+        """Return the number of tool changes."""
         return self.toolChanges
 
     def getFilamentChanges(self):
+        """Return the number of filament changes."""
         return self.filamentChanges
 
     def _fireExtrusionChangedEvent(self):

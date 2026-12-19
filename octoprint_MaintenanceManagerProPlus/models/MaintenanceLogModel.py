@@ -1,3 +1,5 @@
+"""Database model of the maintenance log."""
+
 import datetime
 
 from peewee import (

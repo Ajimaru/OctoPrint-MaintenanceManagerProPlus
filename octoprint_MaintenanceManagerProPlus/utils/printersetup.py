@@ -135,6 +135,7 @@ GENERIC_MACHINE_TYPES = ("3d printer", "unknown")
 
 
 def fact(value, source, detail=None):
+    """Return a detected fact with its value, source and optional detail."""
     return {"value": value, "source": source, "detail": detail}
 
 
@@ -416,6 +417,7 @@ def isChamberChoice(value):
 
 
 def cleanDisabled(disabled):
+    """Return the disabled counters as set of strings; anything else counts as none."""
     if not isinstance(disabled, (list, tuple, set)):
         return set()
     return {key for key in disabled if isinstance(key, str)}
@@ -737,6 +739,7 @@ def effectiveProperty(facts, overrides, name):
 
 
 def hasFilamentChanger(facts, overrides=None):
+    """Return whether the printer has a filament changer, overrides included."""
     return effectiveProperty(facts, overrides, "filamentChanger") not in (None, "none")
 
 
@@ -760,6 +763,9 @@ def toolConfig(profile, facts, overrides=None):
 
 
 def profileTools(profile):
+    """Return the number of tool heads of a printer profile; a shared nozzle counts as
+    1.
+    """
     extruder = (profile or {}).get("extruder") or {}
     try:
         count = max(1, int(extruder.get("count", 1)))

@@ -1,3 +1,5 @@
+"""Database model of the travel of motors that drive several axes."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, DoubleField

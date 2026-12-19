@@ -1,3 +1,5 @@
+"""Database model of the OctoPrint instances using the database."""
+
 from peewee import CharField, DateTimeField, IntegerField
 
 from octoprint_MaintenanceManagerProPlus.models.BaseModel import BaseModel

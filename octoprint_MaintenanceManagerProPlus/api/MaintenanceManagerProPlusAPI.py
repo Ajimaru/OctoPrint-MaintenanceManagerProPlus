@@ -1,3 +1,9 @@
+"""Blueprint API mixin: counters, tasks, schedule, log, parts, guides and settings.
+
+Each route returns JSON; changes require the plugin's manage permission, settings
+routes the settings or admin permission.
+"""
+
 import math
 import re
 from datetime import datetime
@@ -64,10 +70,13 @@ SCHEDULE_MAX_SPAN = 62 * 86400
 
 
 def timestamp(value):
+    """Return a datetime as Unix timestamp, or None for no value."""
     return value.timestamp() if value else None
 
 
 class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
+    """Blueprint routes of the plugin, mixed into the plugin class."""
+
     @staticmethod
     def countersPayload(values):
         """Raw counters for the UI: seconds, millimetres and a Unix timestamp.
@@ -158,6 +167,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @staticmethod
     def logPayload(entry):
+        """Return a maintenance log entry as JSON-ready dict for the UI."""
         return {
             "id": entry["id"],
             "taskId": entry["taskId"],
@@ -192,6 +202,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         return {"printing": error.printing, "file": error.file}
 
     def tasksPayload(self, states):
+        """Return the given task states as JSON-ready list for the UI."""
         return [self.taskPayload(task) for task in states]
 
     @classmethod
@@ -236,6 +247,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/mqtt/status", methods=["GET"])
     def getMqttStatus(self):
+        """Return the MQTT connection status; requires the settings permission."""
         # Shown in the settings dialog, which needs the settings permission.
         if not Permissions.SETTINGS.can():
             flask.abort(403)
@@ -252,6 +264,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/counters", methods=["GET"])
     def getCounters(self):
+        """Return counters, trips, active counters, fans, filters and part metrics."""
         trackingService = getattr(self, "trackingService", None)
         counters = None
         trips = None
@@ -278,6 +291,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.errorhandler(DatabaseUnavailable)
     def handleDatabaseUnavailable(self, error):
+        """Answer 503 with the error and database status when the database is
+        unavailable.
+        """
         return flask.make_response(
             flask.jsonify({"errors": [str(error)], "database": error.status}), 503
         )
@@ -290,6 +306,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/database", methods=["GET"])
     def getDatabase(self):
+        """Return the database settings and status; requires the settings permission."""
         # Shown in the settings dialog, which needs the settings permission.
         if not Permissions.SETTINGS.can():
             flask.abort(403)
@@ -310,6 +327,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/database/test", methods=["POST"])
     def testDatabase(self):
+        """Test the given database connection settings; requires the settings
+        permission.
+        """
         if not Permissions.SETTINGS.can():
             flask.abort(403)
         data = flask.request.get_json(silent=True)
@@ -329,6 +349,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])
     def upgradeDatabase(self):
+        """Upgrade the shared external database schema; requires the admin permission."""
         # Changes the database of every instance that shares it.
         if not Permissions.ADMIN.can():
             flask.abort(403)
@@ -360,6 +381,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/database/dump", methods=["GET"])
     def dumpDatabase(self):
+        """Download a dump of the shared database; requires the admin permission."""
         # Holds the rows of every instance that shares the database.
         if not Permissions.ADMIN.can():
             flask.abort(403)
@@ -386,6 +408,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["GET"])
     def getMaintenanceMode(self):
+        """Return the maintenance mode state and whether the user may change it."""
         return flask.jsonify(
             {
                 "maintenanceMode": self.maintenanceModeInfo(),
@@ -395,6 +418,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/maintenancemode", methods=["POST"])
     def switchMaintenanceMode(self):
+        """Switch the maintenance mode on or off."""
         self._requireManage()
         service = getattr(self, "maintenanceModeService", None)
         if service is None:
@@ -433,6 +457,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/printersetup", methods=["GET"])
     def getPrinterSetup(self):
+        """Return the stored printer setup; requires the settings permission."""
         # Shown in the settings dialog, which needs the settings permission.
         if not Permissions.SETTINGS.can():
             flask.abort(403)
@@ -442,6 +467,9 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/printersetup/detect", methods=["POST"])
     def detectPrinterSetup(self):
+        """Detect the printer setup from the connected printer; requires settings
+        permission.
+        """
         if not Permissions.SETTINGS.can():
             flask.abort(403)
         if getattr(self, "setupService", None) is None:
@@ -473,6 +501,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/filters", methods=["POST"])
     def createFilter(self):
+        """Create an air filter from the request body."""
         # Added in the settings dialog, which needs the settings permission.
         error = self._filterServices()
         if error is not None:
@@ -528,6 +557,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["PUT"])
     def updateFilter(self, filterId):
+        """Update an air filter from the request body."""
         error = self._filterServices()
         if error is not None:
             return error
@@ -551,6 +581,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/filters/<int:filterId>", methods=["DELETE"])
     def deleteFilter(self, filterId):
+        """Delete an air filter."""
         error = self._filterServices()
         if error is not None:
             return error
@@ -568,6 +599,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         "/filters/<int:filterId>/manual", methods=["POST"]
     )
     def switchFilter(self, filterId):
+        """Switch an air filter's fan on or off."""
         self._requireManage()
         if getattr(self, "airFilterService", None) is None:
             return self._errors(["The air filters are not ready yet"], 503)
@@ -587,6 +619,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/trips/<key>/reset", methods=["POST"])
     def resetTrip(self, key):
+        """Reset a trip counter."""
         # The other browsers get the new trip with the next push.
         self._requireManage()
         if key not in TRIPS:
@@ -610,6 +643,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/tasks", methods=["GET"])
     def getTasks(self):
+        """Return all tasks with their state and the counters available for tasks."""
         return flask.jsonify(
             {
                 "tasks": self.tasksPayload(self.taskService.states()),
@@ -620,6 +654,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/tasks", methods=["POST"])
     def createTask(self):
+        """Create a maintenance task from the request body."""
         self._requireManage()
         try:
             task = self.taskService.create(flask.request.get_json(silent=True))
@@ -629,6 +664,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>", methods=["PUT"])
     def updateTask(self, taskId):
+        """Update a maintenance task from the request body."""
         self._requireManage()
         try:
             self.taskService.update(taskId, flask.request.get_json(silent=True))
@@ -640,6 +676,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>", methods=["DELETE"])
     def deleteTask(self, taskId):
+        """Delete a maintenance task."""
         self._requireManage()
         try:
             self.taskService.delete(taskId)
@@ -649,6 +686,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/tasks/<int:taskId>/done", methods=["POST"])
     def markTaskDone(self, taskId):
+        """Mark a task as done, optionally swapping a tracked part at the same time."""
         self._requireManage()
         data = flask.request.get_json(silent=True)
         swap = data.get("swap") if isinstance(data, dict) else None
@@ -699,6 +737,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         "/tasks/<int:taskId>/repeat", methods=["POST"]
     )
     def repeatTask(self, taskId):
+        """Bring a completed one-time task back; it counts from now."""
         self._requireManage()
         try:
             self.taskService.repeat(taskId)
@@ -708,6 +747,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/schedule", methods=["GET"])
     def getSchedule(self):
+        """Return the tasks falling due between the ``start`` and ``end`` timestamps."""
         start = flask.request.args.get("start", type=float)
         end = flask.request.args.get("end", type=float)
         if (
@@ -770,6 +810,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/log", methods=["GET"])
     def getLog(self):
+        """Return a page of the maintenance log, filtered by the query parameters."""
         args = flask.request.args
         limit = args.get("limit", LOG_LIMIT_DEFAULT, type=int)
         limit = max(1, min(LOG_LIMIT_MAX, limit))
@@ -837,10 +878,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/buildplate", methods=["GET"])
     def getBuildPlate(self):
+        """Return the build plate state, including a pending mismatch warning."""
         return flask.jsonify({"buildPlate": self.buildPlateInfo()})
 
     @octoprint.plugin.BlueprintPlugin.route("/buildplate/dismiss", methods=["POST"])
     def dismissBuildPlate(self):
+        """Dismiss the build plate mismatch warning."""
         self._requireManage()
         service = getattr(self, "buildPlateService", None)
         if service is None:
@@ -883,10 +926,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["GET"])
     def getGuides(self):
+        """Return all maintenance guides."""
         return flask.jsonify(self._guidesPayload())
 
     @octoprint.plugin.BlueprintPlugin.route("/guides", methods=["POST"])
     def createGuide(self):
+        """Create a maintenance guide from the request body."""
         self._requireManage()
         guideService = self._guideService()
         data = flask.request.get_json(silent=True)
@@ -894,6 +939,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["PUT"])
     def updateGuide(self, guideId):
+        """Update a maintenance guide from the request body."""
         self._requireManage()
         guideService = self._guideService()
         data = flask.request.get_json(silent=True)
@@ -901,6 +947,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/guides/<int:guideId>", methods=["DELETE"])
     def deleteGuide(self, guideId):
+        """Delete a maintenance guide."""
         self._requireManage()
         guideService = self._guideService()
         return self._guideChange(lambda: guideService.delete(guideId))
@@ -954,10 +1001,12 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["GET"])
     def getParts(self):
+        """Return all tracked parts."""
         return flask.jsonify(self._partsPayload())
 
     @octoprint.plugin.BlueprintPlugin.route("/parts", methods=["POST"])
     def createPart(self):
+        """Create a tracked part from the request body."""
         self._requireManage()
         partService = self._partService()
         data = flask.request.get_json(silent=True)
@@ -965,6 +1014,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["PUT"])
     def updatePart(self, partId):
+        """Update a tracked part from the request body."""
         self._requireManage()
         partService = self._partService()
         data = flask.request.get_json(silent=True)
@@ -972,6 +1022,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
 
     @octoprint.plugin.BlueprintPlugin.route("/parts/<int:partId>", methods=["DELETE"])
     def deletePart(self, partId):
+        """Delete a tracked part."""
         self._requireManage()
         partService = self._partService()
         return self._partChange(lambda: partService.delete(partId))
@@ -980,6 +1031,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         "/parts/<int:partId>/install", methods=["POST"]
     )
     def installPart(self, partId):
+        """Install a tracked part in the printer."""
         self._requireManage()
         partService = self._partService()
         data = flask.request.get_json(silent=True)
@@ -989,6 +1041,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         "/parts/<int:partId>/remove", methods=["POST"]
     )
     def removePart(self, partId):
+        """Remove a tracked part from the printer."""
         self._requireManage()
         partService = self._partService()
         data = flask.request.get_json(silent=True)

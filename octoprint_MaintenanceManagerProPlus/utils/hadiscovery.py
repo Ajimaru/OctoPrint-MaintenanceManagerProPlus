@@ -34,10 +34,12 @@ def stateTopics(identity):
 
 
 def tasksTopic(identity):
+    """Return the MQTT topic of the task states."""
     return identity.topic + "/tasks"
 
 
 def alertTopic(identity):
+    """Return the MQTT topic of the due task alert."""
     return identity.topic + "/alert"
 
 
@@ -52,6 +54,7 @@ def maintenanceCommandTopic(identity):
 
 
 def filterCommandWildcard(identity):
+    """Return the MQTT pattern matching the command topics of all filters."""
     return identity.topic + "/filter/+/set"
 
 

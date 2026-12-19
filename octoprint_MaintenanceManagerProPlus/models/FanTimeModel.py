@@ -1,3 +1,5 @@
+"""Database model of the fan run times."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, IntegerField

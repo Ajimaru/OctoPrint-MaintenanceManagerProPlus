@@ -54,6 +54,7 @@ def motors(model):
 
 
 def motorIds(model):
+    """Return the motor ids of a kinematics model."""
     return [motor for motor, _ in motors(model)]
 
 

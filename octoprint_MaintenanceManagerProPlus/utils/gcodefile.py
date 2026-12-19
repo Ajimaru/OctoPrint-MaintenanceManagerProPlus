@@ -94,6 +94,7 @@ class GCodeCursor:
         self._taken = self._totals()
 
     def close(self):
+        """Close the G-code file."""
         if self._file is not None:
             self._file.close()
             self._file = None
@@ -117,6 +118,7 @@ class GCodeCursor:
                 self.odometer.processGCodeLine(command)
 
     def advanceToEnd(self):
+        """Follow the file up to its end."""
         self.advanceTo(self.size)
 
     def skipTo(self, target):

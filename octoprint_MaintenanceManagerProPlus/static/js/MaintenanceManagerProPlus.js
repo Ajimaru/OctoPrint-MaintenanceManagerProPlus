@@ -43,6 +43,11 @@ $(function () {
         // The air filters (id, name, place, source, ref, manual, running).
         self.filters = ko.observableArray([]);
 
+        /**
+         * Return this plugin's settings view model.
+         *
+         * @returns {?Object} Plugin settings, or null before they are loaded.
+         */
         self._pluginSettings = function () {
             var settings = self.settingsViewModel.settings;
             if (!settings || !settings.plugins || !settings.plugins[PLUGIN_ID]) {
@@ -51,11 +56,23 @@ $(function () {
             return settings.plugins[PLUGIN_ID];
         };
 
+        /**
+         * Return a plugin setting value.
+         *
+         * @param {string} name - Setting name.
+         * @param {*} fallback - Value used when the setting is missing or empty.
+         * @returns {*} The value.
+         */
         self._setting = function (name, fallback) {
             var settings = self._pluginSettings();
             return settings && settings[name] ? settings[name]() : fallback;
         };
 
+        /**
+         * Return OctoPrint's UI locale, if set.
+         *
+         * @returns {string|undefined} Locale tag.
+         */
         self._locale = function () {
             return typeof LOCALE !== "undefined" && LOCALE ? LOCALE : undefined;
         };
@@ -63,6 +80,11 @@ $(function () {
         // The picked display units; "auto" (times: "dhms" or "hms") picks per value.
         // A function, not a computed: read inside the computeds that format, it makes
         // them follow the settings once those are loaded.
+        /**
+         * Return the unit preferences from the settings.
+         *
+         * @returns {Object} Units by measure.
+         */
         self.units = function () {
             return {
                 distance: self._setting("distanceUnit", "auto"),
@@ -254,6 +276,12 @@ $(function () {
                 });
         };
 
+        /**
+         * Return the tooltip of an air filter's switch.
+         *
+         * @param {Object} row - Counter row of the filter.
+         * @returns {string} Tooltip.
+         */
         self.filterSwitchTitle = function (row) {
             return row.manual
                 ? gettext("Running: click to switch off")
@@ -273,6 +301,11 @@ $(function () {
         self._databaseNoticeShown = "";
         self._restartNoticeShown = false;
 
+        /**
+         * Take the database status from a server response or push.
+         *
+         * @param {Object} [database] - Database status; ignored when undefined.
+         */
         self._applyDatabase = function (database) {
             if (database === undefined) {
                 return;
@@ -308,6 +341,11 @@ $(function () {
             self._showCopyResult(database.copyResult);
         };
 
+        /**
+         * Show the result of a database copy once per copy.
+         *
+         * @param {?Object} result - Copy result with its time.
+         */
         self._showCopyResult = function (result) {
             if (!result || !result.at) {
                 return;
@@ -340,6 +378,11 @@ $(function () {
             return self.maintenanceMode().active;
         });
 
+        /**
+         * Take a maintenance mode state from the server.
+         *
+         * @param {?Object} mode - Mode with \`active\`, since and user.
+         */
         self._applyMaintenanceMode = function (mode) {
             if (mode && (mode.active === null || typeof mode.active === "boolean")) {
                 self.maintenanceMode(mode);
@@ -409,6 +452,12 @@ $(function () {
         };
 
         // A loaded file can be taken out right here, as OctoPrint has no button for it.
+        /**
+         * Explain that the maintenance mode stays off while a job is loaded.
+         *
+         * @param {Object} job - The loaded job.
+         * @param {boolean} unloadTried - Whether unloading the job was already tried.
+         */
         self._showJobLoadedDialog = function (job, unloadTried) {
             var title = gettext("Maintenance mode stays off");
             var text = self._jobLoadedText(job);
@@ -443,6 +492,7 @@ $(function () {
             });
         };
 
+        /** Switch the maintenance mode on or off, if the user may manage it. */
         self.toggleMaintenanceMode = function () {
             if (!self.canManage() || self.maintenanceSwitching()) {
                 return;
@@ -557,6 +607,11 @@ $(function () {
 
         // The page size this browser picked; storage may be blocked.
         var HISTORY_PAGE_SIZE_KEY = PLUGIN_ID + ".historyPageSize";
+        /**
+         * Return the history page size stored in the browser, or the default.
+         *
+         * @returns {number} Page size.
+         */
         self._loadHistoryPageSize = function () {
             try {
                 var size = Number(window.localStorage.getItem(HISTORY_PAGE_SIZE_KEY));
@@ -568,6 +623,11 @@ $(function () {
             }
             return 25;
         };
+        /**
+         * Store the history page size in the browser.
+         *
+         * @param {number} size - Page size.
+         */
         self._storeHistoryPageSize = function (size) {
             try {
                 window.localStorage.setItem(HISTORY_PAGE_SIZE_KEY, String(size));
@@ -642,6 +702,12 @@ $(function () {
         self.partVendors = ko.pureComputed(function () {
             return format.partSuggestions("vendor", [], [], self.parts.parts());
         });
+        /**
+         * Return the part reference last used for a part name.
+         *
+         * @param {string} name - Part name.
+         * @returns {string} Reference, or an empty string.
+         */
         self._refForName = function (name) {
             return format.refForName(
                 name,
@@ -675,6 +741,11 @@ $(function () {
             return timestamp ? formatDate(timestamp) : "-";
         };
 
+        /**
+         * Take tasks and available counters from a server response.
+         *
+         * @param {Object} data - Response with the tasks.
+         */
         self._applyTasks = function (data) {
             if (!data) {
                 return;
@@ -715,6 +786,13 @@ $(function () {
          * @returns {{from: ?number, to: ?number}} Span.
          */
         self._historySpan = function () {
+            /**
+             * Return local midnight of a date input value as Unix timestamp.
+             *
+             * @param {string} text - Date as YYYY-MM-DD.
+             * @param {boolean} next - Use the following day.
+             * @returns {?number} Timestamp, or null for no valid date.
+             */
             var day = function (text, next) {
                 var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "");
                 if (!match) {
@@ -793,6 +871,7 @@ $(function () {
                 });
         };
 
+        /** Go back to the first history page and reload it. */
         self._historyFilterChanged = function () {
             self.historyOffset(0);
             self.loadHistoryPage();
@@ -810,16 +889,19 @@ $(function () {
             self._storeHistoryPageSize(size);
         });
 
+        /** Show the previous history page. */
         self.historyPrevious = function () {
             self.historyOffset(
                 Math.max(0, self.historyOffset() - self.historyPageSize())
             );
             self.loadHistoryPage();
         };
+        /** Show the next history page. */
         self.historyNext = function () {
             self.historyOffset(self.historyOffset() + self.historyPageSize());
             self.loadHistoryPage();
         };
+        /** Clear the history filter. */
         self.resetHistoryFilter = function () {
             self.historyQuery("");
             self.historyTask("");
@@ -914,6 +996,12 @@ $(function () {
                 });
         };
 
+        /**
+         * Return the error messages of a failed request.
+         *
+         * @param {Object} jqXHR - Failed request.
+         * @returns {Array<string>} Error messages.
+         */
         self._errorMessages = function (jqXHR) {
             var body = jqXHR && jqXHR.responseJSON;
             if (body && body.errors && body.errors.length) {
@@ -1104,6 +1192,12 @@ $(function () {
             return self.guides.linksFor(ids);
         };
 
+        /**
+         * Return the HTML links to the guides of a task.
+         *
+         * @param {number} taskId - Task id.
+         * @returns {string} HTML.
+         */
         self._guideLinksHtml = function (taskId) {
             var task = _.find(self.tasks(), function (item) {
                 return item.id === taskId;
@@ -1204,6 +1298,12 @@ $(function () {
             );
         });
 
+        /**
+         * Parse an entered number; a comma counts as decimal point.
+         *
+         * @param {*} value - Entered value.
+         * @returns {?number|string} Number, null if empty, else the text as typed.
+         */
         var numberOrNull = function (value) {
             var text = String(value === null || value === undefined ? "" : value)
                 .trim()
@@ -1395,6 +1495,12 @@ $(function () {
             });
         };
 
+        /**
+         * Show a notification with the errors of a failed request.
+         *
+         * @param {Object} jqXHR - Failed request.
+         * @param {string} [title] - Notification title.
+         */
         self._notifyError = function (jqXHR, title) {
             new PNotify({
                 title: title || gettext("Maintenance tasks"),
@@ -1618,6 +1724,12 @@ $(function () {
             });
         });
 
+        /**
+         * Format a timestamp with the configured date format.
+         *
+         * @param {?number} timestamp - Unix timestamp.
+         * @returns {string} Date, or "-".
+         */
         self._dateText = function (timestamp) {
             return timestamp ? moment.unix(timestamp).format(self._dateFormat) : "-";
         };
@@ -1658,6 +1770,12 @@ $(function () {
             }
         };
 
+        /**
+         * Return a timestamp as today, tomorrow, yesterday or a date.
+         *
+         * @param {number} timestamp - Unix timestamp.
+         * @returns {string} Day text.
+         */
         self._relativeDay = function (timestamp) {
             var days = format.dayDifference(timestamp, new Date());
             if (days === 0) {
@@ -1670,6 +1788,12 @@ $(function () {
         };
 
         // When a task falls due, as one line: "≈ 2026-12-04, in 5 days", "Due since 2026-11-19".
+        /**
+         * Return when a task falls due, as text.
+         *
+         * @param {Object} task - Task with its state and forecast.
+         * @returns {string} Due text.
+         */
         self._dueText = function (task) {
             var forecast = task.forecast || {};
             if (task.state && task.state.status === "due") {
@@ -1690,6 +1814,12 @@ $(function () {
             );
         };
 
+        /**
+         * Build a chip of the schedule calendar.
+         *
+         * @param {Object} entry - Schedule entry: a done log entry or an open task.
+         * @returns {Object} Chip data.
+         */
         self._scheduleChip = function (entry) {
             var title =
                 entry.kind === "done"
@@ -1711,6 +1841,11 @@ $(function () {
             };
         };
 
+        /**
+         * Check whether the schedule tab is visible.
+         *
+         * @returns {boolean} True if shown.
+         */
         self._scheduleShown = function () {
             return $(TAB_ID).hasClass("active") && $(SCHEDULE_TAB).hasClass("active");
         };
@@ -1732,18 +1867,26 @@ $(function () {
             });
         };
 
+        /**
+         * Move the schedule by a number of months.
+         *
+         * @param {number} months - Months to move; negative goes back.
+         */
         self.schedule.move = function (months) {
             var date = new Date(self.schedule.year(), self.schedule.month() + months, 1);
             self.schedule.year(date.getFullYear());
             self.schedule.month(date.getMonth());
             self.loadSchedule();
         };
+        /** Show the previous month. */
         self.schedule.previous = function () {
             self.schedule.move(-1);
         };
+        /** Show the next month. */
         self.schedule.next = function () {
             self.schedule.move(1);
         };
+        /** Show the current month. */
         self.schedule.goToday = function () {
             var now = new Date();
             self.schedule.year(now.getFullYear());
@@ -1770,6 +1913,7 @@ $(function () {
                 })
                 .join(";");
         });
+        /** Reload the schedule if it is visible. */
         self._reloadScheduleIfShown = function () {
             if (self._scheduleShown()) {
                 self.loadSchedule();
@@ -1781,6 +1925,11 @@ $(function () {
 
         self.scheduleDetail = ko.observable(null);
 
+        /**
+         * Return the options for formatting counter values.
+         *
+         * @returns {Object} Labels, locale and units.
+         */
         self._formatOptions = function () {
             return {
                 labels: self.formatLabels(),
@@ -1791,6 +1940,12 @@ $(function () {
             };
         };
 
+        /**
+         * Build the detail of an open task for the schedule dialog.
+         *
+         * @param {Object} task - Task.
+         * @returns {Object} Detail data.
+         */
         self._taskDetail = function (task) {
             var options = self._formatOptions();
             var forecast = task.forecast || {};
@@ -1838,6 +1993,12 @@ $(function () {
             };
         };
 
+        /**
+         * Build the detail of a done log entry for the schedule dialog.
+         *
+         * @param {Object} entry - Log entry.
+         * @returns {Object} Detail data.
+         */
         self._doneDetail = function (entry) {
             var data = self.schedule.data();
             var open = _.find((data && data.tasks) || [], function (task) {
@@ -1873,6 +2034,11 @@ $(function () {
         };
 
         // Opens the next dialog once this one is gone, so the two never stack.
+        /**
+         * Close the schedule dialog, then run an action.
+         *
+         * @param {Function} action - Runs once the dialog is hidden.
+         */
         self._afterScheduleDialog = function (action) {
             $(self.SCHEDULE_DIALOG).one("hidden", action).modal("hide");
         };
@@ -1937,12 +2103,14 @@ $(function () {
         self._plateNoticeKey = null;
         self._lastBuildPlate = null;
 
+        /** Load the build plate state from the server. */
         self.loadBuildPlate = function () {
             self.apiClient.callBuildPlate().done(function (data) {
                 self._applyBuildPlate(data && data.buildPlate);
             });
         };
 
+        /** Close the build plate notification, if open. */
         self._closePlateNotice = function () {
             var notice = self.plateNotice;
             self.plateNotice = null;
@@ -1952,12 +2120,24 @@ $(function () {
             }
         };
 
+        /**
+         * Return the display title of a build plate.
+         *
+         * @param {?Object} plate - Plate.
+         * @returns {string} Title.
+         */
         self._plateTitle = function (plate) {
             return plate && plate.id !== null && plate.id !== undefined
                 ? format.partTitle(plate)
                 : "";
         };
 
+        /**
+         * Return the HTML of a build plate mismatch warning.
+         *
+         * @param {Object} mismatch - What the print asks for.
+         * @returns {string} HTML.
+         */
         self._plateMismatchHtml = function (mismatch) {
             var asked = [];
             if (mismatch.bedType) {
@@ -1999,6 +2179,11 @@ $(function () {
             );
         };
 
+        /**
+         * Take the build plate state and show or close the mismatch warning.
+         *
+         * @param {?Object} plate - Build plate state.
+         */
         self._applyBuildPlate = function (plate) {
             self._lastBuildPlate = plate;
             var mismatch = plate && plate.mismatch;
@@ -2054,6 +2239,11 @@ $(function () {
             }
         });
 
+        /**
+         * Show which build plates were swapped.
+         *
+         * @param {Object} swap - Plates taken out and put in.
+         */
         self._showPlateSwap = function (swap) {
             var out = (swap.out || [])
                 .map(function (plate) {
@@ -2074,6 +2264,11 @@ $(function () {
             });
         };
 
+        /**
+         * Check whether the history tab is visible.
+         *
+         * @returns {boolean} True if shown.
+         */
         self._historyShown = function () {
             return $(TAB_ID).hasClass("active") && $(HISTORY_TAB).hasClass("active");
         };
@@ -2157,6 +2352,11 @@ $(function () {
         // dialog is about the same start.
         var PRINT_START_CONFIRM_WINDOW = 120000;
 
+        /**
+         * Check whether due task alerts are on for the logged-in user.
+         *
+         * @returns {boolean} True if alerts are shown.
+         */
         self._alertsOn = function () {
             return self.loginState.loggedIn() && Boolean(self._setting("alerts", false));
         };
@@ -2164,6 +2364,11 @@ $(function () {
         // When this browser last closed an alert notice, as the server's alert time.
         // Storage may be blocked; then it lasts as long as the page.
         self._alertsSeenFallback = null;
+        /**
+         * Return the alerts already seen, as stored in the browser.
+         *
+         * @returns {Object} Seen alerts.
+         */
         self._loadAlertsSeen = function () {
             try {
                 var raw = window.localStorage.getItem(ALERTS_SEEN_KEY);
@@ -2175,6 +2380,11 @@ $(function () {
             }
             return self._alertsSeenFallback;
         };
+        /**
+         * Store the alerts already seen in the browser.
+         *
+         * @param {Object} value - Seen alerts.
+         */
         self._storeAlertsSeen = function (value) {
             self._alertsSeenFallback = value;
             try {
@@ -2190,7 +2400,22 @@ $(function () {
         self._alertNoticeRef = null;
         self._alertNoticeSeen = 0;
 
+        /**
+         * Return the HTML list of the alert entries.
+         *
+         * @param {Object} summary - Alert entries.
+         * @returns {string} HTML.
+         */
         self._alertListHtml = function (summary) {
+            /**
+             * Return one alert list item.
+             *
+             * @param {Object} entry - Alert entry.
+             * @param {string} css - CSS class.
+             * @param {string} icon - Icon class.
+             * @param {string} text - Item text.
+             * @returns {string} HTML.
+             */
             var item = function (entry, css, icon, text) {
                 return (
                     '<li><i class="' +
@@ -2232,6 +2457,11 @@ $(function () {
             );
         };
 
+        /**
+         * Return the buttons of the alert notification.
+         *
+         * @returns {Object} PNotify confirm options.
+         */
         self._noticeButtons = function () {
             return {
                 confirm: true,
@@ -2254,6 +2484,7 @@ $(function () {
             };
         };
 
+        /** Show, update or close the alert notification for the current entries. */
         self._renderAlertNotice = function () {
             if (!self.alertEntries.length) {
                 self._closeAlertNotice(true);
@@ -2290,6 +2521,11 @@ $(function () {
             );
         };
 
+        /**
+         * Clean up after the alert notification closed.
+         *
+         * @param {boolean} markSeen - Mark the shown alerts as seen.
+         */
         self._alertNoticeClosed = function (markSeen) {
             if (markSeen) {
                 self._storeAlertsSeen(
@@ -2303,6 +2539,11 @@ $(function () {
         };
 
         // markSeen false (logout, alerts turned off) shows them again next time.
+        /**
+         * Close the alert notification.
+         *
+         * @param {boolean} markSeen - Mark the shown alerts as seen.
+         */
         self._closeAlertNotice = function (markSeen) {
             var notice = self.alertNotice;
             self._alertNoticeClosed(markSeen && notice !== null);
@@ -2311,6 +2552,11 @@ $(function () {
             }
         };
 
+        /**
+         * Add alert entries and show the notification, if alerts are on.
+         *
+         * @param {Array<Object>} entries - New alert entries.
+         */
         self._showAlerts = function (entries) {
             if (!entries.length || !self._alertsOn()) {
                 return;
@@ -2320,6 +2566,7 @@ $(function () {
         };
 
         // What happened while this browser was closed.
+        /** Show the alerts of due tasks not seen yet, if alerts are on. */
         self._catchUpAlerts = function () {
             if (self._alertsOn()) {
                 self._showAlerts(
@@ -2340,6 +2587,12 @@ $(function () {
 
         self._printStartConfirmedAt = null;
 
+        /**
+         * Return the HTML list of due tasks.
+         *
+         * @param {Array<Object>} tasks - Due tasks.
+         * @returns {string} HTML.
+         */
         self._dueListHtml = function (tasks) {
             return (
                 '<ul class="mmpp-alert-list">' +
@@ -2416,6 +2669,11 @@ $(function () {
         };
 
         // Users who may switch the mode can turn it off and print in one go.
+        /**
+         * Ask before starting a print while the maintenance mode is on.
+         *
+         * @param {Function} callback - Starts the print when confirmed.
+         */
         self._showMaintenanceStartDialog = function (callback) {
             var title = gettext("Maintenance mode is on");
             var text = gettext(
@@ -2452,6 +2710,12 @@ $(function () {
         };
 
         // Asks before a print starts while tasks are due; false while the dialog asks.
+        /**
+         * Ask before starting a print while maintenance tasks are due.
+         *
+         * @param {Function} callback - Starts the print when confirmed.
+         * @returns {boolean|undefined} False to hold the print start, else undefined.
+         */
         self._askAboutDueTasks = function (callback) {
             if (
                 !self.loginState.loggedIn() ||
@@ -2486,6 +2750,11 @@ $(function () {
         };
 
         // A print started elsewhere (printer display, another UI, the API) while tasks are due.
+        /**
+         * Show the due tasks the server reported at a print start.
+         *
+         * @param {Object} warning - Warning data.
+         */
         self._showPrintStartWarning = function (warning) {
             if (
                 !self.loginState.loggedIn() ||
@@ -2536,10 +2805,17 @@ $(function () {
         self._partNotes = null;
         self._guideNotes = null;
 
+        /** Create the Quill note editors, if Quill is loaded. */
         self._createNoteEditors = function () {
             if (typeof Quill === "undefined") {
                 return;
             }
+            /**
+             * Create a note editor in an element.
+             *
+             * @param {string} id - Element id.
+             * @returns {Object} Editor.
+             */
             var create = function (id) {
                 var element = document.getElementById(id);
                 return notes.createEditor(Quill, element, element.parentNode);
@@ -2585,6 +2861,7 @@ $(function () {
             });
         };
 
+        /** Load counters, tasks and all other data from the server. */
         self._loadAll = function () {
             self.loadCounters();
             self.loadTasks();
@@ -2885,6 +3162,12 @@ $(function () {
             airFilter: gettext("Air filter"),
             removedFilter: gettext("Deleted air filter")
         };
+        /**
+         * Return the full URL of a plugin blueprint route.
+         *
+         * @param {string} path - Route path.
+         * @returns {string} URL.
+         */
         var blueprint = function (path) {
             return OctoPrint.getBlueprintUrl(PLUGIN_ID) + path;
         };
@@ -3033,6 +3316,12 @@ $(function () {
             gettext: gettext
         });
 
+        /**
+         * Handle a plugin message: apply pushed counters, tasks, status and alerts.
+         *
+         * @param {string} plugin - Plugin identifier.
+         * @param {Object} data - Message payload.
+         */
         self.onDataUpdaterPluginMessage = function (plugin, data) {
             if (plugin === PLUGIN_ID && data && data.database !== undefined) {
                 self.database.applyStatus(data.database);

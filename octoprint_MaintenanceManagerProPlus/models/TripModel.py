@@ -1,3 +1,5 @@
+"""Database model of the job and trip counters."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, TextField

@@ -14,6 +14,12 @@
     var SAFE_URL = /^(https?:\/\/|mailto:)\S+$/i;
     var ALL = "";
 
+    /**
+     * Return the text unchanged; fallback when no translation function is given.
+     *
+     * @param {string} text - Text.
+     * @returns {string} The same text.
+     */
     function identity(text) {
         return text;
     }
@@ -25,6 +31,13 @@
         });
     }
 
+    /**
+     * Fill `%(name)s` placeholders of a template with values.
+     *
+     * @param {string} template - Template text.
+     * @param {Object} values - Values by placeholder name.
+     * @returns {string} Filled text; unknown placeholders stay.
+     */
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -55,6 +68,12 @@
         }
     }
 
+    /**
+     * Return the Font Awesome icon class of a guide kind.
+     *
+     * @param {string} kind - Guide kind such as maintenance.
+     * @returns {string} Icon class.
+     */
     function kindIcon(kind) {
         switch (kind) {
             case "maintenance":
@@ -96,6 +115,12 @@
 
     /** The tasks and parts that link to a guide: {tasks: [name], parts: [name]}. */
     function guideUsage(guideId, tasks, parts) {
+        /**
+         * Check whether a task or part links the guide.
+         *
+         * @param {Object} item - Task or part.
+         * @returns {boolean} True if it links the guide.
+         */
         var uses = function (item) {
             return (item.guides || []).indexOf(guideId) !== -1;
         };
@@ -219,6 +244,12 @@
             return guideLinks(self.guides(), ids, t);
         };
 
+        /**
+         * Return a guide by id.
+         *
+         * @param {number|string} id - Guide id.
+         * @returns {?Object} The guide, or null.
+         */
         self.find = function (id) {
             return (
                 self.guides().filter(function (guide) {
@@ -227,6 +258,11 @@
             );
         };
 
+        /**
+         * Take the guides from a server response.
+         *
+         * @param {Object} data - Response with the guides.
+         */
         self.apply = function (data) {
             if (data && Array.isArray(data.guides)) {
                 self.guides(data.guides);
@@ -234,15 +270,31 @@
             }
         };
 
+        /**
+         * Load the guides from the server.
+         *
+         * @returns {Promise} Resolves once the guides are applied.
+         */
         self.load = function () {
             return options.api.list().then(self.apply);
         };
 
+        /** Forget the loaded guides. */
         self.clear = function () {
             self.guides([]);
             self.loaded(false);
         };
 
+        /**
+         * Run a guide request: show saving state, apply the result, close the dialog.
+         *
+         * On failure the errors go to the dialog state, else to a notification.
+         *
+         * @param {Promise} promise - The API request.
+         * @param {?Object} state - Dialog state with `saving` and `errors`.
+         * @param {?string} modal - Dialog to close on success.
+         * @returns {Promise} The request.
+         */
         function request(promise, state, modal) {
             if (state) {
                 state.saving(true);
@@ -291,6 +343,11 @@
             return self.editor.isNew() ? t("Add guide") : t("Edit guide");
         });
 
+        /**
+         * Open the guide editor for a guide, or for a new guide.
+         *
+         * @param {?Object} row - Guide row, or null for a new guide.
+         */
         self.showEditor = function (row) {
             var guide = row ? row.guide || row : null;
             var editor = self.editor;
@@ -309,6 +366,11 @@
             options.modal(self.EDITOR, "show");
         };
 
+        /**
+         * Build the request body from the guide editor.
+         *
+         * @returns {Object} Guide fields.
+         */
         self.editorRequest = function () {
             var editor = self.editor;
             var note = options.notes
@@ -324,6 +386,11 @@
             };
         };
 
+        /**
+         * Create or update the guide from the editor.
+         *
+         * @returns {Promise} The request.
+         */
         self.saveEditor = function () {
             var data = self.editorRequest();
             var promise = self.editor.isNew()
@@ -332,6 +399,12 @@
             return request(promise, self.editor, self.EDITOR);
         };
 
+        /**
+         * Ask for confirmation, naming the tasks and parts that use it, and delete a
+         * guide.
+         *
+         * @param {Object} row - Guide row.
+         */
         self.deleteGuide = function (row) {
             var guide = row.guide || row;
             var usage = guideUsage(

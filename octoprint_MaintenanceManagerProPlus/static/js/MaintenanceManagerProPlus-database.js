@@ -21,14 +21,33 @@
         instance: "instanceName"
     };
 
+    /**
+     * Return the text unchanged; fallback when no translation function is given.
+     *
+     * @param {string} text - Text.
+     * @returns {string} The same text.
+     */
     function identity(text) {
         return text;
     }
 
+    /**
+     * Return the value of an observable, or the value itself.
+     *
+     * @param {*} value - Observable or plain value.
+     * @returns {*} The value.
+     */
     function unwrap(value) {
         return typeof value === "function" ? value() : value;
     }
 
+    /**
+     * Fill `%(name)s` placeholders of a template with values.
+     *
+     * @param {string} template - Template text.
+     * @param {Object} values - Values by placeholder name.
+     * @returns {string} Filled text; unknown placeholders stay.
+     */
     function fill(template, values) {
         return String(template).replace(/%\((\w+)\)[sd]/g, function (match, name) {
             return Object.prototype.hasOwnProperty.call(values, name)
@@ -148,6 +167,13 @@
         return notice ? database.status + ":" + (database.databaseScheme || "") : "";
     }
 
+    /**
+     * Return how long ago something happened, as short translated text.
+     *
+     * @param {?number} seconds - Age in seconds, or null if stopped.
+     * @param {Function} [t] - Translation function.
+     * @returns {string} Age text.
+     */
     function ageText(seconds, t) {
         t = t || identity;
         if (seconds === null || seconds === undefined) {
@@ -182,6 +208,12 @@
         });
     }
 
+    /**
+     * Add up row counts.
+     *
+     * @param {Object} rows - Row counts by table.
+     * @returns {number} Total.
+     */
     function sumRows(rows) {
         var total = 0;
         Object.keys(rows || {}).forEach(function (key) {
@@ -308,15 +340,34 @@
         return body;
     }
 
+    /**
+     * Create the view model of the database settings.
+     *
+     * @param {Object} ko - Knockout.
+     * @param {Object} options - Settings, API and translation options.
+     * @returns {Object} View model.
+     */
     function createSettings(ko, options) {
         var t = options.gettext || identity;
         var self = {};
 
+        /**
+         * Return the observable of a database setting.
+         *
+         * @param {string} key - Logical setting key.
+         * @returns {?Function} The observable, or null.
+         */
         function setting(key) {
             var settings = options.settings();
             return settings && settings[KEYS[key]] ? settings[KEYS[key]] : null;
         }
 
+        /**
+         * Return the value of a database setting.
+         *
+         * @param {string} key - Logical setting key.
+         * @returns {*} The value.
+         */
         function value(key) {
             return unwrap(setting(key));
         }
@@ -433,6 +484,11 @@
         });
 
         var statusRevision = 0;
+        /**
+         * Take a pushed database status.
+         *
+         * @param {Object} database - Database status.
+         */
         self.applyStatus = function (database) {
             statusRevision += 1;
             self.data(Object.assign({}, self.data(), {database: database}));

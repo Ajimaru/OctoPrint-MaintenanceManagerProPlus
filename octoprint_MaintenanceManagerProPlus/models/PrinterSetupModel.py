@@ -1,3 +1,5 @@
+"""Database model of the detected printer setup."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, TextField

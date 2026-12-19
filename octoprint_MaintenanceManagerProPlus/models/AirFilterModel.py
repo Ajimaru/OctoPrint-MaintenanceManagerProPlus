@@ -1,3 +1,5 @@
+"""Database model of the air filters."""
+
 import datetime
 
 from peewee import BooleanField, CharField, DateTimeField, DoubleField, IntegerField

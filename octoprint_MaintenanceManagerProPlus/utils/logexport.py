@@ -71,6 +71,8 @@ PDF_FONTS = (
 
 
 class ExportValidationError(ValueError):
+    """Invalid log export request; ``messages`` lists the problems."""
+
     def __init__(self, messages):
         super().__init__("; ".join(messages))
         self.messages = messages

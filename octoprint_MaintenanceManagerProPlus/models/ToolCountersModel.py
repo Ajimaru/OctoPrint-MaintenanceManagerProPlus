@@ -1,3 +1,5 @@
+"""Database model of the per tool head counters."""
+
 import datetime
 
 from peewee import CharField, DateTimeField, DoubleField, IntegerField

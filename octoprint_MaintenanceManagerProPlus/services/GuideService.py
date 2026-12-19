@@ -15,6 +15,8 @@ class GuideNotFound(KeyError):
 
 
 class GuideService:
+    """Keep the maintenance guides and their links to tasks and parts."""
+
     def __init__(self, plugin, database, taskService=None, partService=None, logger=None):
         self._plugin = plugin
         self._database = database
@@ -27,6 +29,7 @@ class GuideService:
         self.loaded = False
 
     def initialize(self):
+        """Load the stored guides from the database."""
         with self._lock:
             try:
                 guides = self._database.loadGuides()
@@ -48,10 +51,12 @@ class GuideService:
             return [self._guides[guideId] for guideId in sorted(self._guides)]
 
     def ids(self):
+        """Return the ids of all guides."""
         with self._lock:
             return set(self._guides)
 
     def get(self, guideId):
+        """Return a guide by id, or None if it does not exist."""
         with self._lock:
             return self._guides.get(int(guideId))
 
@@ -73,6 +78,11 @@ class GuideService:
     # ~~ changes
 
     def create(self, data):
+        """Validate and store a new guide.
+
+        Returns:
+            The created guide.
+        """
         fields = validateGuide(data)
         with self._lock:
             guide = self._database.createGuide(fields)
@@ -82,6 +92,11 @@ class GuideService:
         return guide
 
     def update(self, guideId, data):
+        """Validate and store changes to a guide.
+
+        Raises:
+            GuideNotFound: No guide has this id.
+        """
         fields = validateGuide(data)
         with self._lock:
             if int(guideId) not in self._guides:

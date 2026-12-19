@@ -83,6 +83,7 @@ class CopyRefused(Exception):
 
 
 def emptyMaps():
+    """Return empty old-to-new id maps for guides, filters, parts and tasks."""
     return {GUIDE: {}, FILTER: {}, PART: {}, TASK: {}}
 
 
@@ -261,6 +262,7 @@ def remapRow(model, row, maps):
 
 
 def ownRows(model, database, instanceName):
+    """Return the rows of a model that belong to an instance, as dicts by id."""
     query = (
         model.select()
         .where(model.instanceName == instanceName)

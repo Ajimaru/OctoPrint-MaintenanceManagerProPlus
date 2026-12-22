@@ -17,6 +17,7 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     STATUS_OK,
     STATUS_UPGRADE_NEEDED,
     DatabaseManager,
+    DatabaseRefused,
     DatabaseUnavailable,
 )
 from octoprint_MaintenanceManagerProPlus.models.InstanceModel import InstanceModel
@@ -200,7 +201,7 @@ def test_a_newer_external_scheme_is_read_but_not_written(tmp_path, server):
     assert [task["name"] for task in manager.loadTasks()] == ["Nozzle"]
     with pytest.raises(DatabaseUnavailable):
         manager.createTask(TASK)
-    with pytest.raises(ValueError):
+    with pytest.raises(DatabaseRefused):
         manager.upgradeExternalScheme()
 
 
@@ -437,7 +438,7 @@ def test_the_upgrade_by_hand_is_for_the_external_database_only(tmp_path):
     manager = DatabaseManager(str(tmp_path), "K9")
     manager.initialize()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(DatabaseRefused):
         manager.upgradeExternalScheme()
     assert json.loads(json.dumps(manager.info()))["external"] is False
 

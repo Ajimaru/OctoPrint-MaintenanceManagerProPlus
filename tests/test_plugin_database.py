@@ -12,6 +12,7 @@ from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     STATUS_OK,
     DatabaseManager,
+    DatabaseRefused,
     DatabaseUnavailable,
 )
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
@@ -245,6 +246,36 @@ def test_upgrade_and_dump_need_the_admin_permission(tmp_path, monkeypatch, serve
     assert body["from"] == body["to"]
     # A dump is for MySQL only; the stand-in is SQLite.
     assert call(plugin, "dumpDatabase").status_code == 400
+
+
+@pytest.mark.parametrize(
+    "route, method, action",
+    [
+        ("upgradeDatabase", "POST", "upgradeExternalScheme"),
+        ("dumpDatabase", "GET", "dump"),
+    ],
+)
+def test_only_the_plugins_own_refusals_reach_the_browser(
+    tmp_path, monkeypatch, route, method, action
+):
+    plugin = make_plugin(tmp_path, **EXTERNAL)
+    plugin._logger = mock.Mock()
+    plugin.databaseManager = mock.Mock()
+    permissions(monkeypatch)
+    run = getattr(plugin.databaseManager, action)
+
+    run.side_effect = DatabaseRefused("Update the plugin instead")
+    response = call(plugin, route, method)
+    assert response.status_code == 400
+    assert response.get_json()["errors"] == ["Update the plugin instead"]
+    plugin._logger.exception.assert_not_called()
+
+    # Any other error is logged and answered in general terms, a ValueError as well.
+    run.side_effect = ValueError("internal detail")
+    response = call(plugin, route, method)
+    assert response.status_code == 500
+    assert "internal detail" not in response.get_data(as_text=True)
+    plugin._logger.exception.assert_called_once()
 
 
 def test_an_unusable_database_answers_503(tmp_path):

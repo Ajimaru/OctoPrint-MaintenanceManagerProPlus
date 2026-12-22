@@ -14,6 +14,7 @@ from flask_login import current_user
 from octoprint.access.permissions import Permissions
 
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    DatabaseRefused,
     DatabaseUnavailable,
     SchemeLocked,
 )
@@ -363,7 +364,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             )
         except DatabaseUnavailable:
             raise
-        except ValueError as error:
+        except DatabaseRefused as error:
             return self._errors([str(error)])
         except Exception:
             self._logger.exception("Upgrading the external database failed")
@@ -390,7 +391,7 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             text = manager.dump()
         except DatabaseUnavailable:
             raise
-        except ValueError as error:
+        except DatabaseRefused as error:
             return self._errors([str(error)])
         except Exception:
             self._logger.exception("Dumping the external database failed")

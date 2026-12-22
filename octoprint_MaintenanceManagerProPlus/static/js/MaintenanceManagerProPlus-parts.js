@@ -234,7 +234,8 @@
 
     /**
      * The Parts sub-tab. options: api (list, create, update, remove, install, take:
-     * each returns a thenable), format, gettext, labels() (format labels), units(),
+     * each returns a thenable), format, rows (the rows module), gettext,
+     * labels() (format labels), units(),
      * locale(), dateText, dateInput (format.dateInputValue), dateToTimestamp,
      * errorMessages(error), notifyError(error), refForName(name),
      * confirm({title, message, proceed, onproceed}),
@@ -250,7 +251,7 @@
         // Places as sent by the server: {key, metrics}.
         self.places = ko.observableArray([]);
         // Totals pushed with the counters, by part id; newer than parts().
-        self.live = ko.observable({});
+        self.live = options.rows.onlyChanges(ko.observable({}));
         self.filter = ko.observable("all");
         self.filterOptions = [
             {value: INSTALLED, text: t("Installed")},
@@ -320,7 +321,21 @@
         // Groups of equal spares that show their entries; kept while the parts reload.
         self.openGroups = ko.observable({});
 
-        self.groupedRows = ko.pureComputed(function () {
+        var TABLE_ROWS = {
+            key: function (row) {
+                return row.group ? "group:" + row.key : row.id;
+            },
+            live: ["wearText"],
+            lists: {
+                metrics: {
+                    key: function (metric) {
+                        return metric.metric;
+                    },
+                    live: ["text"]
+                }
+            }
+        };
+        self.groupedRows = options.rows.keptRows(ko, TABLE_ROWS, function () {
             return format.groupPartRows(self.rows(), self.openGroups());
         });
 
@@ -372,16 +387,29 @@
             self.expanded(next);
         };
 
+        // The shown histories by part id; each notifies only when its own values change.
+        var histories = {};
+
         /** The install history of a row's part, with the newest pushed totals. */
         self.historyFor = function (row) {
-            var live = self.live()[String(row.id)];
-            return format.partHistory(row.part, live || null, {
-                labels: labels(),
-                locale: options.locale(),
-                units: options.units(),
-                tools: self.tools(),
-                dateText: options.dateText
-            });
+            var id = String(row.id);
+            if (!histories[id] || histories[id].part !== row.part) {
+                histories[id] = {
+                    part: row.part,
+                    view: options.rows.onlyChanges(
+                        ko.pureComputed(function () {
+                            return format.partHistory(row.part, self.live()[id] || null, {
+                                labels: labels(),
+                                locale: options.locale(),
+                                units: options.units(),
+                                tools: self.tools(),
+                                dateText: options.dateText
+                            });
+                        })
+                    )
+                };
+            }
+            return histories[id].view();
         };
 
         self.hasParts = ko.pureComputed(function () {

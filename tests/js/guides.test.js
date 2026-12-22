@@ -7,6 +7,7 @@ const path = require("node:path");
 
 const js = path.join(__dirname, "../../octoprint_MaintenanceManagerProPlus/static/js/");
 const guidesModule = require(js + "MaintenanceManagerProPlus-guides.js");
+const rowsModule = require(js + "MaintenanceManagerProPlus-rows.js");
 
 // A minimal Knockout: observables, arrays and computeds.
 const ko = {
@@ -18,6 +19,7 @@ const ko = {
             }
             return value;
         };
+        observable.peek = () => value;
         observable.subscribe = () => undefined;
         return observable;
     },
@@ -55,6 +57,7 @@ function make(api) {
     let changed = 0;
     const guides = guidesModule.createGuides(ko, {
         gettext: (text) => text,
+        rows: rowsModule,
         tasks: () => TASKS,
         parts: () => PARTS,
         errorMessages: (error) => [error.message],

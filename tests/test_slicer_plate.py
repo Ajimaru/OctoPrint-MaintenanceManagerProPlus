@@ -44,6 +44,22 @@ def test_without_several_plate_types_the_type_is_only_the_default(tmp_path):
     assert slicerplate.readPlateInfo(write(tmp_path, MOVES + text))["bedType"] is None
 
 
+def test_orca_offers_the_plate_types_of_bambu_printers_without_the_option(tmp_path):
+    text = ORCA_END.replace("support_multi_bed_types = 1", "support_multi_bed_types = 0")
+    for model, bedType in (
+        ("Bambu Lab A1 mini", "High Temp Plate"),
+        ("Easythreed K9", None),
+        ("", None),
+    ):
+        block = text.replace(
+            "; printer_notes =", "; printer_model = %s\n; printer_notes =" % model
+        )
+
+        info = slicerplate.readPlateInfo(write(tmp_path, ORCA_HEAD + MOVES + block))
+
+        assert info["bedType"] == bedType, model
+
+
 def test_bambu_writes_its_settings_at_the_start(tmp_path):
     head = (
         "; HEADER_BLOCK_START\n; BambuStudio 02.00.00.95\n; HEADER_BLOCK_END\n"

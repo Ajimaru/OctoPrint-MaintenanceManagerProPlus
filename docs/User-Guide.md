@@ -457,7 +457,7 @@ plate).
 | Slicer | What to do |
 | --- | --- |
 | OrcaSlicer, Snapmaker Orca, other Orca forks | Printer settings → *Basic information*: turn on *Support multi bed types*, then pick the plate type of each plate in the slicer. Without that option the file only carries the profile's default type, which the plugin ignores. |
-| Bambu Studio | Nothing: pick the plate type in the slicer. |
+| OrcaSlicer with a Bambu Lab printer, Bambu Studio | Nothing: pick the plate type in the slicer. |
 | PrusaSlicer, SuperSlicer | Printer Settings → *Custom G-code* → *Start G-code*: add `; mmpp_plate = Textured PEI Plate` (or `; mmpp_plate = #3`). Use one printer preset per plate, or put the line into the filament's start G-code. |
 | Cura | Preferences → Printers → *Machine Settings* → *Start G-code*: add `;mmpp_plate=Textured PEI Plate`. |
 | Any other slicer | Add a comment line `; mmpp_plate = <value>` to the start G-code. |

@@ -15,9 +15,11 @@ import re
 REGION_BYTES = 512 * 1024
 
 SETTING_PATTERN = re.compile(
-    r"^;\s*(curr_bed_type|support_multi_bed_types|filament_notes|notes|printer_notes)"
-    r"\s*=\s*(.*?)\s*$"
+    r"^;\s*(curr_bed_type|support_multi_bed_types|printer_model|filament_notes|notes"
+    r"|printer_notes)\s*=\s*(.*?)\s*$"
 )
+# OrcaSlicer offers the plate types for these printers even without the option.
+BAMBU_MODEL_PREFIX = "bambu lab"
 MARK_LINE_PATTERN = re.compile(r"^;\s*mmpp_plate\s*[=:]\s*(.*?)\s*$", re.IGNORECASE)
 # In a notes value line breaks are written as "\n" and lists as "a";"b".
 MARK_IN_NOTES_PATTERN = re.compile(r"mmpp_plate\s*[=:]\s*([^\\\";\r\n]*)", re.IGNORECASE)
@@ -79,7 +81,7 @@ def parseLines(lines):
                 break
     bedType = _clean(settings.get("curr_bed_type"))
     # Without the choice of several plate types the value is only the default.
-    if _clean(settings.get("support_multi_bed_types")) == "0":
+    if not _offersPlateTypes(settings):
         bedType = None
     return {
         "bedType": bedType,
@@ -87,6 +89,14 @@ def parseLines(lines):
         "refSource": refSource,
         "slicer": slicer,
     }
+
+
+def _offersPlateTypes(settings):
+    """Whether the slicer lets the user pick the plate type for this printer."""
+    if _clean(settings.get("support_multi_bed_types")) != "0":
+        return True
+    model = _clean(settings.get("printer_model")) or ""
+    return model.casefold().startswith(BAMBU_MODEL_PREFIX)
 
 
 def _lines(data):

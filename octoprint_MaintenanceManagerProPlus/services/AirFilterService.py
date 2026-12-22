@@ -282,18 +282,24 @@ class AirFilterService:
         # Called with _lock held.
         speeds = self._fresh(self._speeds, now)
         temperatures = self._fresh(self._temperatures, now)
-        panda = self._fresh(self._pluginPanda, now)
-        if panda is None:
-            panda = self._fresh(self._klipperPanda, now)
         heatersOn, bedActual = temperatures if temperatures is not None else ((), None)
         return {
             "connected": self._connected(),
             "speeds": speeds or {},
             "heatersOn": heatersOn,
             "printing": self._printing(),
-            "panda": panda,
+            "panda": self._panda(now),
             "bedActual": bedActual,
         }
+
+    def _panda(self, now):
+        # Called with _lock held. Klipper's state comes first: the plugin does not
+        # learn what Klipper switches. Without a link to the device Klipper knows
+        # nothing, so the plugin's state counts.
+        klipper = self._fresh(self._klipperPanda, now)
+        if klipper is not None and klipper["connected"]:
+            return klipper
+        return self._fresh(self._pluginPanda, now)
 
     def _fresh(self, entry, now):
         if entry is None or now - entry[0] > self.STALE:

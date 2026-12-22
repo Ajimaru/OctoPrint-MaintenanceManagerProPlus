@@ -229,36 +229,68 @@ def test_klipper_objects_and_fans_are_read_only_for_counted_filters(tmp_path):
     assert service.sourceFanIds() == {"nevermore"}
 
 
-def test_the_panda_breath_runs_from_klipper_or_its_plugin(tmp_path):
-    service, tracking, _, _ = make(tmp_path)
+def klipperPanda(connected=True, on=True):
+    return {
+        "panda_breath": {
+            "connected": connected,
+            "work_on": on,
+            "work_mode": 1,
+            "auto_filtertemp": 50,
+        }
+    }
+
+
+def pluginPanda(on):
+    snapshot = {"connected": True, "heater_on": on, "mode": "manual"}
+    return {"kind": "status", "snapshot": snapshot}
+
+
+def makePanda(tmp_path):
+    service, tracking, _, clock = make(tmp_path)
     service.create({**FIELDS, "source": "pandaBreath"})
     service.setActive(["filter:1"])
     service.noteTemperatures({"bed": {"actual": 60.0, "target": 60}})
+    return service, tracking, clock
 
-    service.noteKlipperStatus(
-        {
-            "panda_breath": {
-                "connected": True,
-                "work_on": True,
-                "work_mode": 1,
-                "auto_filtertemp": 50,
-            }
-        }
-    )
+
+@pytest.mark.parametrize("on", [True, False])
+def test_klippers_panda_breath_state_wins_over_the_plugins(tmp_path, on):
+    service, tracking, _ = makePanda(tmp_path)
+    service.noteKlipperStatus(klipperPanda(on=on))
+    service.tick()
+    assert tracking.states[-1][0] == ({"1"} if on else set())
+
+    # The plugin still reports the state from before Klipper switched.
+    service.onPluginMessage("pandabreath", pluginPanda(not on), permissions=["STATUS"])
+    service.tick()
+    assert tracking.states[-1][0] == ({"1"} if on else set())
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        None,
+        {},
+        {"panda_breath": dict.fromkeys(klipperPanda()["panda_breath"])},
+        klipperPanda(connected=False, on=False),
+    ],
+    ids=["no answer", "not reported", "no such object", "no link to the device"],
+)
+def test_the_plugins_panda_breath_state_counts_without_klippers(tmp_path, status):
+    service, tracking, _ = makePanda(tmp_path)
+    service.noteKlipperStatus(status)
+    service.onPluginMessage("pandabreath", pluginPanda(True))
     service.tick()
     assert tracking.states[-1][0] == {"1"}
 
-    # The plugin's fresh state wins: switched off there.
-    service.onPluginMessage(
-        "pandabreath",
-        {
-            "kind": "status",
-            "snapshot": {"connected": True, "heater_on": False, "mode": "auto"},
-        },
-        permissions=["STATUS"],
-    )
+
+def test_a_stale_klipper_state_leaves_the_panda_breath_to_the_plugin(tmp_path):
+    service, tracking, clock = makePanda(tmp_path)
+    service.noteKlipperStatus(klipperPanda(on=False))
+    clock.now += AirFilterService.STALE + 1
+    service.onPluginMessage("pandabreath", pluginPanda(True))
     service.tick()
-    assert tracking.states[-1][0] == set()
+    assert tracking.states[-1][0] == {"1"}
 
 
 def test_the_message_receiver_takes_only_panda_breath_status(tmp_path):

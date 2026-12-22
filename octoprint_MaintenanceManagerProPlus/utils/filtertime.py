@@ -80,8 +80,11 @@ def isNumber(value):
 
 
 def pandaFromKlipper(values):
-    """The Panda Breath state from Klipper's panda_breath object, or None."""
-    if not isinstance(values, dict):
+    """The Panda Breath state from Klipper's panda_breath object, or None.
+
+    Klipper answers a query for an object it does not have with empty fields.
+    """
+    if not isinstance(values, dict) or values.get("work_on") is None:
         return None
     code = values.get("work_mode")
     mode = (

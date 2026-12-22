@@ -154,7 +154,8 @@ flowchart LR
   given again. `AirFilterService` only stores what its sources report (fan speeds, the
   temperature update, Klipper's `panda_breath` and `purifier` objects from the same query
   as the fans, OctoPrint-PandaBreath's `status` messages via `register_message_receiver`)
-  and works out which filters run on the one-second tick, before the save.
+  and works out which filters run on the one-second tick, before the save. Klipper's state
+  of a Panda Breath wins over the plugin's, which does not learn what Klipper switches.
 - **Chamber heater:** `heater:chamber` counts the heater picked in the printer setup
   (`printersetup.chamberHeaterSource`). A heater OctoPrint reports comes with the
   temperature updates; a Klipper `heater_generic` picked by name (its `target` joins the

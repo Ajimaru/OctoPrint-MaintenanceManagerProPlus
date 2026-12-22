@@ -219,6 +219,10 @@ class SchemeLocked(Exception):
     """Another instance is creating or upgrading the shared scheme right now."""
 
 
+class DatabaseRefused(ValueError):
+    """The database cannot do what was asked; the message is meant for the user."""
+
+
 class DatabaseManager:
     """Own the database connection (SQLite or external MySQL/MariaDB) and all queries.
 
@@ -1854,7 +1858,7 @@ class DatabaseManager:
     def dump(self):
         """SQL text of all the plugin's tables in the external database (MySQL only)."""
         if not self.external or not self._isMySQL():
-            raise ValueError("A dump is made of an external MySQL database only")
+            raise DatabaseRefused("A dump is made of an external MySQL database only")
         if self._database is None or self._status == STATUS_CONNECTING:
             raise DatabaseUnavailable(STATUS_CONNECTING)
         with self._database.connection_context(), self._schemeLock(SCHEME_LOCK_WAIT):
@@ -2030,7 +2034,7 @@ class DatabaseManager:
         SchemeLocked.
         """
         if not self.external:
-            raise ValueError("Only the external database is upgraded by hand")
+            raise DatabaseRefused("Only the external database is upgraded by hand")
         if self._database is None or self._status == STATUS_CONNECTING:
             raise DatabaseUnavailable(STATUS_CONNECTING)
         with self._database.connection_context():
@@ -2041,7 +2045,7 @@ class DatabaseManager:
                 )
                 fromVersion = int(row.value)
                 if fromVersion > CURRENT_DATABASE_SCHEME_VERSION:
-                    raise ValueError(
+                    raise DatabaseRefused(
                         "The database scheme version %s is newer than this plugin's %s;"
                         " update the plugin instead"
                         % (fromVersion, CURRENT_DATABASE_SCHEME_VERSION)

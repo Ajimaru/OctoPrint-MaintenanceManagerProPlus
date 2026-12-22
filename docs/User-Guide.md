@@ -80,7 +80,7 @@ it runs on:
 | A fan | while that fan runs at any speed, such as a Nevermore or a Bambu chamber fan; the fan's own counter may be off |
 | A heater | while that heater has a target above zero, such as the chamber heater |
 | While printing | from the start to the end of a print, pauses included |
-| Panda Breath | while the Panda Breath runs its filter fan: switched on in manual or dry mode, or in auto mode once the bed is as warm as its filter threshold; read from Klipper or from OctoPrint-PandaBreath |
+| Panda Breath | while the Panda Breath runs its filter fan: switched on in manual or dry mode, or in auto mode once the bed is as warm as its filter threshold; read from Klipper if it runs the Panda Breath, else from OctoPrint-PandaBreath |
 | The printer's own counter | the purifier of a Snapmaker U1 counts its own run time (`inner_fan_work_time`); what it counted while OctoPrint was off is added too |
 | Switched by hand | while its switch in the *Counters* sub-tab or in Home Assistant is on; the switch is kept over a restart, the time OctoPrint was off is not counted |
 

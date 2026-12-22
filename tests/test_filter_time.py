@@ -144,8 +144,15 @@ def test_the_panda_breath_state_from_klipper():
     )
 
     assert state == {"connected": True, "on": True, "mode": "auto", "threshold": 30.0}
-    assert pandaFromKlipper({"work_mode": True})["mode"] is None
+    assert pandaFromKlipper({"work_on": True, "work_mode": True})["mode"] is None
     assert pandaFromKlipper(None) is None
+
+
+def test_a_klipper_without_the_panda_breath_reports_no_state():
+    fields = ["connected", "work_on", "work_mode", "auto_filtertemp"]
+
+    assert pandaFromKlipper(dict.fromkeys(fields)) is None
+    assert pandaFromKlipper({}) is None
 
 
 def test_the_panda_breath_state_from_its_plugin():

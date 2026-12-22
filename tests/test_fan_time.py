@@ -132,19 +132,24 @@ def test_bambu_fans_per_model():
     assert fantime.bambuFans(None) == []
 
 
+def test_only_the_bambu_hotend_fan_is_assumed():
+    fans = fantime.bambuFans("p1s")
+
+    assert [fan["id"] for fan in fans if fan["assumed"]] == ["heatbreak"]
+    assert fantime.hotendFanSpeeds({"tool0": {"actual": 205.0}}, fans) == {
+        "heatbreak": 1.0
+    }
+
+
 def test_bambu_speeds_come_from_the_climate_state():
     climate = SimpleNamespace(
         part_cooling_fan_speed_percent=40,
-        heatbreak_fan_speed_percent=100,
+        heatbreak_fan_speed_percent=0,
         aux_fan_speed_percent=0,
     )
     fans = fantime.bambuFans("p1s")
 
-    assert fantime.bambuFanSpeeds(climate, fans) == {
-        "part": 0.4,
-        "aux": 0.0,
-        "heatbreak": 1.0,
-    }
+    assert fantime.bambuFanSpeeds(climate, fans) == {"part": 0.4, "aux": 0.0}
 
 
 # ~~ Klipper

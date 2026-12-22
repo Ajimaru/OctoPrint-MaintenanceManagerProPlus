@@ -7,6 +7,7 @@ const path = require("node:path");
 
 const js = path.join(__dirname, "../../octoprint_MaintenanceManagerProPlus/static/js/");
 const partsModule = require(js + "MaintenanceManagerProPlus-parts.js");
+const rowsModule = require(js + "MaintenanceManagerProPlus-rows.js");
 const format = require(js + "MaintenanceManagerProPlus-format.js");
 
 const t = (text) => text;
@@ -23,6 +24,7 @@ const ko = {
             }
             return value;
         };
+        observable.peek = () => value;
         observable.subscribe = (callback) => subscribers.push(callback);
         return observable;
     },
@@ -85,6 +87,7 @@ function make(overrides) {
     const options = Object.assign(
         {
             format: format,
+            rows: rowsModule,
             gettext: t,
             labels: () => LABELS,
             units: () => ({}),

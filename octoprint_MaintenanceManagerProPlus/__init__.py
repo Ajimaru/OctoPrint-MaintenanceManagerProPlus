@@ -1308,6 +1308,7 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-notes.js",
                 "js/MaintenanceManagerProPlus-mqtt.js",
                 "js/MaintenanceManagerProPlus-setup.js",
+                "js/MaintenanceManagerProPlus-rows.js",
                 "js/MaintenanceManagerProPlus-parts.js",
                 "js/MaintenanceManagerProPlus-guides.js",
                 "js/MaintenanceManagerProPlus-database.js",

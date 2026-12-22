@@ -90,7 +90,7 @@
                                 <!-- /ko -->
                             </th>
                             <!-- ko foreach: cells -->
-                            <td data-bind="text: $data"></td>
+                            <td data-bind="text: text"></td>
                             <!-- /ko -->
                         </tr>
                     </tbody>
@@ -217,7 +217,8 @@
                                 <div class="progress"
                                      data-bind="css: {'progress-success': status === 'ok', 'progress-warning': status === 'soon', 'progress-danger': status === 'due', 'progress-off': off}">
                                     <div class="bar"
-                                         data-bind="style: {width: percent + '%'}"></div>
+                                         data-bind="style: {width: percent() + '%'}">
+                                    </div>
                                 </div>
                             </div>
                         </td>

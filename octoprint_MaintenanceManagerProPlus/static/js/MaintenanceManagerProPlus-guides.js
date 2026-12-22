@@ -200,10 +200,11 @@
     /**
      * The guides sub-tab.
      *
-     * options: gettext, api {list, create, update, remove} (promises), tasks() and
-     * parts() (for the usage column), errorMessages(error), notifyError(error),
-     * confirm({title, message, proceed, onproceed}), modal(name, "show"|"hide"),
-     * notes ({load(text, delta), read()} or null) and changed() (after a change).
+     * options: gettext, rows (the rows module), api {list, create, update, remove}
+     * (promises), tasks() and parts() (for the usage column), errorMessages(error),
+     * notifyError(error), confirm({title, message, proceed, onproceed}),
+     * modal(name, "show"|"hide"), notes ({load(text, delta), read()} or null) and
+     * changed() (after a change).
      */
     function createGuides(ko, options) {
         var t = options.gettext || identity;
@@ -225,7 +226,12 @@
             return self.guides().length > 0;
         });
 
-        self.rows = ko.pureComputed(function () {
+        var GUIDE_ROWS = {
+            key: function (row) {
+                return row.id;
+            }
+        };
+        self.rows = options.rows.keptRows(ko, GUIDE_ROWS, function () {
             return guideRows(
                 self.guides(),
                 options.tasks ? options.tasks() : [],

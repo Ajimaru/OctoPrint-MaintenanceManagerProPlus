@@ -27,6 +27,7 @@ $(function () {
         var notes = MaintenanceManagerProPlusNotes;
         var partsModule = MaintenanceManagerProPlusParts;
         var guidesModule = MaintenanceManagerProPlusGuides;
+        var rowsModule = MaintenanceManagerProPlusRows;
         var self = this;
 
         self.settingsViewModel = parameters[0];
@@ -35,13 +36,14 @@ $(function () {
         self.apiClient = new MaintenanceManagerProPlusAPIClient(PLUGIN_ID, BASEURL);
 
         // Raw values as sent by the server: seconds, millimetres, Unix timestamp.
-        self.counters = ko.observable(null);
+        // Pushed every second while printing; only real changes go on to the tables.
+        self.counters = rowsModule.onlyChanges(ko.observable(null));
         // The counted keys of the printer setup; null shows every counter.
-        self.activeCounters = ko.observable(null);
+        self.activeCounters = rowsModule.onlyChanges(ko.observable(null));
         // The fans of the printer setup (id, role, tool, assumed), for their names.
-        self.fans = ko.observableArray([]);
+        self.fans = rowsModule.onlyChanges(ko.observableArray([]));
         // The air filters (id, name, place, source, ref, manual, running).
-        self.filters = ko.observableArray([]);
+        self.filters = rowsModule.onlyChanges(ko.observableArray([]));
 
         /**
          * Return this plugin's settings view model.
@@ -164,15 +166,24 @@ $(function () {
         };
 
         // The labels with the fans, air filters and tracked parts, which name their counters.
-        self.formatLabels = ko.pureComputed(function () {
-            return _.extend({}, self.labels, {
-                fans: self.fans(),
-                filters: self.filters(),
-                parts: self.parts ? self.parts.names() : []
-            });
-        });
+        self.formatLabels = rowsModule.onlyChanges(
+            ko.pureComputed(function () {
+                return _.extend({}, self.labels, {
+                    fans: self.fans(),
+                    filters: self.filters(),
+                    parts: self.parts ? self.parts.names() : []
+                });
+            })
+        );
 
-        self.rows = ko.pureComputed(function () {
+        // Rows of the navbar menu and the popup.
+        var NAVBAR_ROWS = {
+            key: function (row) {
+                return row.label;
+            },
+            live: ["text"]
+        };
+        self.rows = rowsModule.keptRows(ko, NAVBAR_ROWS, function () {
             return format.counterRows(self.counters(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
@@ -192,19 +203,43 @@ $(function () {
         // ~~ job and trip counters
 
         // The job (null before the first print) and the trips "a" and "b", as sent by the server.
-        self.trips = ko.observable(null);
+        self.trips = rowsModule.onlyChanges(ko.observable(null));
 
-        self.tableRows = ko.pureComputed(function () {
-            return format.counterTable(self.counters(), self.trips(), {
+        var COUNTER_ROWS = {
+            key: function (row) {
+                return row.label;
+            },
+            lists: {
+                cells: {
+                    key: function (cell) {
+                        return cell.column;
+                    },
+                    live: ["text"]
+                }
+            }
+        };
+        self.tableRows = rowsModule.keptRows(ko, COUNTER_ROWS, function () {
+            var rows = format.counterTable(self.counters(), self.trips(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
                 units: self.units(),
                 active: self.activeCounters()
             });
+            rows.forEach(function (row) {
+                row.cells = row.cells.map(function (text, index) {
+                    return {column: index, text: text};
+                });
+            });
+            return rows;
         });
 
         // Column heads of the counter table: name, since when, and a reset for the trips.
-        self.counterColumns = ko.pureComputed(function () {
+        var COUNTER_COLUMNS = {
+            key: function (column) {
+                return column.key;
+            }
+        };
+        self.counterColumns = rowsModule.keptRows(ko, COUNTER_COLUMNS, function () {
             return format.counterColumns(self.counters(), self.trips(), {
                 texts: {
                     lifetime: gettext("Lifetime"),
@@ -560,12 +595,32 @@ $(function () {
         self.history = ko.observableArray([]);
         self.HISTORY_LIMIT = 500;
 
-        self.taskRows = ko.pureComputed(function () {
+        // Only the task's state moves on by itself; the table shows it as status and parts.
+        // What else it shows of the task is in "shown", so a change replaces the row.
+        var TASK_ROWS = {
+            key: function (row) {
+                return row.id;
+            },
+            quiet: ["task"],
+            lists: {
+                parts: {
+                    key: function (part) {
+                        return part.kind;
+                    },
+                    live: ["text", "percent"],
+                    quiet: ["progress"]
+                }
+            }
+        };
+        self.taskRows = rowsModule.keptRows(ko, TASK_ROWS, function () {
             var rows = format.taskRows(self.tasks(), {
                 labels: self.formatLabels(),
                 locale: self._locale(),
                 units: self.units(),
                 counters: self.availableCounters()
+            });
+            rows.forEach(function (row) {
+                row.shown = [row.task.alerts, row.task.since, row.task.guides];
             });
             // Most urgent first; tasks without a known progress last.
             return rows.sort(function (a, b) {
@@ -1044,6 +1099,7 @@ $(function () {
 
         self.parts = partsModule.createParts(ko, {
             format: format,
+            rows: rowsModule,
             gettext: gettext,
             labels: function () {
                 return self.formatLabels();
@@ -1138,6 +1194,7 @@ $(function () {
 
         self.guides = guidesModule.createGuides(ko, {
             gettext: gettext,
+            rows: rowsModule,
             tasks: function () {
                 return self.tasks();
             },
@@ -2284,7 +2341,7 @@ $(function () {
                     "<tr><th>" +
                     _.escape(row.label) +
                     "</th><td>" +
-                    _.escape(row.text) +
+                    _.escape(row.text()) +
                     "</td></tr>";
             });
             html += "</table>";

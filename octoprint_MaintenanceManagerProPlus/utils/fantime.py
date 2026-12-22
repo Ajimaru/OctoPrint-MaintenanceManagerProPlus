@@ -16,8 +16,8 @@ ROLE_OTHER = "other"
 # Counted unless switched off; every other fan only once switched on.
 DEFAULT_ON_ROLES = (ROLE_PART, ROLE_HOTEND)
 
-# Marlin's EXTRUDER_AUTO_FAN_TEMPERATURE: a serial hotend fan the firmware runs
-# by itself is taken as running from this hotend temperature.
+# Marlin's EXTRUDER_AUTO_FAN_TEMPERATURE, the same on Bambu printers: a hotend fan
+# the firmware runs by itself is taken as running from this hotend temperature.
 HOTEND_FAN_TEMPERATURE = 50.0
 
 KLIPPER_HEATER_FAN = "heater_fan "
@@ -27,12 +27,13 @@ KLIPPER_EXTRUDER = re.compile(r"^extruder(\d*)$")
 # The MCU a Klipper pin is on; pins without a prefix are on the main MCU.
 KLIPPER_MAIN_MCU = "mcu"
 
-# Bambu fans by id: role and the bpm climate attribute with the speed in percent.
+# Bambu fans by id: role and the bpm climate attribute with the speed in percent. The
+# hotend fan follows its hotend: bpm reports it as stopped in every message without it.
 BAMBU_FANS = {
     "part": (ROLE_PART, "part_cooling_fan_speed_percent"),
     "aux": (ROLE_AUX, "aux_fan_speed_percent"),
     "chamber": (ROLE_CHAMBER, "exhaust_fan_speed_percent"),
-    "heatbreak": (ROLE_HOTEND, "heatbreak_fan_speed_percent"),
+    "heatbreak": (ROLE_HOTEND, "tool0"),
 }
 # Models with an open frame or without a chamber fan; all others have all four.
 BAMBU_SMALL_MODELS = ("a1_mini", "a1", "p1p")
@@ -219,14 +220,14 @@ def bambuFans(modelKey):
     fans = []
     for fanId in ids:
         role, source = BAMBU_FANS[fanId]
-        fans.append(
-            fanEntry(fanId, role, 0 if role in DEFAULT_ON_ROLES else None, source)
-        )
+        tool = 0 if role in DEFAULT_ON_ROLES else None
+        fans.append(fanEntry(fanId, role, tool, source, assumed=role == ROLE_HOTEND))
     return fans
 
 
 def bambuFanSpeeds(climate, fans):
-    """Speeds of the Bambu fans from the connector's bpm climate state."""
+    """Speeds of the Bambu fans from the connector's bpm climate state; the assumed
+    hotend fan is not among them."""
     speeds = {}
     for fan in fans:
         try:

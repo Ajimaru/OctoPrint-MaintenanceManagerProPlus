@@ -53,7 +53,8 @@ Fans come from the connection:
 
 - Klipper (Moonraker): every fan in Klipper's configuration, read every five seconds.
 - Bambu: the part cooling and heatbreak fan, and on enclosed models the auxiliary and
-  chamber fan.
+  chamber fan. The heatbreak fan is assumed to run while the nozzle is at 50 °C or more,
+  because the connection does not report it reliably.
 - Serial: fans switched by `M106`/`M107` that OctoPrint sends or that stand in a file
   [printed from the SD card](#prints-from-a-serial-printers-sd-card) (`P0` is the part
   cooling fan). A hotend fan the firmware runs by itself never shows in the G-code; it is

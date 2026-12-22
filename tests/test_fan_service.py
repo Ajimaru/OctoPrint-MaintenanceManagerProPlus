@@ -104,7 +104,9 @@ def test_the_assumed_hotend_fan_follows_the_temperature():
 
 
 def test_temperatures_of_other_connectors_change_no_fan():
-    service, tracking, _ = make(SimpleNamespace(connector="bambu"), fantime.serialFans(1))
+    service, tracking, _ = make(
+        SimpleNamespace(connector="moonraker"), fantime.serialFans(1)
+    )
 
     service.noteTemperatures({"tool0": {"actual": 120.0}})
 
@@ -134,19 +136,49 @@ def test_a_new_connection_starts_with_the_fans_stopped():
 # ~~ Bambu
 
 
+def bambu(**climate):
+    state = SimpleNamespace(climate=SimpleNamespace(**climate))
+    return SimpleNamespace(
+        connector="bambu", _client=SimpleNamespace(printer_state=state)
+    )
+
+
 def test_bambu_fans_come_from_the_climate_state():
-    climate = SimpleNamespace(
-        part_cooling_fan_speed_percent=60, heatbreak_fan_speed_percent=100
-    )
-    connection = SimpleNamespace(
-        connector="bambu",
-        _client=SimpleNamespace(printer_state=SimpleNamespace(climate=climate)),
-    )
+    connection = bambu(part_cooling_fan_speed_percent=60)
     service, tracking, _ = make(connection, fantime.bambuFans("a1_mini"))
 
     service.poll()
 
-    assert tracking.speeds == [{"part": 0.6, "heatbreak": 1.0}]
+    assert tracking.speeds == [{"part": 0.6}]
+
+
+def test_the_bambu_hotend_fan_follows_the_nozzle():
+    # bpm says 0 % although the fan runs.
+    connection = bambu(part_cooling_fan_speed_percent=0, heatbreak_fan_speed_percent=0)
+    service, tracking, _ = make(connection, fantime.bambuFans("a1_mini"))
+
+    service.noteTemperatures({"tool0": {"actual": 205.0, "target": 205.0}})
+    service.poll()
+    service.poll()
+    service.noteTemperatures({"tool0": {"actual": 49.0, "target": 0.0}})
+    service.poll()
+
+    assert tracking.speeds == [
+        {"part": 0.0, "heatbreak": 1.0},
+        {"part": 0.0, "heatbreak": 1.0},
+        {"part": 0.0, "heatbreak": 0.0},
+    ]
+
+
+def test_a_new_bambu_connection_starts_with_the_hotend_fan_stopped():
+    connection = bambu(part_cooling_fan_speed_percent=0)
+    service, tracking, _ = make(connection, fantime.bambuFans("a1_mini"))
+    service.noteTemperatures({"tool0": {"actual": 205.0}})
+
+    service.disconnected()
+    service.poll()
+
+    assert tracking.speeds == [{}, {"part": 0.0}]
 
 
 def test_bambu_without_a_state_counts_nothing():

@@ -46,8 +46,9 @@ class FanService:
         # Serialises reading the serial state and handing it on, so an older read
         # never follows a newer one.
         self._lock = threading.RLock()
-        # Serial: fan id -> speed from M106/M107, and the assumed hotend fans.
+        # Serial: fan id -> speed from M106/M107.
         self._gcodeSpeeds = {}
+        # Serial and Bambu: the assumed hotend fans.
         self._hotendSpeeds = {}
         # Moonraker: Klipper object names by lower-case name, read once per connection.
         self._objectNames = None
@@ -100,8 +101,9 @@ class FanService:
             self._emitSerial()
 
     def noteTemperatures(self, data):
-        """Takes a temperature update; a serial hotend fan follows its hotend."""
-        if self._connector() != CONNECTOR_SERIAL:
+        """Takes a temperature update; an assumed hotend fan follows its hotend."""
+        connector = self._connector()
+        if connector not in (CONNECTOR_SERIAL, CONNECTOR_BAMBU):
             return
         fans = [fan for fan in self._readFans()[0] if fan.get("assumed")]
         if not fans:
@@ -111,7 +113,9 @@ class FanService:
             if speeds == self._hotendSpeeds:
                 return
             self._hotendSpeeds = speeds
-            self._emitSerial()
+            # On Bambu the next poll hands it on, together with the other fans.
+            if connector == CONNECTOR_SERIAL:
+                self._emitSerial()
 
     # ~~ reading
 
@@ -144,7 +148,9 @@ class FanService:
                 return {}
             client = getattr(connection, "_client", None)
             climate = getattr(getattr(client, "printer_state", None), "climate", None)
-            return fantime.bambuFanSpeeds(climate, fans) if climate is not None else {}
+            if climate is None:
+                return {}
+            return {**fantime.bambuFanSpeeds(climate, fans), **self._hotendSpeeds}
         if connector == CONNECTOR_MOONRAKER:
             return self._readMoonraker(connection, fans)
         return {}

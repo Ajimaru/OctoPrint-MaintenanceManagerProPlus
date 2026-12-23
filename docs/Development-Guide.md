@@ -127,10 +127,12 @@ flowchart LR
   pause. `TrackingService.notePrinterState` therefore follows `PrinterStateChanged`:
   `PAUSED` pauses, a start while paused resumes, and `PAUSED` straight to `OPERATIONAL`
   ends the print as cancelled. A print that goes idle before it printed (the dialog for the
-  print options) is suspended, and the next start goes on with it. The connector may also
-  report the end of the print before during that dialog: such an end books no travel, and
-  the next start of the same file is not counted as another print. `CANCELLING` stops the
-  clock, since the Moonraker connector reports the end only once the printer rests.
+  print options) is suspended, and the next start goes on with it. Until the printer prints,
+  the connector may also report the end of the print before: such an end books no travel, and
+  the next start of the same file is not counted as another print. An end more than a minute
+  after the start may be a real one, so only a start within a minute after it goes on with
+  that print. `CANCELLING` stops the clock, since the Moonraker connector reports the
+  end only once the printer rests.
 - **Files of a Bambu printer:** the connector's library reads files at the print start on the
   thread that also keeps the MQTT connection alive, and the printer serves hardly more than
   one transfer at a time. `JobTravelService` therefore waits `BAMBU_START_DELAY` before it

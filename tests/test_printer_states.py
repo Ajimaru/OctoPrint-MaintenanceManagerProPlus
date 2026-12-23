@@ -142,14 +142,61 @@ def test_the_end_of_the_print_before_is_not_the_one_of_this(printer, end):
     assert printer.tracking.getTrips()["job"]["counters"]["prints"] == 1
 
 
+@pytest.mark.parametrize("end", [Events.PRINT_DONE, Events.PRINT_CANCELLED])
+@pytest.mark.parametrize(
+    ("wait", "gap"),
+    [
+        # The dialog for the print options waits for the user.
+        (20, TrackingService.OPTIONS_WAIT - 1),
+        # The connector's library reads the whole print file first.
+        (45, 1),
+        (70, 1),
+        (TrackingService.OPTIONS_WAIT - 1, 1),
+    ],
+)
+def test_the_end_of_the_print_before_may_come_late(printer, end, wait, gap):
+    printer.start()
+    printer.fire(end, after=wait)
+    printer.state("OPERATIONAL")
+    printer.clock.advance(gap)
+    printer.start()
+    printer.state("PRINTING", after=100)
+    printer.fire(Events.PRINT_DONE, after=10)
+
+    assert printer.counted() == (1, wait + 110, 20)
+    assert printer.tracking.getTrips()["job"]["counters"]["prints"] == 1
+
+
 def test_a_print_cancelled_while_it_prepares_counts(printer):
     printer.start()
     printer.fire(Events.PRINT_CANCELLED, after=90)
     printer.state("OPERATIONAL")
+    printer.clock.advance(TrackingService.RESTART_WAIT)
     printer.start()
     printer.fire(Events.PRINT_CANCELLED, after=90)
 
     assert printer.counted()[:2] == (2, 180)
+
+
+@pytest.mark.parametrize("end", [Events.PRINT_DONE, Events.PRINT_CANCELLED])
+def test_an_end_long_after_the_start_is_the_one_of_the_print(printer, end):
+    # A connector that never says that the printer prints.
+    for _ in range(2):
+        printer.start()
+        printer.fire(end, after=TrackingService.OPTIONS_WAIT)
+        printer.state("OPERATIONAL")
+
+    assert printer.counted()[0] == 2
+
+
+def test_two_prints_of_one_file_in_a_row_are_two(printer):
+    for _ in range(2):
+        printer.start()
+        printer.state("PRINTING", after=60)
+        printer.fire(Events.PRINT_DONE, after=10)
+        printer.state("OPERATIONAL")
+
+    assert printer.counted() == (2, 140, 40)
 
 
 @pytest.mark.parametrize("end", [None, Events.PRINT_DONE, Events.PRINT_CANCELLED])

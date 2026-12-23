@@ -64,11 +64,13 @@ class TrackingService:
     PRINTER_PAUSED = "PAUSED"
     PRINTER_CANCELLING = "CANCELLING"
     PRINTER_IDLE = "OPERATIONAL"
-    # While the Bambu connector asks for the print options it may report the end of the
-    # print before as the end of the new one. The longest such print and the longest wait
-    # for the options, in seconds.
+    # Until the printer prints, the Bambu connector may report the end of the print before
+    # as the end of the new one. An end this soon is always taken for that; the next start
+    # goes on with the print, up to the longest wait for the print options. In seconds.
     OPTIONS_PRINT = 60.0
     OPTIONS_WAIT = 600.0
+    # A later end may be a real one: only a start this soon goes on with the print.
+    RESTART_WAIT = 60.0
 
     def __init__(self, plugin_reference):
         self.currentTrackingState = self.TRACKING_STATE_STOPPED
@@ -76,7 +78,7 @@ class TrackingService:
         self._printerState = None
         self._printed = False
         # The file of the print and when it started; (file, time) of the last one that
-        # ended before it printed.
+        # ended before it printed: until then a start of that file goes on with it.
         self._file = None
         self._startedAt = None
         self._unprinted = None
@@ -288,8 +290,16 @@ class TrackingService:
     def _endedInOptions(self, file):
         if file is None or self._unprinted is None:
             return False
-        lastFile, endedAt = self._unprinted
-        return isSameFile(file, lastFile) and now() - endedAt < self.OPTIONS_WAIT
+        lastFile, until = self._unprinted
+        return isSameFile(file, lastFile) and now() < until
+
+    def _noteUnprinted(self):
+        lasted = now() - self._startedAt
+        if self._printed or lasted >= self.OPTIONS_WAIT:
+            return
+        isEarly = lasted < self.OPTIONS_PRINT
+        wait = self.OPTIONS_WAIT if isEarly else self.RESTART_WAIT
+        self._unprinted = (self._file, now() + wait)
 
     def notePrinterState(self, stateId):
         """Follows the printer's state; returns True when the print ended unreported.
@@ -376,8 +386,7 @@ class TrackingService:
             self.currentTrackingState = self.TRACKING_STATE_STOPPED
             self.suspended = False
             self.startTime = None
-            if not self._printed and now() - self._startedAt < self.OPTIONS_PRINT:
-                self._unprinted = (self._file, now())
+            self._noteUnprinted()
             job = self._endJob()
         self._saveValues(force=True)
         self._logger.info("Tracking stopped")

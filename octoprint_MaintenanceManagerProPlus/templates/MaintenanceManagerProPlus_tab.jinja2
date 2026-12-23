@@ -165,9 +165,18 @@
         </div>
 
         <div class="tab-pane" id="mmpp_tab_tasks">
-            <div class="mmpp-tasks-toolbar" data-bind="visible: canManage">
-                <button class="btn btn-small"
-                        data-bind="click: function () { showTaskDialog(null); }">
+            <div class="mmpp-toolbar">
+                <div class="mmpp-toolbar-field">
+                    <label for="mmpp_tasks_search">{{ _("Search") }}</label>
+                    <input id="mmpp_tasks_search"
+                           type="search"
+                           class="input-medium"
+                           maxlength="200"
+                           placeholder="{{ _('Task, part, guide') }}"
+                           data-bind="textInput: taskQuery">
+                </div>
+                <button class="btn btn-small mmpp-toolbar-end"
+                        data-bind="visible: canManage, click: function () { showTaskDialog(null); }">
                     <i class="fas fa-plus"></i> {{ _("Add task") }}
                 </button>
             </div>
@@ -243,7 +252,12 @@
                     </tr>
                 </tbody>
             </table>
-            <p class="muted" data-bind="visible: taskRows().length === 0">
+            <p class="muted"
+               data-bind="visible: taskRows().length === 0 && taskQuery().trim()">
+                {{ _("No entries match the filter.") }}
+            </p>
+            <p class="muted"
+               data-bind="visible: taskRows().length === 0 && !taskQuery().trim()">
                 {{ _("No open maintenance tasks.") }}
                 <span data-bind="visible: canManage">{{ _("Add one for anything that wears with use or time: nozzle, belts, lubrication, filters.") }}</span>
             </p>
@@ -255,13 +269,24 @@
         </div>
 
         <div class="tab-pane" id="mmpp_tab_parts" data-bind="with: parts">
-            <div class="mmpp-tasks-toolbar mmpp-parts-toolbar">
-                <label for="mmpp_parts_filter">{{ _("Show") }}</label>
-                <select id="mmpp_parts_filter"
-                        class="input-large"
-                        data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
-                </select>
-                <button class="btn btn-small"
+            <div class="mmpp-toolbar">
+                <div class="mmpp-toolbar-field">
+                    <label for="mmpp_parts_search">{{ _("Search") }}</label>
+                    <input id="mmpp_parts_search"
+                           type="search"
+                           class="input-medium"
+                           maxlength="200"
+                           placeholder="{{ _('Name, number, place') }}"
+                           data-bind="textInput: query">
+                </div>
+                <div class="mmpp-toolbar-field">
+                    <label for="mmpp_parts_filter">{{ _("Show") }}</label>
+                    <select id="mmpp_parts_filter"
+                            class="input-medium"
+                            data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
+                    </select>
+                </div>
+                <button class="btn btn-small mmpp-toolbar-end"
                         data-bind="visible: $root.canManage, click: function () { showEditor(null); }">
                     <i class="fas fa-plus"></i> {{ _("Add part") }}
                 </button>
@@ -482,7 +507,12 @@
                     <!-- /ko -->
                 </tbody>
             </table>
-            <p class="muted" data-bind="visible: rows().length === 0">
+            <p class="muted"
+               data-bind="visible: rows().length === 0 && query().trim()">
+                {{ _("No entries match the filter.") }}
+            </p>
+            <p class="muted"
+               data-bind="visible: rows().length === 0 && !query().trim()">
                 {{ _("No parts here.") }}
                 <span data-bind="visible: $root.canManage">{{ _("Add the parts that wear, such as nozzles, belts or build plates, to see what each counted while installed.") }}</span>
             </p>
@@ -493,13 +523,24 @@
         </div>
 
         <div class="tab-pane" id="mmpp_tab_guides" data-bind="with: guides">
-            <div class="mmpp-tasks-toolbar mmpp-guides-toolbar">
-                <label for="mmpp_guides_filter">{{ _("Show") }}</label>
-                <select id="mmpp_guides_filter"
-                        class="input-large"
-                        data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
-                </select>
-                <button class="btn btn-small"
+            <div class="mmpp-toolbar">
+                <div class="mmpp-toolbar-field">
+                    <label for="mmpp_guides_search">{{ _("Search") }}</label>
+                    <input id="mmpp_guides_search"
+                           type="search"
+                           class="input-medium"
+                           maxlength="200"
+                           placeholder="{{ _('Title, task, part') }}"
+                           data-bind="textInput: query">
+                </div>
+                <div class="mmpp-toolbar-field">
+                    <label for="mmpp_guides_filter">{{ _("Show") }}</label>
+                    <select id="mmpp_guides_filter"
+                            class="input-medium"
+                            data-bind="options: filterOptions, optionsText: 'text', optionsValue: 'value', value: filter">
+                    </select>
+                </div>
+                <button class="btn btn-small mmpp-toolbar-end"
                         data-bind="visible: $root.canManage, click: function () { showEditor(null); }">
                     <i class="fas fa-plus"></i> {{ _("Add guide") }}
                 </button>
@@ -556,7 +597,12 @@
                     </tr>
                 </tbody>
             </table>
-            <p class="muted" data-bind="visible: rows().length === 0">
+            <p class="muted"
+               data-bind="visible: rows().length === 0 && query().trim()">
+                {{ _("No entries match the filter.") }}
+            </p>
+            <p class="muted"
+               data-bind="visible: rows().length === 0 && !query().trim()">
                 {{ _("No guides here.") }}
                 <span data-bind="visible: $root.canManage">{{ _("Add links to the manuals, maintenance guides, videos and support pages of your printer.") }}</span>
             </p>
@@ -566,9 +612,9 @@
         </div>
 
         <div class="tab-pane" id="mmpp_tab_history">
-            <div class="mmpp-history-toolbar"
+            <div class="mmpp-toolbar"
                  data-bind="visible: historyLoaded() && (historyTotal() > 0 || historyFiltered())">
-                <div class="mmpp-history-filter">
+                <div class="mmpp-toolbar-field">
                     <label for="mmpp_history_search">{{ _("Search") }}</label>
                     <input id="mmpp_history_search"
                            type="search"
@@ -577,21 +623,21 @@
                            placeholder="{{ _('Task, note, part, user') }}"
                            data-bind="textInput: historyQuery">
                 </div>
-                <div class="mmpp-history-filter">
+                <div class="mmpp-toolbar-field">
                     <label for="mmpp_history_filter">{{ _("Task") }}</label>
                     <select id="mmpp_history_filter"
                             class="input-medium"
                             data-bind="options: historyFilterOptions, optionsText: 'text', optionsValue: 'value', value: historyTask">
                     </select>
                 </div>
-                <div class="mmpp-history-filter">
+                <div class="mmpp-toolbar-field">
                     <label for="mmpp_history_from">{{ _("From") }}</label>
                     <input id="mmpp_history_from"
                            type="date"
                            class="input-medium"
                            data-bind="value: historyFrom">
                 </div>
-                <div class="mmpp-history-filter">
+                <div class="mmpp-toolbar-field">
                     <label for="mmpp_history_to">{{ _("To") }}</label>
                     <input id="mmpp_history_to"
                            type="date"
@@ -602,7 +648,7 @@
                         data-bind="visible: historyFiltered, click: resetHistoryFilter">
                     <i class="fas fa-xmark"></i> {{ _("Reset") }}
                 </button>
-                <div class="btn-group mmpp-history-export">
+                <div class="btn-group mmpp-toolbar-end">
                     <button class="btn btn-small dropdown-toggle"
                             data-toggle="dropdown"
                             data-bind="enable: !historyExporting() && historyTotal() > 0 && !historySpanError()"

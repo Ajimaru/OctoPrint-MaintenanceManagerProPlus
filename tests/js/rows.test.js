@@ -130,3 +130,16 @@ test("onlyChanges and keptRows set how Knockout compares", () => {
     assert.equal(rows.equalityComparer([], []), false);
     assert.equal(rows(), rows());
 });
+
+test("a search text matches any text of a row, case ignored", () => {
+    const texts = ["#4", "Düse 0.4", null, undefined, "", 12];
+    ["", "  ", null, undefined, "#4", " düse ", "DÜSE 0", "12"].forEach((query) => {
+        assert.equal(rowsModule.matches(query, texts), true, String(query));
+    });
+    // The words count as one text, and a match never spans two texts.
+    ["0.4 Düse", "#4 Düse", "null", "belt"].forEach((query) => {
+        assert.equal(rowsModule.matches(query, texts), false, query);
+    });
+    assert.equal(rowsModule.matches("a", undefined), false);
+    assert.equal(rowsModule.matches("", undefined), true);
+});

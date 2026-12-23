@@ -218,6 +218,8 @@
                 return {value: kind, text: kindLabel(kind, t)};
             })
         );
+        // Search text of the list; it narrows down what the kind filter shows.
+        self.query = ko.observable("");
         self.kindOptions = KINDS.map(function (kind) {
             return {value: kind, text: kindLabel(kind, t)};
         });
@@ -238,7 +240,16 @@
                 options.parts ? options.parts() : [],
                 self.filter(),
                 t
-            );
+            ).filter(function (row) {
+                return options.rows.matches(self.query(), [
+                    row.title,
+                    row.url,
+                    row.kindText,
+                    row.notes,
+                    row.tasksText,
+                    row.partsText
+                ]);
+            });
         });
 
         self.choices = ko.pureComputed(function () {

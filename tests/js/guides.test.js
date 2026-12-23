@@ -228,3 +228,28 @@ test("the delete confirmation escapes titles and names", () => {
 
     assert.equal(confirms[0].message, "&#60;b&#62;x&#60;/b&#62; will be deleted.");
 });
+
+test("the search narrows down the guides the kind filter shows", async () => {
+    const {guides} = make({
+        list: () =>
+            answered({
+                guides: GUIDES.map((guide) =>
+                    guide.id === 3 ? Object.assign({notes: "Call first"}, guide) : guide
+                )
+            })
+    });
+    await guides.load();
+    const found = (query) => {
+        guides.query(query);
+        return guides.rows().map((row) => row.id);
+    };
+
+    assert.deepEqual(found(" belt "), [2, 1]);
+    assert.deepEqual(found("example.com/M"), [1]);
+    assert.deepEqual(found("#4 nozzle"), [1]);
+    assert.deepEqual(found("call"), [3]);
+    assert.deepEqual(found("fan"), []);
+    guides.filter("video");
+    assert.deepEqual(found("belt"), [2]);
+    assert.deepEqual(found(""), [2]);
+});

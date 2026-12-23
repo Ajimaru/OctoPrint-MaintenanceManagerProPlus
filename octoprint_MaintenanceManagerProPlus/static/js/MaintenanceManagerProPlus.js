@@ -612,13 +612,32 @@ $(function () {
                 }
             }
         };
+        // Search text of the task list.
+        self.taskQuery = ko.observable("");
+        /**
+         * Check a task row against the search text.
+         *
+         * @param {Object} row - Task row.
+         * @returns {boolean} True if the row matches.
+         */
+        self._taskFound = function (row) {
+            var texts = [row.name, row.notes].concat(
+                _.map(row.parts, "label"),
+                _.map(row.task.parts || [], "name"),
+                _.map(row.task.parts || [], "ref"),
+                self._guideTitles(row.task.guides)
+            );
+            return rowsModule.matches(self.taskQuery(), texts);
+        };
         self.taskRows = rowsModule.keptRows(ko, TASK_ROWS, function () {
-            var rows = format.taskRows(self.tasks(), {
-                labels: self.formatLabels(),
-                locale: self._locale(),
-                units: self.units(),
-                counters: self.availableCounters()
-            });
+            var rows = format
+                .taskRows(self.tasks(), {
+                    labels: self.formatLabels(),
+                    locale: self._locale(),
+                    units: self.units(),
+                    counters: self.availableCounters()
+                })
+                .filter(self._taskFound);
             rows.forEach(function (row) {
                 row.shown = [row.task.alerts, row.task.since, row.task.guides];
             });
@@ -1138,6 +1157,9 @@ $(function () {
             refForName: function (name) {
                 return self._refForName(name);
             },
+            guideTitles: function (ids) {
+                return self._guideTitles(ids);
+            },
             errorMessages: function (jqXHR) {
                 return self._errorMessages(jqXHR);
             },
@@ -1247,6 +1269,11 @@ $(function () {
         /** The guide links of a task, a part or an alert entry's task. */
         self.guideLinks = function (ids) {
             return self.guides.linksFor(ids);
+        };
+
+        /** The titles of the guides a task or part shows, for the search. */
+        self._guideTitles = function (ids) {
+            return _.map(self.guides.linksFor(ids), "title");
         };
 
         /**
@@ -2142,14 +2169,16 @@ $(function () {
             $('#tabs a[href="' + TAB_ID + '"]').tab("show");
         };
 
-        /** Shows the task list of the Maintenance tab. */
+        /** Shows the whole task list of the Maintenance tab. */
         self.openTasks = function () {
+            self.taskQuery("");
             self.openTab();
             $('#mmpp_tabs a[href="' + TASKS_TAB + '"]').tab("show");
         };
 
-        /** Shows the parts of the Maintenance tab. */
+        /** Shows the parts of the Maintenance tab, without a search. */
         self.openParts = function () {
+            self.parts.query("");
             self.openTab();
             $('#mmpp_tabs a[href="' + PARTS_TAB + '"]').tab("show");
         };

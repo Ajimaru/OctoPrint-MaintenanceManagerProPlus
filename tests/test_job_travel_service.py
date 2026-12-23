@@ -1,5 +1,6 @@
 """Tests for JobTravelService: travel of Bambu and Moonraker prints from the file."""
 
+import ftplib
 import io
 import os
 import zipfile
@@ -298,13 +299,17 @@ def test_serial_prints_are_left_to_the_gcode_hook(tmp_path):
 # ~~ Bambu
 
 
-def bambu(layer=0, path="print.gcode.3mf", storage="printer", data=None):
+def bambu(layer=0, path="print.gcode.3mf", storage="printer", data=None, files=None):
+    """A Bambu connection; files ({path: data}) are all the printer has, if given."""
     info = SimpleNamespace(current_layer=layer, print_percentage=0)
     downloads = []
 
     def download(name):
         downloads.append(name)
-        return io.BytesIO(data if data is not None else project({1: GCODE}))
+        if files is not None and name not in files:
+            raise RuntimeError("no download") from ftplib.error_perm("550 ")
+        content = data if files is None else files[name]
+        return io.BytesIO(content if content is not None else project({1: GCODE}))
 
     connection = SimpleNamespace(
         connector="bambu",
@@ -394,6 +399,119 @@ def test_bambu_file_of_a_replaced_print_is_not_fetched(tmp_path):
     for target, args in waiting:
         target(*args)
     assert downloads == ["print.gcode.3mf"]
+
+
+def listed(connection, *paths):
+    """What the connector lists, the newest first; it may be outdated."""
+    files = [
+        SimpleNamespace(path=path, date=1000 - index) for index, path in enumerate(paths)
+    ]
+    connection.get_printer_files = lambda: files
+
+
+def test_bambu_file_comes_from_the_folder_the_print_was_started_from(tmp_path):
+    archived = "archive/print.gcode.3mf"
+    other = project({1: b"G1 X100\n"})
+    connection, _, downloads = bambu(files={archived: None, "print.gcode.3mf": other})
+    service, tracking, _ = make(tmp_path, connection)
+
+    service.jobStarted(archived)
+    service.jobDone()
+
+    assert downloads == [archived]
+    assert counted(tracking) == [20, 20, 0.4, 4]
+
+
+def test_bambu_print_of_another_name_takes_what_the_connector_says(tmp_path):
+    # Started at the printer: the start still named the print before.
+    connection, _, downloads = bambu(files={"print.gcode.3mf": None})
+    service, _, _ = make(tmp_path, connection)
+
+    service.jobStarted("archive/before.gcode.3mf")
+
+    assert downloads == ["print.gcode.3mf"]
+
+
+@pytest.mark.parametrize(
+    "started, files, asked",
+    [
+        # Started at the printer from a folder.
+        (None, ["b/print.gcode.3mf"], ["print.gcode.3mf", "b/print.gcode.3mf"]),
+        # The newest one, unless it is gone as well.
+        (
+            None,
+            ["c/print.gcode.3mf"],
+            ["print.gcode.3mf", "b/print.gcode.3mf", "c/print.gcode.3mf"],
+        ),
+        # Moved while it was printed.
+        (
+            "a/print.gcode.3mf",
+            ["b/print.gcode.3mf"],
+            ["a/print.gcode.3mf", "b/print.gcode.3mf"],
+        ),
+        # A plain G-code file.
+        (None, ["print.gcode"], ["print.gcode.3mf", "print.gcode"]),
+    ],
+)
+def test_bambu_file_the_printer_refuses_is_looked_up(tmp_path, started, files, asked):
+    connection, _, downloads = bambu(files=dict.fromkeys(files))
+    listed(connection, "b/other.gcode.3mf", *asked)
+    service, tracking, _ = make(tmp_path, connection)
+
+    service.jobStarted(started)
+    service.jobDone()
+
+    assert downloads == asked
+    assert counted(tracking) == [20, 20, 0.4, 4]
+
+
+@pytest.mark.parametrize("path", ["print.gcode.3mf", "/data/Metadata/plate_1.gcode"])
+def test_bambu_printer_is_asked_once_for_a_file_it_does_not_have(tmp_path, path, caplog):
+    connection, _, downloads = bambu(path=path, files={})
+    listed(connection, "other.gcode.3mf", "archive/plate_1.gcode")
+    service, _, _ = make(tmp_path, connection)
+
+    service.jobStarted()
+
+    assert downloads == [path]
+    assert "Could not fetch the print file" in caplog.text
+
+
+def test_bambu_file_that_shows_up_later_is_fetched(tmp_path):
+    connection, _, downloads = bambu(files={"new.gcode.3mf": None})
+    listed(connection)
+    service, _, _ = make(tmp_path, connection)
+
+    def sleep(seconds):
+        if len(downloads) == 1:
+            connection.current_job.path = "new.gcode.3mf"
+
+    service._sleep = sleep
+    service.jobStarted()
+
+    assert downloads == ["print.gcode.3mf", "new.gcode.3mf"]
+
+
+@pytest.mark.parametrize(
+    "error", [ftplib.error_temp("425 "), ftplib.error_perm("530 "), TimeoutError()]
+)
+def test_bambu_file_is_tried_again_after_a_failed_transfer(tmp_path, error):
+    connection, _, downloads = bambu()
+    listed(connection, "archive/print.gcode.3mf")
+    service, _, _ = make(tmp_path, connection)
+    download = connection.download_printer_file
+
+    def flaky(name):
+        data = download(name)
+        if len(downloads) < 3:
+            raise RuntimeError("no download") from error
+        return data
+
+    connection.download_printer_file = flaky
+    service.jobStarted()
+
+    assert downloads == ["print.gcode.3mf"] * 3
+    assert service._job.cursor is not None
 
 
 def test_bambu_layer_of_the_print_before_is_not_taken(tmp_path):

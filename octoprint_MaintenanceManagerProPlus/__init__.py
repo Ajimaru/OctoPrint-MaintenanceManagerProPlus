@@ -141,7 +141,6 @@ class MaintenanceManagerProPlusPlugin(
         self.chamberHeaterService = None
         self.fanService = None
         self.jobTravelService = None
-        self._startedPrint = {}
         self.sdUploadService = None
         self.maintenanceModeService = None
         self._instanceName = None
@@ -1042,28 +1041,30 @@ class MaintenanceManagerProPlusPlugin(
         if event == Events.PRINTER_STATE_CHANGED:
             if self.trackingService.notePrinterState((payload or {}).get("state_id")):
                 self._logger.info("The print was cancelled during a pause")
-                self._printEnded(Events.PRINT_CANCELLED, self._startedPrint)
+                job = getattr(self._printer, "current_job", None)
+                self._printEnded(
+                    Events.PRINT_CANCELLED,
+                    {
+                        "path": getattr(job, "path", None),
+                        "origin": getattr(job, "storage", None),
+                    },
+                )
             return
         if event == Events.PRINT_STARTED:
-            started = {key: (payload or {}).get(key) for key in ("path", "origin")}
-            if not self.trackingService.startTracking(started["path"]):
-                # A print started at the printer may have begun without its file.
-                self._startedPrint = started
+            if not self.trackingService.startTracking((payload or {}).get("path")):
                 # A resumed print: its travel is followed already, unless the connection
                 # was lost in between.
                 travel = self.jobTravelService
                 if travel is not None and not travel.isFollowing():
-                    travel.jobStarted()
+                    travel.jobStarted(self.trackingService.file)
                 return
-            # For an end that no event reports.
-            self._startedPrint = started
             # Before the travel, which hands the print file on to the build plate check.
             if self.buildPlateService is not None:
                 self.buildPlateService.jobStarted(
                     getattr(self._printer, "current_connection", None)
                 )
             if self.jobTravelService is not None:
-                self.jobTravelService.jobStarted()
+                self.jobTravelService.jobStarted(self.trackingService.file)
             self.warn_at_print_start()
             self._noteMaintenancePrint()
             return

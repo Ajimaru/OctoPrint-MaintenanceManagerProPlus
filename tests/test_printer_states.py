@@ -19,6 +19,7 @@ from octoprint_MaintenanceManagerProPlus.services.TrackingService import Trackin
 
 Events = plugin_module.Events
 FILE = {"path": "print.gcode.3mf", "origin": "printer"}
+ARCHIVED = {"path": "archive/print.gcode.3mf", "origin": "printer"}
 
 
 class Printer:
@@ -33,7 +34,9 @@ class Printer:
         self.tracking.initialize(database)
         plugin = plugin_module.MaintenanceManagerProPlusPlugin()
         plugin._logger = mock.Mock()
-        plugin._printer = SimpleNamespace(current_connection=connection)
+        plugin._printer = SimpleNamespace(
+            current_connection=connection, current_job=connection.current_job
+        )
         plugin._settings = mock.Mock()
         plugin._settings.get_boolean.return_value = False
         plugin._reportJob = mock.Mock()
@@ -58,8 +61,8 @@ class Printer:
         self.info.current_layer = number
         self.travel.poll()
 
-    def start(self):
-        self.fire(Events.PRINT_STARTED)
+    def start(self, **file):
+        self.fire(Events.PRINT_STARTED, **file)
         self.state("STARTING")
 
     def counted(self):
@@ -149,6 +152,65 @@ def test_a_print_cancelled_while_it_prepares_counts(printer):
     assert printer.counted()[:2] == (2, 180)
 
 
+@pytest.mark.parametrize("end", [None, Events.PRINT_DONE, Events.PRINT_CANCELLED])
+def test_a_print_from_a_folder_keeps_its_file(printer, end):
+    # As recorded on an A1 mini: started again within seconds, by then without the
+    # folder, and in between maybe the end of the print before.
+    printer.start(**ARCHIVED)
+    if end is not None:
+        printer.fire(end, after=15, **ARCHIVED)
+    printer.state("OPERATIONAL", after=0 if end else 15)
+    printer.start()
+    printer.state("PRINTING", after=300)
+    printer.fire(Events.PRINT_DONE, after=10)
+
+    assert printer.counted() == (1, 325, 20)
+    assert printer.downloads == ["archive/print.gcode.3mf"] * 2
+    # Named as the connector does, so that others find their print.
+    assert printer.reports()[-1] == (Events.PRINT_DONE, "print.gcode.3mf")
+
+
+def test_a_pause_keeps_the_file_of_the_print(printer):
+    printer.start(**ARCHIVED)
+    printer.state("PRINTING", after=60)
+    printer.layer(1)
+    printer.state("PAUSED", after=100)
+    printer.travel.jobStopped()
+    printer.start()
+    printer.state("PRINTING")
+
+    assert printer.downloads == ["archive/print.gcode.3mf"] * 2
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        # Printed, if only for a moment.
+        ["PRINTING", "OPERATIONAL"],
+        # Never printed, but the start is long ago.
+        ["OPERATIONAL", TrackingService.OPTIONS_WAIT],
+    ],
+)
+def test_a_later_print_of_that_name_is_of_another_file(printer, first):
+    printer.start(**ARCHIVED)
+    for step in first:
+        if isinstance(step, str):
+            printer.state(step)
+        else:
+            printer.clock.advance(step)
+    printer.start()
+
+    assert printer.downloads == ["archive/print.gcode.3mf", "print.gcode.3mf"]
+
+
+def test_another_file_started_instead_is_the_one_printed(printer):
+    printer.start(**ARCHIVED)
+    printer.state("OPERATIONAL", after=10)
+    printer.start(path="other.gcode.3mf", origin="printer")
+
+    assert printer.tracking.file == "other.gcode.3mf"
+
+
 def test_another_file_after_the_print_options_is_another_print(printer):
     printer.start()
     printer.fire(Events.PRINT_CANCELLED, after=5)
@@ -215,6 +277,16 @@ def test_a_bambu_print_cancelled_during_a_pause_ends(printer):
     printer.state("PRINTING")
     printer.fire(Events.PRINT_DONE, after=20)
     assert printer.counted() == (2, 80, 25)
+
+
+def test_a_print_started_at_the_printer_is_reported_by_its_own_name(printer):
+    # The connector knows it only after the start, which names the print before.
+    printer.start(path="before.gcode.3mf", origin="printer")
+    printer.state("PRINTING", after=10)
+    printer.state("PAUSED", after=50)
+    printer.state("OPERATIONAL", after=300)
+
+    assert printer.reports() == [(Events.PRINT_CANCELLED, "print.gcode.3mf")]
 
 
 def test_a_print_that_vanishes_gives_way_to_the_next(printer):

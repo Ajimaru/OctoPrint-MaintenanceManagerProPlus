@@ -16,7 +16,12 @@ import time
 
 from octoprint.util import RepeatedTimer
 
-from octoprint_MaintenanceManagerProPlus.utils import gcodefile, moonraker, sdprint
+from octoprint_MaintenanceManagerProPlus.utils import (
+    gcodefile,
+    moonraker,
+    printerfiles,
+    sdprint,
+)
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import (
     CONNECTOR_BAMBU,
@@ -44,9 +49,11 @@ class _Job:
         self.connection = connection
         # The connector, or SD_CARD.
         self.connector = connector
-        # The file on the SD card and its size there.
+        # The print's file as it was started, on an SD card with its size there.
         self.path = None
         self.size = None
+        # Paths at which the printer has no such file.
+        self.refused = set()
         # The progress reached; it never goes back within a job.
         self.marks = dict.fromkeys(MARKS, 0)
         # Values read at the start that may belong to the print before; they
@@ -134,15 +141,16 @@ class JobTravelService:
         """Note the time of a new printer connection."""
         self._connectedAt = self._clock()
 
-    def jobStarted(self):
-        """A print started; on Bambu and Moonraker its file is fetched and followed,
-        from a serial printer's SD card its upload's support points."""
+    def jobStarted(self, path=None):
+        """A print of the file at path started; on Bambu and Moonraker it is fetched and
+        followed, from a serial printer's SD card its upload's support points."""
         connection = self._connection()
         connector = _jobKind(connection)
         if connector is None:
             return
         self._jobs += 1
         job = _Job(connection, connector, self._jobs)
+        job.path = path
         if connector == SD_CARD:
             printJob = getattr(connection, "current_job", None)
             job.path = getattr(printJob, "path", None)
@@ -452,11 +460,18 @@ class JobTravelService:
         plate = getattr(printJob, "plate", None) or 1
         storage = getattr(printJob, "storage", None)
         if storage == STORAGE_PRINTER:
-            try:
-                data = connection.download_printer_file(path)
-            except Exception as error:
-                self._logger.debug("Downloading %s failed: %s", path, error)
+            place = self._placeOnPrinter(job, path)
+            if place is None:
                 return None
+            try:
+                data = connection.download_printer_file(place)
+            except Exception as error:
+                self._logger.debug("Downloading %s failed: %s", place, error)
+                if printerfiles.isRefused(error):
+                    job.refused.add(place)
+                return None
+            if place != path:
+                self._logger.info("The print file %s is %s on the printer", path, place)
             with open(target, "wb") as out:
                 shutil.copyfileobj(data, out, gcodefile.COPY_CHUNK)
             return plate
@@ -465,6 +480,14 @@ class JobTravelService:
             local = self._plugin._file_manager.path_on_disk(storage, path)
         shutil.copyfile(local, target)
         return plate
+
+    def _placeOnPrinter(self, job, path):
+        """Where the printer keeps the file the connector names, or None."""
+        # The print may have been started from a folder the connector leaves out.
+        place = job.path if printerfiles.isSameFile(path, job.path) else path
+        if place in job.refused:
+            place = printerfiles.find(job.connection, path, job.refused)
+        return place
 
     def _odometer(self, job):
         """A fresh odometer with the printer's tool heads and motors; on Bambu T<n>

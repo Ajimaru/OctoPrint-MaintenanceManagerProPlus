@@ -238,6 +238,7 @@
      * labels() (format labels), units(),
      * locale(), dateText, dateInput (format.dateInputValue), dateToTimestamp,
      * errorMessages(error), notifyError(error), refForName(name),
+     * guideTitles(ids) (optional, for the search),
      * confirm({title, message, proceed, onproceed}),
      * modal(name, "show"|"hide"), notes ({load(text, delta), read()} or null) and
      * changed() (after every change, to reload the tasks).
@@ -259,6 +260,8 @@
             {value: RETIRED, text: t("Retired")},
             {value: "all", text: t("All parts")}
         ];
+        // Search text of the list; it narrows down what the status filter shows.
+        self.query = ko.observable("");
         self.loaded = ko.observable(false);
         self.knownBedTypes = ko.observableArray(KNOWN_BED_TYPES.slice());
 
@@ -302,20 +305,44 @@
             });
         });
 
-        self.rows = ko.pureComputed(function () {
-            return format.partRows(
-                self.parts(),
-                self.live(),
-                {
-                    labels: labels(),
-                    locale: options.locale(),
-                    units: options.units(),
-                    tools: self.tools(),
-                    dateText: options.dateText,
-                    currency: currency()
-                },
-                self.filter()
+        /**
+         * Check a part row against the search text.
+         *
+         * @param {Object} row - Part row.
+         * @returns {boolean} True if the row matches.
+         */
+        function found(row) {
+            var guides = options.guideTitles ? options.guideTitles(row.part.guides) : [];
+            return options.rows.matches(
+                self.query(),
+                [
+                    row.number,
+                    row.name,
+                    row.ref,
+                    row.notes,
+                    row.plateText,
+                    row.placeText,
+                    row.purchaseText
+                ].concat(guides)
             );
+        }
+
+        self.rows = ko.pureComputed(function () {
+            return format
+                .partRows(
+                    self.parts(),
+                    self.live(),
+                    {
+                        labels: labels(),
+                        locale: options.locale(),
+                        units: options.units(),
+                        tools: self.tools(),
+                        dateText: options.dateText,
+                        currency: currency()
+                    },
+                    self.filter()
+                )
+                .filter(found);
         });
 
         // Groups of equal spares that show their entries; kept while the parts reload.

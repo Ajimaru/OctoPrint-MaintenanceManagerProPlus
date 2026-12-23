@@ -112,10 +112,29 @@
     display: block;
 }
 
-.mmpp-tasks-toolbar {
+/* Toolbar of the sub-tabs: search and filters, then the button at the right end. */
+.mmpp-toolbar {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
     margin-bottom: 8px;
+}
+
+.mmpp-toolbar-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.mmpp-toolbar label,
+.mmpp-toolbar select,
+.mmpp-toolbar input {
+    margin: 0;
+}
+
+.mmpp-toolbar-end {
+    margin-left: auto;
 }
 
 #mmpp_tabs .badge {
@@ -259,34 +278,9 @@
     font-weight: normal;
 }
 
-.mmpp-history-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
-    margin-bottom: 8px;
-}
-
-.mmpp-history-filter {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.mmpp-history-toolbar label,
-.mmpp-history-pager label {
-    margin: 0;
-}
-
-.mmpp-history-toolbar select,
-.mmpp-history-toolbar input,
+.mmpp-history-pager label,
 .mmpp-history-pager select {
     margin: 0;
-}
-
-/* The export menu sits at the right end of the toolbar. */
-.mmpp-history-export {
-    margin-left: auto;
 }
 
 /* Who marked it done, under the date. */
@@ -812,22 +806,6 @@
 }
 
 /* Parts sub-tab: number, name and part number, where it is, its totals. */
-.mmpp-parts-toolbar {
-    justify-content: flex-start;
-    align-items: center;
-    gap: 8px;
-}
-
-.mmpp-parts-toolbar label,
-.mmpp-parts-toolbar select {
-    margin: 0;
-}
-
-/* The button keeps to the right, the filter to the left. */
-.mmpp-parts-toolbar .btn {
-    margin-left: auto;
-}
-
 .mmpp-part-table td {
     vertical-align: middle;
 }

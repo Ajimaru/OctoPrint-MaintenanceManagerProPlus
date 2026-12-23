@@ -155,6 +155,54 @@ test("the list shows all parts, or those of one status", () => {
     );
 });
 
+test("the search narrows down the parts the status filter shows", () => {
+    const {parts} = make({
+        guideTitles: (ids) => (ids || []).map((id) => "Guide " + id)
+    });
+    parts.apply({
+        parts: PARTS.map((part) =>
+            part.id === 3
+                ? Object.assign({}, part, {vendor: "Gates", notes: "2 m", guides: [7]})
+                : part
+        )
+    });
+    const found = (query) => {
+        parts.query(query);
+        return parts.rows().map((row) => row.number);
+    };
+
+    assert.deepEqual(found("NOZZLE"), ["#1", "#2"]);
+    assert.deepEqual(found("e3d"), ["#1"]);
+    assert.deepEqual(found("heated bed"), ["#4"]);
+    ["#3", "gates", "2 M", "guide 7"].forEach((query) => {
+        assert.deepEqual(found(query), ["#3"], query);
+    });
+    assert.deepEqual(found("fan"), []);
+    parts.filter("stock");
+    assert.deepEqual(found("nozzle"), ["#2"]);
+    assert.deepEqual(found(""), ["#2", "#3"]);
+});
+
+test("a group of equal spares shows only the entries found", () => {
+    const {parts} = make();
+    const spare = {name: "Belt", ref: "GT2", status: "stock", metrics: [], totals: {}};
+    parts.apply({
+        parts: [
+            Object.assign({id: 5, notes: "old"}, spare),
+            Object.assign({id: 6, notes: "new"}, spare),
+            Object.assign({id: 7, notes: "new"}, spare)
+        ]
+    });
+    const shown = () =>
+        parts.groupedRows().map((row) => (row.group ? row.numbers : row.number));
+
+    assert.deepEqual(shown(), ["#5, #6, #7"]);
+    parts.query("new");
+    assert.deepEqual(shown(), ["#6, #7"]);
+    parts.query("old");
+    assert.deepEqual(shown(), ["#5"]);
+});
+
 test("the install history opens per part and stays open over a reload", () => {
     const {parts} = make();
     const nozzle = parts.rows()[0];

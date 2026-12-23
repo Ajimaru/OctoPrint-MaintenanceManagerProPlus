@@ -187,10 +187,11 @@ for the filament and hours for the heaters (see [Display](Configuration.md#displ
 
 ### Task list
 
-![Task list sub-tab: one task due, one due soon, the others in time](../assets/img/task-list.png)
+![Task list sub-tab: two tasks due soon, the others in time](../assets/img/task-list.png)
 
-The list shows the maintenance tasks, most urgent first, each with a progress bar per
-trigger:
+The list shows the maintenance tasks, most urgent first. **Search** finds tasks by name,
+note, counter, part name or part number and guide title, case ignored. Each task has a
+progress bar per trigger:
 
 - **Counter**: print time, power-on time, a heater, a fan, an air filter, an axis, a motor, an extruder,
   the tool or filament changes, or what a tracked part counted (see [Parts](#parts)), every
@@ -263,8 +264,10 @@ every task counting on the old part follows the new one, counting from zero.
 The *Parts* sub-tab tracks single parts, such as a nozzle, a belt or a build plate. Each
 part gets a number that is never given again (`#1 Nozzle 0.4`) and is in stock, installed
 at a place, or retired. *Show* lists all parts or only those installed, in stock or
-retired; equal spares can share one entry (see [Spares in stock](#spares-in-stock)). While a
-part is installed it counts what its place counts:
+retired; **Search** narrows that down to the parts whose number, name, part number, plate
+type, place, note, purchase or guide titles contain the text. Equal spares can share one
+entry (see [Spares in stock](#spares-in-stock)). While a part is installed it counts what
+its place counts:
 
 | Place | Counts |
 | --- | --- |
@@ -477,7 +480,9 @@ Guides are links to the documents you need for maintenance: the printer's manual
 maintenance guide, a video, a wiki page or the support's mail address. **Add guide** asks for
 a title, the link, the kind (*Maintenance guide*, *Support*, *Manual*, *Video* or *Other*)
 and an optional note. A link without `http://` or `https://` gets `https://`; only web and
-mail addresses are taken. Guides open in a new tab.
+mail addresses are taken. Guides open in a new tab. *Show* lists all guides or those of one
+kind; **Search** narrows that down by title, link, kind, note and the tasks and parts that
+use the guide.
 
 ![Guide dialog: title, link, kind and notes](../assets/img/guide-dialog.png)
 

@@ -181,11 +181,32 @@
         return computed;
     }
 
+    /**
+     * Check a row against a search text: one of its texts contains it, case ignored.
+     * The history search on the server follows the same rule.
+     *
+     * @param {string} query - Search text; empty matches every row.
+     * @param {Array} texts - Texts of the row; missing ones are skipped.
+     * @returns {boolean} True if the row matches.
+     */
+    function matches(query, texts) {
+        var needle = String(query || "")
+            .trim()
+            .toLowerCase();
+        return (
+            !needle ||
+            (texts || []).some(function (text) {
+                return Boolean(text) && String(text).toLowerCase().indexOf(needle) !== -1;
+            })
+        );
+    }
+
     var api = {
         sameValue: sameValue,
         onlyChanges: onlyChanges,
         keepRows: keepRows,
-        keptRows: keptRows
+        keptRows: keptRows,
+        matches: matches
     };
 
     if (typeof module !== "undefined" && module.exports) {

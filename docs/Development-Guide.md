@@ -134,7 +134,11 @@ flowchart LR
 - **Files of a Bambu printer:** the connector's library reads files at the print start on the
   thread that also keeps the MQTT connection alive, and the printer serves hardly more than
   one transfer at a time. `JobTravelService` therefore waits `BAMBU_START_DELAY` before it
-  fetches the print file; nothing is lost, as the travel is caught up from the layer.
+  fetches the print file; nothing is lost, as the travel is caught up from the layer. The
+  connector names a print by its file only and reports a print from a folder as started
+  twice, the second time without that folder; `TrackingService.file` keeps the path of the
+  first start. A path the printer refuses is not asked for again: `utils/printerfiles.py`
+  then looks for the newest file of that name in the connector's listing.
 - **Counters by key:** `printTime`, `powerOnTime`, `prints`, `axisX`, `axisY`, `axisZ`, `extrusion` (first tool
   head), `extrusion:tool<n>` (further heads), `toolChanges:tool<n>`, `filamentChanges`,
   `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which

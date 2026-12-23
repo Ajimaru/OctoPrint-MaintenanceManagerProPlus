@@ -22,6 +22,7 @@ from octoprint_MaintenanceManagerProPlus.utils.heatertime import (
     HeaterTime,
 )
 from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3D
+from octoprint_MaintenanceManagerProPlus.utils.printerfiles import isSameFile
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
     MOTOR_PREFIX,
@@ -231,6 +232,11 @@ class TrackingService:
     # ~~ tracking state
 
     @property
+    def file(self):
+        """The print's file as it was started; a connector may drop its folder later."""
+        return self._file
+
+    @property
     def printed(self):
         """Whether the print got as far as printing; before that it moved nothing."""
         return self._printed
@@ -259,7 +265,10 @@ class TrackingService:
                 self._endJob()
             self.suspended = False
             self._unprinted = None
-            self._file = file
+            # Started twice, it still prints the file of the first start.
+            isSecondStart = again and now() - self._startedAt < self.OPTIONS_WAIT
+            if not isSecondStart or not isSameFile(file, self._file):
+                self._file = file
             self._startedAt = now()
             self._printed = self._printerState in (
                 self.PRINTER_PRINTING,
@@ -280,7 +289,7 @@ class TrackingService:
         if file is None or self._unprinted is None:
             return False
         lastFile, endedAt = self._unprinted
-        return file == lastFile and now() - endedAt < self.OPTIONS_WAIT
+        return isSameFile(file, lastFile) and now() - endedAt < self.OPTIONS_WAIT
 
     def notePrinterState(self, stateId):
         """Follows the printer's state; returns True when the print ended unreported.

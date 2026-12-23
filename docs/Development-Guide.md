@@ -133,6 +133,11 @@ flowchart LR
   after the start may be a real one, so only a start within a minute after it goes on with
   that print. `CANCELLING` stops the clock, since the Moonraker connector reports the
   end only once the printer rests.
+- **`G90`/`G91` and the extruder:** whether they switch it between absolute and relative as
+  well depends on a serial printer's firmware and is OctoPrint's own setting
+  (`feature.g90InfluencesExtruder`). It is read at the start and after every change of the
+  settings and applies to streamed prints and new uploads to the SD card. Files from a
+  Klipper or Bambu printer do not follow it; Klipper never switches the extruder.
 - **Files of a Bambu printer:** the connector's library reads files at the print start on the
   thread that also keeps the MQTT connection alive, and the printer serves hardly more than
   one transfer at a time. `JobTravelService` therefore waits `BAMBU_START_DELAY` before it

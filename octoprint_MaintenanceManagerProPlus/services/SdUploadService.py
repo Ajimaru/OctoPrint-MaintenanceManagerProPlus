@@ -222,6 +222,7 @@ class SdUploadService:
                 tools,
                 changer,
                 motorModel=self._trackingService.motorModel(),
+                g90Extruder=self._trackingService.g90Extruder(),
             )
             # The card cannot hand the file back, so the plate is read now.
             try:

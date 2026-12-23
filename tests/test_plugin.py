@@ -11,6 +11,8 @@ from unittest import mock
 import flask
 import octoprint.plugin
 import pytest
+from octoprint.events import Events
+from octoprint.settings import Settings
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
 from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
@@ -69,6 +71,9 @@ class FakeSettings:
 
     def global_get(self, path):
         return self.globals.get(tuple(path))
+
+    def global_get_boolean(self, path):
+        return bool(self.global_get(path))
 
     def set(self, path, value):
         self.values[path[0]] = value
@@ -1497,6 +1502,22 @@ def test_saving_the_settings_applies_the_printer_setup(monkeypatch):
     plugin.on_settings_save({"disabledCounters": ["axisZ"]})
 
     plugin.setupService.apply.assert_called_once_with()
+
+
+def test_octoprints_g90_setting_reaches_the_tracking(tmp_path):
+    # OctoPrint's real settings, as a fake would answer for any path.
+    settings = Settings(basedir=str(tmp_path))
+    plugin = make_plugin()
+    plugin._settings = octoprint.plugin.plugin_settings(
+        "MaintenanceManagerProPlus", {}, settings=settings
+    )
+    plugin.trackingService = mock.Mock()
+    plugin._applyG90Setting()
+    plugin.trackingService.setG90Extruder.assert_called_once_with(False)
+
+    settings.setBoolean(["feature", "g90InfluencesExtruder"], True)
+    plugin.on_event(Events.SETTINGS_UPDATED, {})
+    plugin.trackingService.setG90Extruder.assert_called_with(True)
 
 
 def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():

@@ -1072,6 +1072,35 @@ def test_added_filament_changes_count_when_switched_on(make_service):
     assert service.toolConfig() == (1, True)
 
 
+# ~~ G90/G91 and the extruder
+
+
+def test_g90_switches_the_extruder_only_where_the_firmware_does(make_service):
+    lines = ("M83", "G1 E5", "G90", "G92 E0", "G1 X1 E10", "G1 X2 E20")
+    for flag, extrusion in ((False, 35.0), (True, 25.0), (False, 35.0)):
+        service = make_service()
+        before = service.getCounters()["extrusion"][0]
+        service.setG90Extruder(flag)
+        service.startTracking()
+        for line in lines:
+            service.processGCodeLine(line)
+        service.stopTracking()
+        assert service.getCounters()["extrusion"][0] - before == extrusion
+        service.shutdown()
+
+
+def test_the_g90_setting_may_come_before_the_counters_are_loaded(tmp_path, clock, timers):
+    database = DatabaseManager(str(tmp_path), "test")
+    database.initialize()
+    service = TrackingService(FakePlugin())
+    service.setG90Extruder(True)
+    service.initialize(database)
+    service.startTracking()
+    for line in ("M83", "G90", "G92 E0", "G1 X1 E10", "G1 X2 E20"):
+        service.processGCodeLine(line)
+    assert service.getCounters()["extrusion"] == [20.0]
+
+
 # ~~ motors of CoreXY and the like
 
 

@@ -19,12 +19,16 @@ class FakeTracking:
     def __init__(self, tools=1, changer=False, motorModel=None):
         self.tools = (tools, changer)
         self.model = motorModel
+        self.g90 = False
 
     def toolConfig(self):
         return self.tools
 
     def motorModel(self):
         return self.model
+
+    def g90Extruder(self):
+        return self.g90
 
 
 class FakeClock:
@@ -197,6 +201,15 @@ def test_the_analysis_uses_the_tool_setup(tmp_path):
     analysis = service.lookup("print.gcode")
     assert analysis["tools"] == 2
     assert analysis["points"][-1][6] == [0, 1]
+
+
+def test_the_analysis_follows_the_g90_setting(tmp_path):
+    service, _, _ = make(tmp_path)
+    for flag, extrusion in ((False, 30.0), (True, 20.0)):
+        service._trackingService.g90 = flag
+        upload(service, "print.gcode", b"M83\nG90\nG92 E0\nG1 X1 E10\nG1 X2 E20\n")
+        service.onFileAdded("printer", "print.gcode")
+        assert service.lookup("print.gcode")["points"][-1][5] == [extrusion]
 
 
 def test_analyses_survive_a_restart(tmp_path):

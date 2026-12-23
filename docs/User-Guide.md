@@ -661,6 +661,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | Symptom | Cause and fix |
 | --- | --- |
 | Axis and extruder travel stay at zero | the counters are off in the printer setup, or the connection is neither serial, Bambu nor Klipper; on Bambu and Klipper the log says when the print file could not be fetched; an SD print counts only files uploaded through OctoPrint |
+| Extruder travel of a serial printer is far too high or too low | OctoPrint's setting *G90/G91 overrides relative extruder mode* (Settings > Features) does not match the firmware; Marlin 2 and Smoothieware need it on. Upload files on the SD card again after changing it |
 | A heater is not counted | it is not in the printer profile, or the connector passes on no temperature for it |
 | A fan is missing | only part cooling and hotend fans count from the start; switch the others on in the printer setup |
 | A fan stands still during a print from the SD card | the file did not come through *Upload to SD*, or an older version of the plugin took the upload; upload it again |

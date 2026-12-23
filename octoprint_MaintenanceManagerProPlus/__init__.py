@@ -184,6 +184,7 @@ class MaintenanceManagerProPlusPlugin(
         self.mqttService = MqttService(self, self._logger)
         self.mqttService.start(self._plugin_manager, legacyTopics)
         self.trackingService = TrackingService(self)
+        self._applyG90Setting()
         if self.trackingService.initialize(self.databaseManager, self._logger):
             self._pendingLoads.pop("trackingService")
         self.taskService = TaskService(
@@ -1027,6 +1028,9 @@ class MaintenanceManagerProPlusPlugin(
             if self.jobTravelService is not None:
                 self.jobTravelService.jobStopped()
             return
+        if event == Events.SETTINGS_UPDATED:
+            self._applyG90Setting()
+            return
         if event == Events.PRINTER_PROFILE_MODIFIED:
             if self.setupService is not None:
                 self.setupService.apply()
@@ -1279,6 +1283,12 @@ class MaintenanceManagerProPlusPlugin(
             int(TrackingService.PUBLISH_INTERVAL),
             PUBLISH_INTERVAL_MIN,
             PUBLISH_INTERVAL_MAX,
+        )
+
+    def _applyG90Setting(self):
+        # One of OctoPrint's own settings, not of the plugin's.
+        self.trackingService.setG90Extruder(
+            self._settings.global_get_boolean(["feature", "g90InfluencesExtruder"])
         )
 
     ## ~~ TemplatePlugin mixin

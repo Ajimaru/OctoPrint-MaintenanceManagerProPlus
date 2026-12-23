@@ -49,7 +49,14 @@ def streamedLine(line):
     return stripComment(line).strip() or None
 
 
-def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=None):
+def analyse(
+    path,
+    tools=1,
+    filamentChanger=False,
+    samples=SAMPLES,
+    motorModel=None,
+    g90Extruder=False,
+):
     """Runs a G-code file through an odometer and returns its support points.
 
     The result: bytes and lines sent to the card (without line ends), the tool setup
@@ -59,6 +66,7 @@ def analyse(path, tools=1, filamentChanger=False, samples=SAMPLES, motorModel=No
     odometer = Odometer(
         tools=tools, filamentChanger=filamentChanger, kinematicsModel=motorModel
     )
+    odometer.set_g90_extruder(g90Extruder)
     # Sampled along the upload, so comments do not thin out the points.
     step = max(1, os.path.getsize(path) // max(1, samples))
     read = 0

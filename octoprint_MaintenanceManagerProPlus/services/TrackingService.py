@@ -106,6 +106,8 @@ class TrackingService:
         self._tools = (1, False)
         # Motor model, see Odometer.setKinematics(); None counts the axes only.
         self._motorModel = None
+        # Whether G90/G91 switch the extruder too, see setG90Extruder().
+        self._g90Extruder = False
         self.heaterTime = HeaterTime()
         self.fanTime = FanTime()
         self.filterTime = FilterTime()
@@ -160,6 +162,7 @@ class TrackingService:
             filamentChanges=self.filamentChanges,
             motorTravel=self.motorTravel,
         )
+        self.odometer.set_g90_extruder(self._g90Extruder)
         if self.trackingStartedDateTime is None:
             self.trackingStartedDateTime = datetime.now()
         # Before the first save, which would change the time of the last one.
@@ -448,6 +451,19 @@ class TrackingService:
     def motorModel(self):
         """The motor model as set by setMotorModel()."""
         return self._motorModel
+
+    def setG90Extruder(self, flag):
+        """Whether the firmware of a serial printer switches the extruder between absolute
+        and relative with G90/G91 as well.
+        """
+        with self._lock:
+            self._g90Extruder = bool(flag)
+            if self.odometer is not None:
+                self.odometer.set_g90_extruder(self._g90Extruder)
+
+    def g90Extruder(self):
+        """The flag as set by setG90Extruder()."""
+        return self._g90Extruder
 
     def _odometerKeys(self):
         """The counters the odometer can change with the current tool setup."""

@@ -58,7 +58,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points; hands the fan commands of SD prints to `FanService`. |
 | `services/SdUploadService.py` | Copies uploads to a serial printer's SD card and keeps their support points and fan commands (`<data>/sduploads/`). |
-| `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector). |
+| `services/TemperatureListener.py` | Printer callback feeding heater times (works with every connector); repeats steady temperatures on the one-second tick. |
 | `services/PartService.py`, `utils/parts.py` | Tracked parts: stock, installs, removals, their places and what each counted. |
 | `services/GuideService.py`, `utils/guides.py` | Guides: links to manuals and support documents, linked from tasks and parts. |
 | `services/BuildPlateService.py`, `utils/buildplate.py`, `utils/slicerplate.py` | Build plate check: which plate a print file asks for (slicer plate type, `mmpp_plate` mark), compared with the installed plates; warning or swap (`<data>/buildplate.json`). |
@@ -167,6 +167,11 @@ flowchart LR
   as the fans, OctoPrint-PandaBreath's `status` messages via `register_message_receiver`)
   and works out which filters run on the one-second tick, before the save. Klipper's state
   of a Panda Breath wins over the plugin's, which does not learn what Klipper switches.
+- **Steady temperatures:** Klipper reports a temperature only when it changes, so a printer
+  that holds its temperatures sends no update for minutes. `TemperatureListener.repeat`
+  hands OctoPrint's current temperatures on again after `REPEAT_AFTER` seconds of silence
+  while the printer is connected; without it `HeaterTime.MAX_GAP` would cut the heater time
+  and the air filters would take the temperatures for stale.
 - **Chamber heater:** `heater:chamber` counts the heater picked in the printer setup
   (`printersetup.chamberHeaterSource`). A heater OctoPrint reports comes with the
   temperature updates; a Klipper `heater_generic` picked by name (its `target` joins the

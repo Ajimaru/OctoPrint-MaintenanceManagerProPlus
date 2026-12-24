@@ -582,8 +582,16 @@ class MaintenanceManagerProPlusPlugin(
         return printer is not None and bool(printer.is_operational())
 
     def filter_tick(self):
-        """Runs on the counter timer: works out which air filters run and hands the
-        chamber heater read by the plugin itself on."""
+        """Runs on the counter timer: works out which air filters run and hands steady
+        temperatures and the chamber heater read by the plugin itself on."""
+        # First, so the chamber heater and the air filters work with fresh temperatures.
+        temperatureListener = getattr(self, "temperatureListener", None)
+        if temperatureListener is not None:
+            try:
+                if self.printer_connected():
+                    temperatureListener.repeat(self._printer.get_current_temperatures)
+            except Exception:
+                self._logger.exception("Repeating the temperatures failed")
         chamberHeaterService = getattr(self, "chamberHeaterService", None)
         if chamberHeaterService is not None:
             try:

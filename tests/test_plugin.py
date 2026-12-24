@@ -1952,6 +1952,107 @@ def test_the_temperature_listeners_get_every_update_first():
     service.processTemperatures.assert_called_once_with({"bed": {"target": 60.0}})
 
 
+class ListenerClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+STEADY = {
+    "bed": {"actual": 55.0, "target": 55.0, "offset": 0},
+    "tool0": {"actual": 205.0, "target": 205.0, "offset": 0},
+}
+
+
+def make_listener(service, clock, listeners=()):
+    from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
+        TemperatureListener,
+    )
+
+    return TemperatureListener(
+        service, listeners=listeners, logger=logging.getLogger("test"), clock=clock
+    )
+
+
+def test_steady_temperatures_are_handed_on_again_after_a_while():
+    service, clock, seen = mock.Mock(), ListenerClock(), []
+    listener = make_listener(service, clock, (seen.append,))
+    listener.on_printer_add_temperature(STEADY)
+
+    clock.now += listener.REPEAT_AFTER - 1
+    listener.repeat(lambda: STEADY)
+    assert len(seen) == 1
+
+    clock.now += 1
+    listener.repeat(lambda: STEADY)
+    listener.repeat(lambda: STEADY)
+    assert seen == [STEADY, STEADY]
+    assert service.processTemperatures.call_count == 2
+
+
+def test_nothing_is_repeated_without_temperatures():
+    service, clock = mock.Mock(), ListenerClock()
+    listener = make_listener(service, clock)
+    listener.repeat(dict)
+
+    service.processTemperatures.assert_not_called()
+
+
+def test_an_update_during_the_repeat_wins():
+    service, clock = mock.Mock(), ListenerClock()
+    listener = make_listener(service, clock)
+    off = {"bed": {"actual": 55.0, "target": 0.0}}
+
+    def current():
+        clock.now += 0.1
+        listener.on_printer_add_temperature(off)
+        return STEADY
+
+    listener.repeat(current)
+
+    service.processTemperatures.assert_called_once_with(off)
+
+
+def test_heaters_count_in_full_while_the_temperatures_hold():
+    from octoprint_MaintenanceManagerProPlus.utils.heatertime import HeaterTime
+
+    clock, heaters = ListenerClock(), HeaterTime()
+    service = mock.Mock()
+    service.processTemperatures.side_effect = lambda data: heaters.update(data, clock.now)
+    listener = make_listener(service, clock)
+    listener.on_printer_add_temperature(STEADY)
+    for _ in range(3600):
+        clock.now += 1
+        listener.repeat(lambda: STEADY)
+
+    assert heaters.totals() == {"bed": 3600.0, "tool0": 3600.0}
+
+
+def test_the_counter_timer_repeats_temperatures_only_while_connected():
+    plugin = make_plugin()
+    plugin._printer = mock.Mock()
+    plugin.temperatureListener = mock.Mock()
+    plugin.chamberHeaterService = None
+    plugin.airFilterService = mock.Mock()
+
+    plugin._printer.is_operational.return_value = False
+    plugin.filter_tick()
+    plugin.temperatureListener.repeat.assert_not_called()
+
+    plugin._printer.is_operational.return_value = True
+    plugin.filter_tick()
+    plugin.temperatureListener.repeat.assert_called_once_with(
+        plugin._printer.get_current_temperatures
+    )
+
+    # A failure there leaves the air filters counting.
+    plugin.temperatureListener.repeat.side_effect = RuntimeError("boom")
+    plugin.filter_tick()
+    assert plugin.airFilterService.tick.call_count == 3
+
+
 def make_reporting_plugin(job):
     plugin = make_plugin()
     plugin._identifier = "MaintenanceManagerProPlus"

@@ -14,11 +14,13 @@ class HeadUsage:
         heads are not counted apart."""
         self._printTime = None if printTime is None else [float(v) for v in printTime]
         self._prints = None if printTime is None else list(prints or [])
-        # The heads that extruded in the print, and the last one.
-        self._used = set()
+        # The heads that have counted the print, and the one that extruded last.
+        self._counted = set()
         self._last = None
         # The printer's print time shared out so far; None before the first print.
         self._shared = None
+        # The printer's print time when a head was added, which the head started with.
+        self._addedAt = {}
 
     @property
     def counting(self):
@@ -29,20 +31,21 @@ class HeadUsage:
         """Counts at least count heads apart.
 
         A new head goes on from the counters of the whole printer, which stood for every
-        head until then (see utils/tasks.py HEAD_COUNTERS).
+        head until then (see utils/tasks.py HEAD_COUNTERS). They hold a running print
+        already, with its time so far.
         """
         if self._printTime is None:
             self._printTime = []
             self._prints = []
-            # printTime holds a running print's time so far already.
-            if self._shared is not None:
-                self._shared = printTime
-        self._printTime.extend([float(printTime)] * (count - len(self._printTime)))
+        new = range(len(self._printTime), count)
+        self._printTime.extend([float(printTime)] * len(new))
         self._prints.extend([prints] * (count - len(self._prints)))
+        self._counted.update(new)
+        self._addedAt.update(dict.fromkeys(new, printTime))
 
     def start(self, printTime):
         """A print starts at this print time of the printer."""
-        self._used = set()
+        self._counted = set()
         self._last = None
         self._shared = printTime
 
@@ -58,12 +61,13 @@ class HeadUsage:
         }
         if not amounts:
             return
-        elapsed = max(printTime - self._shared, 0)
         total = sum(amounts.values())
         for head, mm in amounts.items():
-            self._printTime[head] += elapsed * mm / total
-            if head not in self._used:
-                self._used.add(head)
+            # A new head has the time before it was added already.
+            since = max(self._shared, self._addedAt.get(head, 0))
+            self._printTime[head] += max(printTime - since, 0) * mm / total
+            if head not in self._counted:
+                self._counted.add(head)
                 if countPrints:
                     self._prints[head] += 1
         self._last = max(amounts, key=amounts.get)

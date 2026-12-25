@@ -30,8 +30,9 @@ class FilamentService:
         unloading = None if stage is None else stage == STAGE_UNLOADING
         started = unloading and self._unloading is False
         self._unloading = unloading
-        if started and self._countsUnloading():
-            self._trackingService.addFilamentChange()
+        if not started or not self._countsUnloading():
+            return
+        if self._trackingService.addFilamentChange():
             self._logger.info("The printer unloads filament, counted as filament change")
 
     def _stage(self):

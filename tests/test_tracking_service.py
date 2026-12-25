@@ -1662,6 +1662,20 @@ def test_heads_start_with_the_counters_of_the_whole_printer(make_service, clock)
     assert heads(service.getCounters()) == ([3700, 3600], [2, 1])
 
 
+def test_heads_that_become_known_during_a_print_count_it_once(make_service, clock):
+    service = make_service()
+    service.setTools(2, False)
+    service.startTracking()
+    clock.advance(100)
+    service.setCountedHeads(2)
+    clock.advance(50)
+    service.addTravel(1, 1, 0, extrusion=[0.0, 5.0])
+    job = service.stopTracking()
+
+    assert heads(service.getCounters()) == ([100, 150], [1, 1])
+    assert job["final"]["toolPrints"][1] - job["baseline"]["prints"] == 1
+
+
 def test_a_print_started_twice_counts_once_for_its_head(make_service, clock):
     service = make_service()
     service.setTools(2, False)
@@ -1684,12 +1698,12 @@ def test_a_print_started_twice_counts_once_for_its_head(make_service, clock):
 
 def test_filament_changes_reported_by_the_printer_count(make_service):
     service = make_service()
-    service.addFilamentChange()
+    assert service.addFilamentChange() is True
     assert service.getCounters()["filamentChanges"] == 1
     assert service.getCounters()["filamentChangesCounted"] is True
 
     service.setActiveCounters(["printTime"])
-    service.addFilamentChange()
+    assert service.addFilamentChange() is False
     assert service.getCounters()["filamentChanges"] == 1
     assert service.getCounters()["filamentChangesCounted"] is False
 

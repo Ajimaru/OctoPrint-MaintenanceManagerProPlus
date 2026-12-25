@@ -622,10 +622,13 @@ class TrackingService:
                     motorTotals[motor] = motorTotals.get(motor, 0.0) + mm
 
     def addFilamentChange(self):
-        """Counts a filament change the printer reported itself."""
+        """Counts a filament change the printer reported itself; returns whether the
+        counter is active."""
         with self._lock:
-            if self.counts(FILAMENT_CHANGES):
-                self.odometer.filamentChanges += 1
+            if not self.counts(FILAMENT_CHANGES):
+                return False
+            self.odometer.filamentChanges += 1
+            return True
 
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""

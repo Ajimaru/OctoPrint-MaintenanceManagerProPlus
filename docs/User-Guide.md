@@ -116,8 +116,8 @@ things) and are ignored, as is a tool the printer profile does not have.
 
 A Bambu printer without an AMS changes filament by its own *unload* function, printing or
 not. Each unloading counts as one filament change, also for the parts at the tool head, as
-the printer cuts the filament then. It counts only while the printer is connected to
-OctoPrint.
+the printer cuts the filament then. On a printer with two nozzles it counts for the whole
+printer only. It counts only while the printer is connected to OctoPrint.
 
 ### Print time and prints per tool head
 
@@ -125,8 +125,10 @@ On a serial or Klipper/Moonraker printer with several tool heads, the
 [parts](#parts) at a tool head count only the time in which their head prints, and only
 the prints in which it extrudes. The time to heat up and pick up a head goes to the head
 that extrudes next, the time after the last extrusion to the head that extruded last. A
-head a print does not use counts nothing, so its parts are left out of the maintenance
-report of that print and cost it nothing.
+head that does not extrude in a print gets no print time and no print from it, so its
+parts are left out of the maintenance report of that print and cost it nothing. If it was
+heated along or picked up all the same, its heater time and tool changes do count, and the
+report lists its parts with them.
 
 - *Print time* and *Prints* of the whole printer and of all other places stay as they are.
 - Each head starts with the values of the whole printer at the time of the update. What
@@ -334,7 +336,7 @@ followed.
 | Vendor | optional, where the part was bought; vendors of other parts are offered while typing |
 | Purchased on | optional purchase date |
 | Price | optional, per piece, in the currency symbol of the [display settings](Configuration.md#display) |
-| Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. An installed part offers the counters of its place. Without a value it suggests the interval of a task on the part |
+| Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. An installed part offers the counters of its place; a place that does not have the chosen counter clears the value. Without a value it suggests the interval of a task on the part |
 | Guides | the [guides](#guides) for the part, such as its data sheet; they show in the list |
 | Notes | formatted like the task notes |
 

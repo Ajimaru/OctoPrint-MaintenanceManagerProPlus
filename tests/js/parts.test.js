@@ -920,6 +920,27 @@ test("the expected life offers only what the place of the part counts", () => {
     assert.equal(parts.editor.lifetimeMetric(), "printTime");
 });
 
+test("an expected life goes with its counter when the place does not count it", () => {
+    const {parts} = make();
+    parts.load();
+    parts.showEditor(null);
+    parts.editor.installed(true);
+    parts.editor.place("tool0");
+    parts.editor.lifetimeMetric("extrusion");
+    parts.editor.lifetime("500");
+    parts.editor.place("bed");
+
+    assert.equal(parts.editor.lifetimeMetric(), "printTime");
+    assert.equal(parts.editor.lifetime(), "");
+    assert.equal(parts.editorRequest().lifetime, null);
+
+    // A counter the next place has as well keeps its life.
+    parts.editor.lifetime("300");
+    parts.editor.place("tool0");
+    assert.equal(parts.editor.lifetimeMetric(), "printTime");
+    assert.equal(parts.editor.lifetime(), "300");
+});
+
 test("a saved counter the place does not count stays, marked", () => {
     const sheet = {...PARTS[3], lifetime: 5, lifetimeMetric: "extrusion"};
     const {parts} = make();

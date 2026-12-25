@@ -98,7 +98,8 @@ The whole printer has *Print time*, *Power-on time* (how long it was connected) 
 - A maintenance task on a switched-off counter shows *Counter off* and waits on its days
   only.
 - Each tool head has its extruder; with several heads also its tool change counter. The
-  filament changer has the filament change counter.
+  filament changer has the filament change counter; on a Bambu printer without one, the
+  tool head has it and counts each unloading of filament.
 - On CoreXY, CoreXZ and hybrid kinematics the motion system also has a counter for each
   motor that drives two axes, with the axes it follows (*Motor A (X+Y)*). Klipper names the
   kinematics; choosing CoreXY here counts like a CoreXY. Motor counters start at zero, as
@@ -106,7 +107,8 @@ The whole printer has *Print time*, *Power-on time* (how long it was connected) 
   They follow the position the G-code gives, so jog moves before homing are counted from
   an assumed position.
 - On Bambu and Moonraker connections, axis and extruder travel, motor travel, tool and
-  filament changes come from the print file; manual moves are not counted. Bambu has no per-head counters:
+  filament changes come from the print file; manual moves are not counted. Without a
+  filament changer a Bambu printer reports its filament changes itself. Bambu has no per-head counters:
   its print files name filament slots, not nozzles.
 - On a serial printer, prints from its SD card count these counters and the fans switched
   by `M106` only for files uploaded through OctoPrint; the note shows unless the firmware

@@ -107,6 +107,28 @@
         return same ? same.id : NEW_PART;
     }
 
+    /**
+     * The metrics a place counts, without a place those of every place.
+     *
+     * @param {Object[]} places - Places with their metrics, as sent by the server.
+     * @param {?string} key - Place key.
+     * @returns {string[]} Metrics.
+     */
+    function metricsAt(places, key) {
+        var result = [];
+        (places || []).forEach(function (place) {
+            if (key && place.key !== key) {
+                return;
+            }
+            (place.metrics || []).forEach(function (metric) {
+                if (result.indexOf(metric) === -1) {
+                    result.push(metric);
+                }
+            });
+        });
+        return result;
+    }
+
     /** The part a newly installed one most likely replaces: same name, else none. */
     function defaultReplaces(parts, place, name, ownId, plate) {
         var wanted = String(name || "").toLowerCase();
@@ -584,6 +606,8 @@
             price: ko.observable(""),
             lifetime: ko.observable(""),
             lifetimeMetric: ko.observable("printTime"),
+            // The counter of the saved life, null without one.
+            loadedMetric: ko.observable(null),
             installed: ko.observable(false),
             place: ko.observable(""),
             // How many pieces are installed; each is a part. Those there are cannot
@@ -746,10 +770,57 @@
             });
         });
 
+        /**
+         * The counters the expected life can use: those of the part's place, in stock
+         * those of any place.
+         *
+         * @returns {string[]} Metrics; all of them while none is known.
+         */
+        function countedMetrics() {
+            var place = self.editor.installed() ? self.editor.place() : null;
+            var metrics = metricsAt(self.places(), place);
+            return metrics.length ? metrics : format.PART_METRICS;
+        }
+
+        // The counter as loaded stays on offer, so opening a part never changes it.
         self.editor.lifetimeOptions = ko.pureComputed(function () {
             var metrics = (labels() || {}).metrics || {};
-            return format.PART_METRICS.map(function (metric) {
-                return {value: metric, text: metrics[metric] || metric};
+            var counted = countedMetrics();
+            var loaded = self.editor.loadedMetric();
+            return format.PART_METRICS.filter(function (metric) {
+                return metric === loaded || counted.indexOf(metric) !== -1;
+            }).map(function (metric) {
+                var text = metrics[metric] || metric;
+                return {
+                    value: metric,
+                    text:
+                        counted.indexOf(metric) === -1
+                            ? fill(t("%(counter)s (not counted there)"), {counter: text})
+                            : text
+                };
+            });
+        });
+
+        /**
+         * The counter if it is on offer, else the one to start with at the place.
+         *
+         * @param {string} metric - Metric.
+         * @returns {string} Metric.
+         */
+        function offeredMetric(metric) {
+            var counted = countedMetrics();
+            if (metric === self.editor.loadedMetric() || counted.indexOf(metric) !== -1) {
+                return metric;
+            }
+            return counted.indexOf("printTime") !== -1
+                ? "printTime"
+                : format.partPrimaryMetric(counted);
+        }
+
+        // Another place may not count the picked counter.
+        [self.editor.installed, self.editor.place].forEach(function (field) {
+            field.subscribe(function () {
+                self.editor.lifetimeMetric(offeredMetric(self.editor.lifetimeMetric()));
             });
         });
 
@@ -813,7 +884,6 @@
             editor.price(
                 part && typeof part.price === "number" ? String(part.price) : ""
             );
-            showLife(part);
             var inPrinter = Boolean(part && !copy && part.status === INSTALLED);
             editor.installed(inPrinter);
             editor.leastPieces(
@@ -821,6 +891,8 @@
             );
             var places = self.placeOptions();
             editor.place(inPrinter ? part.place : places.length ? places[0].value : "");
+            // After the place, which decides the counters on offer.
+            showLife(part);
             editor.pieces(String(editor.leastPieces()));
             editor.morePlaces([]);
             loadedInstalledOn =
@@ -853,9 +925,10 @@
             } else if (part && options.taskLife) {
                 life = options.taskLife(part.id);
             }
+            editor.loadedMetric(life ? life.metric : null);
             var metric = life
                 ? life.metric
-                : format.partPrimaryMetric(part ? part.metrics : []);
+                : offeredMetric(format.partPrimaryMetric(part ? part.metrics : []));
             var value = life
                 ? format.lifetimeToDialog(metric, life.value, options.units())
                 : null;
@@ -1315,6 +1388,7 @@
         swapInOptions: swapInOptions,
         defaultSwapIn: defaultSwapIn,
         defaultReplaces: defaultReplaces,
+        metricsAt: metricsAt,
         defaultPlace: defaultPlace,
         nextPlace: nextPlace,
         swapRequest: swapRequest,

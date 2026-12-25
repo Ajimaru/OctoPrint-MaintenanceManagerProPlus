@@ -56,7 +56,7 @@ from octoprint_MaintenanceManagerProPlus.utils.logexport import (
 )
 from octoprint_MaintenanceManagerProPlus.utils.logexport import build as buildExport
 from octoprint_MaintenanceManagerProPlus.utils.logexport import validateExport
-from octoprint_MaintenanceManagerProPlus.utils.parts import placeMetrics
+from octoprint_MaintenanceManagerProPlus.utils.parts import countedMetrics
 from octoprint_MaintenanceManagerProPlus.utils.tasks import filterKey
 from octoprint_MaintenanceManagerProPlus.utils.trips import JOB, TRIPS
 
@@ -964,10 +964,11 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
     def _partsPayload(self):
         partService = self._partService()
         places = partService.places()
+        active = self.activeCounters()
         return {
             "parts": partService.info(),
             "places": [
-                {"key": place, "metrics": [metric for metric, _ in placeMetrics(place)]}
+                {"key": place, "metrics": countedMetrics(place, active)}
                 for place in places
             ],
             "canManage": self._canManage(),

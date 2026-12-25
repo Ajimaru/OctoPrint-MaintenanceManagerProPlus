@@ -1,5 +1,11 @@
 """Job and trip counters: what the lifetime counters added since a print or a reset."""
 
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    HEAD_COUNTERS,
+    counterValue,
+    headKey,
+)
+
 # The job starts again with every print; the trips only when they are reset.
 JOB = "job"
 TRIPS = ("a", "b")
@@ -28,6 +34,9 @@ def core(snapshot):
         result["powerOnTime"] = snapshot["powerOnTime"]
     if "prints" in snapshot:
         result["prints"] = snapshot["prints"]
+    for field in HEAD_COUNTERS.values():
+        if field in snapshot:
+            result[field] = list(snapshot[field])
     return result
 
 
@@ -81,6 +90,12 @@ def difference(current, baseline):
         )
     if "prints" in current:
         result["prints"] = _minus(current["prints"], baseline.get("prints"))
+    for counter, field in HEAD_COUNTERS.items():
+        if field in current:
+            result[field] = [
+                _minus(value, counterValue(baseline, headKey(counter, index)))
+                for index, value in enumerate(current[field])
+            ]
     return result
 
 

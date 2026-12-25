@@ -79,12 +79,14 @@ def test_the_bed_is_a_place_without_a_heated_bed_too():
 
 def test_each_place_counts_its_own_counters():
     assert parts.placeMetrics("tool1") == [
-        ("printTime", "printTime"),
-        ("prints", "prints"),
+        ("printTime", "printTime:tool1"),
+        ("prints", "prints:tool1"),
         ("heaterTime", "heater:tool1"),
         ("extrusion", "extrusion:tool1"),
         ("toolChanges", "toolChanges:tool1"),
+        ("filamentChanges", "filamentChanges"),
     ]
+    assert parts.placeMetrics("bed")[0] == ("printTime", "printTime")
     assert parts.placeMetrics("tool0")[3] == ("extrusion", "extrusion")
     assert parts.placeMetrics("fan:fan0") == [("fanTime", "fan:fan0")]
     assert parts.placeMetrics("nowhere") == []
@@ -99,6 +101,105 @@ def test_tool_changes_count_only_between_several_heads():
 
     assert "toolChanges" not in parts.partValues(installed("tool0", {}), single)
     assert parts.partValues(installed("tool0", {}), COUNTERS)["toolChanges"] == 4.0
+
+
+PER_HEAD = {**COUNTERS, "prints": 9, "toolPrintTime": [7000, 300], "toolPrints": [8, 2]}
+
+
+def test_several_heads_count_print_time_and_prints_apart():
+    assert parts.partValues(installed("tool1", {}), PER_HEAD) == {
+        "printTime": 300.0,
+        "prints": 2.0,
+        "heaterTime": 2000.0,
+        "extrusion": 1200.0,
+        "toolChanges": 3.0,
+    }
+    # Every other place counts the whole printer's.
+    assert parts.partValues(installed("bed", {}), PER_HEAD)["printTime"] == 7200.0
+
+
+def test_a_baseline_from_before_the_heads_counted_apart_holds_the_whole_printers():
+    part = installed("tool1", {"printTime": 100, "prints": 1})
+
+    assert parts.partValues(part, PER_HEAD)["printTime"] == 200.0
+    assert parts.partValues(part, PER_HEAD)["prints"] == 1.0
+    part = installed("tool1", {"printTime": 100, "printTime:tool1": 250})
+    assert parts.partValues(part, PER_HEAD)["printTime"] == 50.0
+    # Between two stored days the same holds.
+    old, new = {"printTime": 100}, {"printTime": 7200, "printTime:tool1": 300}
+    assert parts.flatPeriodMetrics("tool1", new, old, 2) == {"printTime": 200.0}
+    assert parts.flatPeriodMetrics("tool1", old, {}, 2) == {"printTime": 100.0}
+
+
+def test_filament_changes_wear_the_only_head():
+    single = {**COUNTERS, "toolChanges": [0], "extrusion": [3000.0]}
+    changed = {**single, "filamentChanges": 4, "filamentChangesCounted": True}
+    nozzle = installed("tool0", {"filamentChanges": 1})
+
+    assert parts.partValues(nozzle, changed)["filamentChanges"] == 3.0
+    # Counted, but none so far.
+    counted = {**single, "filamentChangesCounted": True}
+    assert parts.partValues(nozzle, counted)["filamentChanges"] == 0.0
+    unknown = {**single, "filamentChangesCounted": False}
+    assert "filamentChanges" not in parts.partValues(nozzle, unknown)
+    # With several heads nothing tells which one it was.
+    assert "filamentChanges" not in parts.partValues(
+        nozzle, {**changed, "toolChanges": [0, 0]}
+    )
+
+
+def test_a_place_offers_what_the_printer_setup_counts():
+    keys = ["printTime", "prints", "extrusion", "heater:tool0", "filamentChanges"]
+    several = [*keys, "extrusion:tool1", "toolChanges:tool0", "toolChanges:tool1"]
+
+    assert parts.countedMetrics("tool0", keys) == [
+        "printTime",
+        "prints",
+        "heaterTime",
+        "extrusion",
+        "filamentChanges",
+    ]
+    assert parts.countedMetrics("tool1", several) == [
+        "printTime",
+        "prints",
+        "extrusion",
+        "toolChanges",
+    ]
+    assert parts.countedMetrics("tool0", ["extrusion"]) == ["extrusion"]
+    assert parts.countedMetrics("bed", keys) == ["printTime", "prints"]
+    assert parts.countedMetrics("fan:fan0", ["fan:fan0"]) == ["fanTime"]
+    assert parts.countedMetrics("fan:fan0") == ["fanTime"]
+
+
+def test_without_a_filament_changer_it_is_no_place():
+    keys = ["extrusion", "filamentChanges"]
+
+    assert "filamentChanger" in parts.placesFrom(keys)
+    assert "filamentChanger" not in parts.placesFrom(keys, filamentChanger=False)
+
+
+def test_a_print_wears_only_the_heads_it_used():
+    records = [
+        {**installed("tool0", {}), "id": 1, "price": 10.0, "lifetime": 1000.0}
+        | {"lifetimeMetric": "printTime"},
+        {**installed("tool1", {}), "id": 2, "price": 10.0, "lifetime": 1000.0}
+        | {"lifetimeMetric": "printTime"},
+    ]
+    before = {**PER_HEAD, "toolPrintTime": [0, 0], "toolPrints": [0, 0]}
+    after = {
+        **before,
+        "printTime": 7300,
+        "prints": 10,
+        "extrusion": [3500.0, 1200.0],
+        "toolPrintTime": [100, 0],
+        "toolPrints": [1, 0],
+    }
+
+    report = parts.jobParts(records, before, after)
+
+    assert [entry["id"] for entry in report] == [1]
+    assert report[0]["metrics"] == {"printTime": 100.0, "prints": 1.0, "extrusion": 500.0}
+    assert parts.jobPartsCost(report) == 1.0
 
 
 def test_an_installed_part_counts_from_its_baseline():

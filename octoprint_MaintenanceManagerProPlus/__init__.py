@@ -36,6 +36,7 @@ from octoprint_MaintenanceManagerProPlus.services.ChamberHeaterService import (
     ChamberHeaterService,
 )
 from octoprint_MaintenanceManagerProPlus.services.FanService import FanService
+from octoprint_MaintenanceManagerProPlus.services.FilamentService import FilamentService
 from octoprint_MaintenanceManagerProPlus.services.GuideService import GuideService
 from octoprint_MaintenanceManagerProPlus.services.JobTravelService import (
     JobTravelService,
@@ -140,6 +141,7 @@ class MaintenanceManagerProPlusPlugin(
         self.airFilterService = None
         self.chamberHeaterService = None
         self.fanService = None
+        self.filamentService = None
         self.jobTravelService = None
         self.sdUploadService = None
         self.maintenanceModeService = None
@@ -234,6 +236,9 @@ class MaintenanceManagerProPlusPlugin(
         self.setupService.initialize()
         self.chamberHeaterService = ChamberHeaterService(
             self, self.trackingService, self.setupService.chamberHeater, self._logger
+        )
+        self.filamentService = FilamentService(
+            self, self.trackingService, self.setupService.countsUnloading, self._logger
         )
         self.fanService = FanService(
             self,
@@ -496,6 +501,12 @@ class MaintenanceManagerProPlusPlugin(
             return None
         return setupService.activeCounters()
 
+    def hasFilamentChanger(self):
+        """Whether the printer has a filament changer; taken as yes before its setup is
+        known."""
+        setupService = getattr(self, "setupService", None)
+        return setupService is None or setupService.hasFilamentChanger()
+
     def fanInfo(self):
         """Every fan of the printer setup (id, role, tool, assumed), for the labels."""
         setupService = getattr(self, "setupService", None)
@@ -582,8 +593,9 @@ class MaintenanceManagerProPlusPlugin(
         return printer is not None and bool(printer.is_operational())
 
     def filter_tick(self):
-        """Runs on the counter timer: works out which air filters run and hands steady
-        temperatures and the chamber heater read by the plugin itself on."""
+        """Runs on the counter timer: works out which air filters run, counts the filament
+        changes the printer reports and hands steady temperatures and the chamber heater
+        read by the plugin itself on."""
         # First, so the chamber heater and the air filters work with fresh temperatures.
         temperatureListener = getattr(self, "temperatureListener", None)
         if temperatureListener is not None:
@@ -598,6 +610,12 @@ class MaintenanceManagerProPlusPlugin(
                 chamberHeaterService.tick()
             except Exception:
                 self._logger.exception("Counting the chamber heater failed")
+        filamentService = getattr(self, "filamentService", None)
+        if filamentService is not None:
+            try:
+                filamentService.tick()
+            except Exception:
+                self._logger.exception("Counting the filament changes failed")
         airFilterService = getattr(self, "airFilterService", None)
         if airFilterService is not None:
             airFilterService.tick()
@@ -794,6 +812,7 @@ class MaintenanceManagerProPlusPlugin(
         setupService = getattr(self, "setupService", None)
         if setupService is not None:
             trackingService.setTools(*setupService.toolConfig())
+            trackingService.setCountedHeads(setupService.countedHeads())
             trackingService.setMotorModel(setupService.motorModel())
         trackingService.setActiveCounters(active)
 

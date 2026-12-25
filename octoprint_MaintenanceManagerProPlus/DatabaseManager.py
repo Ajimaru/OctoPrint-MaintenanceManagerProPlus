@@ -54,12 +54,16 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     parsePartKey,
     retargetKey,
 )
-from octoprint_MaintenanceManagerProPlus.utils.tasks import PART_PREFIX, triggerValues
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    HEAD_COUNTERS,
+    PART_PREFIX,
+    triggerValues,
+)
 
 DATABASE_FILE_NAME = "maintenanceManagerProPlus.db"
 # The counter file of earlier versions; it is no longer read.
 LEGACY_FILE_NAME = "trackingValues.json"
-CURRENT_DATABASE_SCHEME_VERSION = 22
+CURRENT_DATABASE_SCHEME_VERSION = 23
 
 MODELS = [
     PluginMetaDataModel,
@@ -123,6 +127,8 @@ SCHEME_19_LOG_COLUMNS = ("user",)
 SCHEME_21_PART_COLUMNS = ("quantity",)
 # The time the printer was connected, added by scheme 22.
 SCHEME_22_COUNTER_COLUMNS = ("powerOnTime",)
+# Print time and prints of each tool head, added by scheme 23.
+SCHEME_23_TOOL_COLUMNS = ("printTime", "prints")
 # Counter column of scheme 8 and before; scheme 9 keeps it as tool head 0.
 LEGACY_EXTRUSION_COLUMN = "extrusionT0"
 # Air filter fields a caller may set; seconds and the printer counter come with the
@@ -697,6 +703,15 @@ class DatabaseManager:
             if row.printerRaw is not None and row.printerRawAt is not None
         }
         count = max(heads) + 1 if heads else 1
+        perHead = {}
+        for counter, field in HEAD_COUNTERS.items():
+            stored = {index: getattr(head, counter) for index, head in heads.items()}
+            if any(value is not None for value in stored.values()):
+                # A head not counted yet goes on from the whole printer's counter.
+                perHead[field] = [
+                    getattr(row, counter) if stored.get(index) is None else stored[index]
+                    for index in range(count)
+                ]
         return {
             "trackingStarted": row.trackingStarted,
             "printTime": row.printTime,
@@ -719,6 +734,7 @@ class DatabaseManager:
             "motorTravel": motorTravel,
             "filterTime": filterTime,
             "filterBases": filterBases,
+            **perHead,
         }
 
     def saveCounters(self, values):
@@ -762,6 +778,11 @@ class DatabaseManager:
                         tool,
                         extrusion[tool] if tool < len(extrusion) else 0.0,
                         toolChanges[tool] if tool < len(toolChanges) else 0,
+                        {
+                            counter: values[field][tool]
+                            for counter, field in HEAD_COUNTERS.items()
+                            if tool < len(values.get(field) or [])
+                        },
                         fields["updated"],
                     )
                 self._saveUsageDay(values, fields["updated"])
@@ -832,11 +853,16 @@ class DatabaseManager:
             fields["printerRaw"], fields["printerRawAt"] = base
         AirFilterModel.update(**fields).where(self._ownFilter(filterId)).execute()
 
-    def _saveToolCounters(self, tool, extrusion, toolChanges, updated):
+    def _saveToolCounters(self, tool, extrusion, toolChanges, perHead, updated):
+        # perHead: print time and prints, only where the heads are counted apart.
+        fields = {
+            "extrusion": extrusion,
+            "toolChanges": toolChanges,
+            "updated": updated,
+            **perHead,
+        }
         changed = (
-            ToolCountersModel.update(
-                extrusion=extrusion, toolChanges=toolChanges, updated=updated
-            )
+            ToolCountersModel.update(**fields)
             .where(
                 (ToolCountersModel.instanceName == self.instanceName)
                 & (ToolCountersModel.tool == tool)
@@ -844,13 +870,7 @@ class DatabaseManager:
             .execute()
         )
         if changed == 0:
-            ToolCountersModel.create(
-                instanceName=self.instanceName,
-                tool=tool,
-                extrusion=extrusion,
-                toolChanges=toolChanges,
-                updated=updated,
-            )
+            ToolCountersModel.create(instanceName=self.instanceName, tool=tool, **fields)
 
     def _saveUsageDay(self, values, updated):
         # One row per day, overwritten by each save: it ends up with the day's last
@@ -2003,6 +2023,7 @@ class DatabaseManager:
             19: self._upgradeFrom19To20,
             20: self._upgradeFrom20To21,
             21: self._upgradeFrom21To22,
+            22: self._upgradeFrom22To23,
         }
 
     def _upgradeScheme(self, fromVersion, row):
@@ -2203,6 +2224,11 @@ class DatabaseManager:
     def _upgradeFrom21To22(self):
         # The time the printer was connected; it starts from zero.
         self._addMissingColumns(CountersModel, SCHEME_22_COUNTER_COLUMNS)
+
+    def _upgradeFrom22To23(self):
+        # Print time and prints per tool head; TrackingService fills them in once it knows
+        # the printer has several heads.
+        self._addMissingColumns(ToolCountersModel, SCHEME_23_TOOL_COLUMNS)
 
     def _isReadable(self):
         database = SqliteDatabase(self.fileLocation, timeout=self.CHECK_TIMEOUT)

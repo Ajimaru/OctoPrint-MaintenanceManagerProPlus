@@ -37,7 +37,7 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Motor travel | on CoreXY, CoreXZ and hybrid kinematics: how far each motor that drives two axes moved its belt (CoreXY: motor A follows X+Y, motor B X-Y) |
 | Extruder travel | the distance each tool head's extruder motor moved, retractions included, so not the filament used |
 | Tool changes | how often each tool head was picked up, on printers with several heads |
-| Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle |
+| Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle; on a Bambu printer without one, how often it unloaded filament |
 | Tracking start | when counting began |
 
 Heaters are those of the printer profile (*Heated bed*, the number of extruders, one for a
@@ -113,6 +113,27 @@ always count this way, as their print files name slots, not nozzles.
 Only a real change counts: a print starts with an unknown tool, so its first `T<n>` only
 sets it. Tool numbers above 254 select no slot (Bambu uses `T255` and `T1000` for other
 things) and are ignored, as is a tool the printer profile does not have.
+
+A Bambu printer without an AMS changes filament by its own *unload* function, printing or
+not. Each unloading counts as one filament change, also for the parts at the tool head, as
+the printer cuts the filament then. It counts only while the printer is connected to
+OctoPrint.
+
+### Print time and prints per tool head
+
+On a serial or Klipper/Moonraker printer with several tool heads, the
+[parts](#parts) at a tool head count only the time in which their head prints, and only
+the prints in which it extrudes. The time to heat up and pick up a head goes to the head
+that extrudes next, the time after the last extrusion to the head that extruded last. A
+head a print does not use counts nothing, so its parts are left out of the maintenance
+report of that print and cost it nothing.
+
+- *Print time* and *Prints* of the whole printer and of all other places stay as they are.
+- Each head starts with the values of the whole printer at the time of the update. What
+  a part counted until then stays, as it cannot be split among the heads later.
+- A print stopped before anything was extruded counts for no head, nor does one whose
+  print file could not be read.
+- Bambu print files name no nozzles, so there every tool head counts the whole print.
 
 ### Print files
 
@@ -271,7 +292,7 @@ its place counts:
 
 | Place | Counts |
 | --- | --- |
-| Tool head | print time, prints, the hotend heater's time, extrusion, tool changes (several heads) |
+| Tool head | print time and prints (with several heads [those of this head](#print-time-and-prints-per-tool-head)), the hotend heater's time, extrusion, tool changes (several heads), filament changes (one head) |
 | Bed | print time, prints, with a heated bed also the bed heater's time |
 | Heated chamber | print time, prints, the heater's time |
 | X, Y, Z axis, motor | print time, prints, travel |
@@ -313,7 +334,7 @@ followed.
 | Vendor | optional, where the part was bought; vendors of other parts are offered while typing |
 | Purchased on | optional purchase date |
 | Price | optional, per piece, in the currency symbol of the [display settings](Configuration.md#display) |
-| Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. Without a value it suggests the interval of a task on the part |
+| Expected life | optional, with the counter it wears by, such as `500 h` print time for a nozzle; entered in the display units. An installed part offers the counters of its place. Without a value it suggests the interval of a task on the part |
 | Guides | the [guides](#guides) for the part, such as its data sheet; they show in the list |
 | Notes | formatted like the task notes |
 

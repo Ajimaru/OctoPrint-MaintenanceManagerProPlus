@@ -54,6 +54,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
 | `services/FanService.py` | Fan run times from G-code (sent, or in the file of a serial SD print), Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
+| `services/FilamentService.py` | Filament changes a Bambu printer without a filament changer reports: its unloading stage. |
 | `services/ChamberHeaterService.py` | On-time of a chamber heater OctoPrint's temperatures do not carry: a Klipper heater by name or a Panda Breath via OctoPrint-PandaBreath's messages. |
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points; hands the fan commands of SD prints to `FanService`. |
@@ -69,7 +70,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `utils/sdprint.py` | Support points of an SD upload; maps the offset on the card to the travel. |
 | `utils/tasks.py`, `utils/forecast.py` | Task progress and status; due dates and projections. |
 | `utils/logexport.py` | Task history export: CSV, XLSX (openpyxl) and PDF (reportlab) files from the log entries; the browser sends column names and counter units. |
-| `utils/heatertime.py`, `utils/fantime.py`, `utils/filtertime.py`, `utils/trips.py` | Heater, fan, air filter and trip bookkeeping. |
+| `utils/heatertime.py`, `utils/fantime.py`, `utils/filtertime.py`, `utils/headusage.py`, `utils/trips.py` | Heater, fan, air filter, tool head and trip bookkeeping. |
 | `utils/printersetup.py`, `utils/moonraker.py` | Detection rules per connector. |
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
@@ -151,6 +152,21 @@ flowchart LR
   `heater:<name>`, `fan:<id>`, `motor:<id>`, `filter:<id>`. The printer setup decides which
   keys are active; inactive counters keep their value. Per-head values are lists indexed by
   head, stored as one row per head in `mmpp_toolcountersmodel` (database scheme 9).
+- **Print time and prints per tool head** (database scheme 23): with several heads on a
+  serial or Moonraker connection (`printersetup.countedHeads`) the snapshot has the lists
+  `toolPrintTime` and `toolPrints`, and `utils/tasks.triggerValues` the keys
+  `printTime:tool<n>` and `prints:tool<n>`. They are no task counters; only the parts at a
+  head use them. `HeadUsage` shares the print time out by the extrusion of each head: for a
+  streamed print from the lines sent, once per tick, else with each `addTravel`. Where a
+  head's value is missing, the whole printer's stands for it (`utils/tasks.flatValue`,
+  `counterValue`): on other printers, and in every baseline and usage day from before. The
+  heads therefore start with the totals of the whole printer, so no part has to be
+  converted.
+- **Filament changes** come from the slot changes in the print file. On a Bambu printer
+  known to have no filament changer (`printersetup.countsUnloading`), `FilamentService`
+  counts each time the connector's `stage_id` turns to unloading instead, and the counter
+  belongs to the tool head. The snapshot's `filamentChangesCounted` tells whether the
+  printer setup counts them at all.
 - **Power-on time** (database scheme 22): `powerOnTime` in `mmpp_countersmodel` adds up the
   time between two ticks at which `printer.is_operational()` was true
   (`TrackingService.processConnection`). While no print runs the snapshot follows in steps
@@ -275,7 +291,7 @@ PrintJobHistoryExtended to keep with the job:
 | `apiVersion` | `1`; raised when a field changes meaning |
 | `job` | `path` and `origin` of the print file, `status` (`success`, `failed`, `canceled`) |
 | `startedAt`, `endedAt` | Unix timestamps of the job |
-| `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres) |
+| `counters` | what the print counted, in the form of the job column of `GET /counters` (seconds, millimetres); with several tool heads counted apart also `toolPrintTime` and `toolPrints`, lists by head |
 | `tasks` | open tasks the print moved: `id`, `name`, `counter`, `before` and `after` with `progress`, `status` and `counterProgress` |
 | `parts` | tracked parts installed at the end of the print with what it added: `id`, `name`, `ref`, `place`, `metrics` (only values above zero), and `cost` for a part with a price and an expected life: its share of the price by what the print added to its life metric; reports from before scheme 15 have none |
 | `partsCost`, `currency` | only when a part has a `cost`: their sum and the currency symbol of the settings |

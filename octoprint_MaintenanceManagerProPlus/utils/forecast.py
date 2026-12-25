@@ -2,7 +2,11 @@
 
 from datetime import datetime, timedelta
 
-from octoprint_MaintenanceManagerProPlus.utils.tasks import STATUS_DUE, isNumber
+from octoprint_MaintenanceManagerProPlus.utils.tasks import (
+    STATUS_DUE,
+    flatValue,
+    isNumber,
+)
 
 DAY = 86400.0
 # The average use is taken over this many days ...
@@ -60,7 +64,7 @@ def usageRates(current, baseline, trackingStarted, now, start):
             basis = BASIS_RECENT
         elif since is not None:
             # A counter missing from the row started later, so from zero.
-            used = value - (baseline["counters"].get(key) or 0.0)
+            used = value - (flatValue(baseline["counters"], key) or 0.0)
             days = (now - since) / DAY
             basis = BASIS_RECENT
         elif lifetime:

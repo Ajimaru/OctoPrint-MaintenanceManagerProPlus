@@ -83,6 +83,20 @@ def test_a_counter_added_later_is_averaged_from_its_first_day():
     }
 
 
+def test_a_tool_head_counts_from_the_whole_printer_before_its_first_day():
+    baseline = {
+        "updated": NOW - 10 * DAY,
+        "counters": {"printTime": 5000.0},
+        "added": {},
+    }
+    current = {"printTime": 9000.0, "printTime:tool1": 6000.0}
+
+    rates = usageRates(current, baseline, NOW - 90 * DAY, NOW, START)
+
+    assert rates["printTime"]["perDay"] == 400.0
+    assert rates["printTime:tool1"]["perDay"] == 100.0
+
+
 def test_a_counter_added_less_than_a_day_ago_has_no_rate():
     current = {"powerOnTime": 9 * 3600.0}
     assert usageRates(current, added(0.5, 0.0), NOW - 90 * DAY, NOW, START) == {}

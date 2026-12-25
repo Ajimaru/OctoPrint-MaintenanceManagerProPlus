@@ -62,6 +62,8 @@ NOTE_PRINT_FILE = "printFile"
 # Note on a serial printer with an SD card: its prints count only files uploaded
 # through OctoPrint.
 NOTE_SD_UPLOAD = "sdUpload"
+# Note on the filament changes of a printer without a filament changer: it reports them.
+NOTE_FILAMENT_UNLOADED = "filamentUnloaded"
 # Note on an air filter whose source this printer does not offer (now).
 NOTE_SOURCE_MISSING = "sourceMissing"
 
@@ -743,6 +745,20 @@ def hasFilamentChanger(facts, overrides=None):
     return effectiveProperty(facts, overrides, "filamentChanger") not in (None, "none")
 
 
+def countsUnloading(facts, overrides=None):
+    """Whether each filament unloading the printer reports is a filament change: on a
+    Bambu printer known to have no filament changer, whose print files name no slots."""
+    facts = facts or {}
+    isKnown = "filamentChanger" in facts or (
+        cleanOverrides(overrides).get("filamentChanger", AUTO) != AUTO
+    )
+    return (
+        facts.get("connector") == CONNECTOR_BAMBU
+        and isKnown
+        and not hasFilamentChanger(facts, overrides)
+    )
+
+
 def motorModel(facts, overrides=None):
     """The motor model for the odometer (utils/kinematics.py), None for axes only.
 
@@ -760,6 +776,19 @@ def motorModel(facts, overrides=None):
 def toolConfig(profile, facts, overrides=None):
     """(tool heads, filament changer) for the odometer, see Odometer.setTools()."""
     return profileTools(profile), hasFilamentChanger(facts, overrides)
+
+
+def countedHeads(profile, facts):
+    """How many tool heads count print time and prints apart, 0 for none.
+
+    Takes several heads and a connection that tells which one prints: a Bambu print file
+    names filament slots only, never the nozzle.
+    """
+    tools = profileTools(profile)
+    connector = (facts or {}).get("connector")
+    if tools < 2 or not counterAvailable(extrusionKey(1), connector) or not connector:
+        return 0
+    return tools
 
 
 def profileTools(profile):
@@ -843,6 +872,8 @@ def buildParts(
         # A head is picked up only where there are several.
         if tools > 1:
             counters.append(counter(toolChangesKey(index)))
+        elif countsUnloading(facts, overrides):
+            counters.append(counter(FILAMENT_CHANGES, note=NOTE_FILAMENT_UNLOADED))
         parts.append(
             {
                 "key": name,

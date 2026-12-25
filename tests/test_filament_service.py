@@ -16,9 +16,11 @@ STAGE_PRINTING = 0
 class FakeTracking:
     def __init__(self):
         self.changes = 0
+        self.active = True
 
     def addFilamentChange(self):
-        self.changes += 1
+        self.changes += self.active
+        return self.active
 
 
 def bambu(stage=STAGE_PRINTING, connector="bambu"):
@@ -48,6 +50,19 @@ def test_each_unloading_counts_once():
     assert tracking.changes == 1
     run(service, connection, STAGE_UNLOADING)
     assert tracking.changes == 2
+
+
+def test_only_a_counted_unloading_is_logged(caplog):
+    connection = bambu()
+    service, tracking, _ = make(connection)
+    caplog.set_level("INFO")
+
+    run(service, connection, STAGE_PRINTING, STAGE_UNLOADING)
+    assert "counted as filament change" in caplog.text
+    caplog.clear()
+    tracking.active = False
+    run(service, connection, STAGE_PRINTING, STAGE_UNLOADING)
+    assert caplog.text == ""
 
 
 def test_an_unloading_already_running_at_the_connect_is_not_counted_again():

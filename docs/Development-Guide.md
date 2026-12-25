@@ -161,12 +161,13 @@ flowchart LR
   head's value is missing, the whole printer's stands for it (`utils/tasks.flatValue`,
   `counterValue`): on other printers, and in every baseline and usage day from before. The
   heads therefore start with the totals of the whole printer, so no part has to be
-  converted.
+  converted. These hold a running print and its time so far, so a head that is added during
+  a print counts that print only once.
 - **Filament changes** come from the slot changes in the print file. On a Bambu printer
   known to have no filament changer (`printersetup.countsUnloading`), `FilamentService`
   counts each time the connector's `stage_id` turns to unloading instead, and the counter
-  belongs to the tool head. The snapshot's `filamentChangesCounted` tells whether the
-  printer setup counts them at all.
+  belongs to the tool head, with several heads to the whole printer. The snapshot's
+  `filamentChangesCounted` tells whether the printer setup counts them at all.
 - **Power-on time** (database scheme 22): `powerOnTime` in `mmpp_countersmodel` adds up the
   time between two ticks at which `printer.is_operational()` was true
   (`TrackingService.processConnection`). While no print runs the snapshot follows in steps

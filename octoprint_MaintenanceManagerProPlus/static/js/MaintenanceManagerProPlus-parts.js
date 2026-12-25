@@ -817,10 +817,16 @@
                 : format.partPrimaryMetric(counted);
         }
 
-        // Another place may not count the picked counter.
+        // Another place may not count the picked counter. A life entered for that one
+        // does not fit the next, so it has to be entered again.
         [self.editor.installed, self.editor.place].forEach(function (field) {
             field.subscribe(function () {
-                self.editor.lifetimeMetric(offeredMetric(self.editor.lifetimeMetric()));
+                var picked = self.editor.lifetimeMetric();
+                var metric = offeredMetric(picked);
+                if (metric !== picked) {
+                    self.editor.lifetime("");
+                    self.editor.lifetimeMetric(metric);
+                }
             });
         });
 

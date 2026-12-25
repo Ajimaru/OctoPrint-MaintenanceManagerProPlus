@@ -99,7 +99,8 @@ The whole printer has *Print time*, *Power-on time* (how long it was connected) 
   only.
 - Each tool head has its extruder; with several heads also its tool change counter. The
   filament changer has the filament change counter; on a Bambu printer without one, the
-  tool head has it and counts each unloading of filament.
+  tool head has it (with two nozzles the whole printer) and counts each unloading of
+  filament.
 - On CoreXY, CoreXZ and hybrid kinematics the motion system also has a counter for each
   motor that drives two axes, with the axes it follows (*Motor A (X+Y)*). Klipper names the
   kinematics; choosing CoreXY here counts like a CoreXY. Motor counters start at zero, as

@@ -848,12 +848,20 @@ def buildParts(
         motion.append(
             counter(MOTOR_PREFIX + motor, formula=kinematics.formula(coefficients))
         )
+    tools = profileTools(profile)
+    whole = [counter("printTime"), counter(POWER_ON), counter(PRINTS)]
+    unloading = []
+    if countsUnloading(facts, overrides):
+        unloading.append(counter(FILAMENT_CHANGES, note=NOTE_FILAMENT_UNLOADED))
+    # With several heads the printer's stage does not tell which one it unloads.
+    if tools > 1:
+        whole += unloading
     parts = [
         {
             "key": "printer",
             "source": SOURCE_PROFILE,
             "detail": facts.get("model") or (profile or {}).get("model") or None,
-            "counters": [counter("printTime"), counter(POWER_ON), counter(PRINTS)],
+            "counters": whole,
         },
         {
             "key": "motion",
@@ -862,7 +870,6 @@ def buildParts(
             "counters": motion,
         },
     ]
-    tools = profileTools(profile)
     for index in range(tools):
         counters = []
         name = "tool%d" % index
@@ -872,8 +879,8 @@ def buildParts(
         # A head is picked up only where there are several.
         if tools > 1:
             counters.append(counter(toolChangesKey(index)))
-        elif countsUnloading(facts, overrides):
-            counters.append(counter(FILAMENT_CHANGES, note=NOTE_FILAMENT_UNLOADED))
+        else:
+            counters += unloading
         parts.append(
             {
                 "key": name,

@@ -486,6 +486,24 @@ def test_a_bambu_printer_without_a_changer_counts_filament_unloading():
     assert setup.countsUnloading({**facts, "connector": "serial"}) is False
 
 
+def test_a_bambu_printer_with_two_nozzles_counts_unloading_for_the_whole_printer():
+    two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+    facts = {"connector": "bambu", **setup.fromBambu("h2d", amsConnected=0)}
+    places = [
+        (part["key"], entry["note"])
+        for part in setup.buildParts(two, facts)
+        for entry in part["counters"]
+        if entry["key"] == "filamentChanges"
+    ]
+
+    assert places == [("printer", "filamentUnloaded")]
+    assert "filamentChanges" in setup.activeCounters(two, facts)
+
+    # With an AMS only the slot changes in the print file count.
+    ams = {"connector": "bambu", **setup.fromBambu("h2d", amsModels=["ams_2_pro"])}
+    assert setup.activeCounters(two, ams).count("filamentChanges") == 1
+
+
 def test_heads_count_apart_where_the_connection_tells_which_one_prints():
     two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
 

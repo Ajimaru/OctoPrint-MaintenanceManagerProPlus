@@ -100,7 +100,34 @@ def test_heads_known_during_a_print_count_from_then_on():
     usage.setHeads(2, 100, 1)
     usage.extruded(160, {1: 5.0})
 
+    # The whole printer's counters hold the running print already.
     assert usage.printTimes() == [100, 160]
+    assert usage.prints() == [1, 1]
+
+
+def test_a_head_added_during_a_print_counts_that_print_once():
+    usage = make()
+    usage.start(0)
+    usage.setHeads(3, 100, 1)
+    usage.extruded(160, {2: 5.0})
+    usage.finish(170)
+    assert usage.printTimes() == [0, 0, 170]
+    assert usage.prints() == [0, 0, 1]
+
+    usage.start(170)
+    usage.extruded(180, {2: 5.0})
+    assert usage.printTimes() == [0, 0, 180]
+    assert usage.prints() == [0, 0, 2]
+
+
+def test_a_head_added_during_a_print_leaves_the_others_their_time():
+    usage = make()
+    usage.start(0)
+    usage.setHeads(3, 100, 1)
+    usage.extruded(160, {0: 5.0, 2: 5.0})
+
+    assert usage.printTimes() == [80, 0, 130]
+    assert usage.prints() == [1, 0, 1]
 
 
 def test_stored_values_go_on_and_heads_out_of_range_are_ignored():

@@ -96,7 +96,9 @@ values stay in seconds and millimetres whatever units the UI shows.
 (`tool<n>`, `bed`, `chamber`, `axisX`, `motor:<id>`, `fan:<id>`, `filamentChanger`,
 `printer`) and what it counted at its place over every time it was installed:
 `print_time`, `heater_time`, `fan_time` (seconds), `extrusion`, `travel` (millimetres),
-`prints`, `tool_changes`, `filament_changes`. A task on a part shows its counter as
+`prints`, `tool_changes`, `filament_changes`. At a tool head of a printer with several,
+`print_time` and `prints` are [those of this head](User-Guide.md#print-time-and-prints-per-tool-head).
+A task on a part shows its counter as
 `part:<number>:<metric>`, such as `part:3:extrusion`.
 
 `job` is `null` before the first print; `trip_a` and `trip_b` have the same fields as the

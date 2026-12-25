@@ -42,6 +42,8 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
 )
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     availableCounters,
+    flatDifference,
+    flatValue,
     triggerValues,
 )
 
@@ -147,7 +149,7 @@ class PartService:
             if counters is None:
                 counters = self._tracking.getCounters()
             active = availableCounters(counters)
-        places = placesFrom(active)
+        places = placesFrom(active, self._hasFilamentChanger())
         for part in self.records():
             place = part.get("place")
             if part["status"] == INSTALLED and place and place not in places:
@@ -742,7 +744,7 @@ class PartService:
             return {**period, "to": at}
         ended = following.get("baseline") or {}
         baseline = {
-            key: (ended.get(key) or 0.0) - (delta.get(key) or 0.0)
+            key: (flatValue(ended, key) or 0.0) - (flatValue(delta, key) or 0.0)
             for key in {*ended, *delta}
         }
         return self._closedAt(
@@ -780,17 +782,14 @@ class PartService:
     @staticmethod
     def _closedAt(period, out, values, at, counters):
         """period closed at a past moment with the flat counters of then."""
-        baseline = period.get("baseline") or {}
+        baseline = period.get("baseline")
         heads = len((counters or {}).get("toolChanges") or [])
         return {
             "place": period.get("place"),
             "from": period.get("from"),
             "to": at,
             "out": out if out in PERIOD_OUTS else None,
-            "delta": {
-                key: max(value - (baseline.get(key) or 0.0), 0.0)
-                for key, value in values.items()
-            },
+            "delta": flatDifference(values, baseline),
             "metrics": flatPeriodMetrics(period.get("place"), values, baseline, heads),
         }
 
@@ -803,18 +802,13 @@ class PartService:
     @staticmethod
     def _closed(period, counters, now, out=None):
         # The full difference stays, so the period can be read for other metrics later.
-        baseline = period.get("baseline") or {}
-        values = triggerValues(counters)
-        delta = {
-            key: max(value - (baseline.get(key) or 0.0), 0.0)
-            for key, value in values.items()
-        }
+        baseline = period.get("baseline")
         return {
             "place": period.get("place"),
             "from": period.get("from"),
             "to": now,
             "out": out if out in PERIOD_OUTS else None,
-            "delta": delta,
+            "delta": flatDifference(triggerValues(counters), baseline),
             "metrics": periodMetrics(period.get("place"), counters, baseline),
         }
 
@@ -842,6 +836,10 @@ class PartService:
     def _guideIds(self):
         guides = getattr(self._plugin, "guideService", None)
         return guides.ids() if guides is not None else None
+
+    def _hasFilamentChanger(self):
+        has = getattr(self._plugin, "hasFilamentChanger", None)
+        return has() if has is not None else True
 
     def _activeCounters(self):
         active = getattr(self._plugin, "activeCounters", None)

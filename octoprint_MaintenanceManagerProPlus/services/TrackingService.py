@@ -17,6 +17,7 @@ from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
     READING_UNCHANGED,
     FilterTime,
 )
+from octoprint_MaintenanceManagerProPlus.utils.headusage import HeadUsage
 from octoprint_MaintenanceManagerProPlus.utils.heatertime import (
     SOURCE_CHAMBER,
     HeaterTime,
@@ -25,6 +26,7 @@ from octoprint_MaintenanceManagerProPlus.utils.odometer import Odometer, Vector3
 from octoprint_MaintenanceManagerProPlus.utils.printerfiles import isSameFile
 from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     FILAMENT_CHANGES,
+    HEAD_COUNTERS,
     MOTOR_PREFIX,
     POWER_ON,
     PRINTS,
@@ -106,6 +108,11 @@ class TrackingService:
         self._tools = (1, False)
         # Motor model, see Odometer.setKinematics(); None counts the axes only.
         self._motorModel = None
+        # Print time and prints per tool head, and how many heads are counted apart.
+        self.headUsage = HeadUsage()
+        self._countedHeads = 0
+        # What each head extruded since the last tick, from the G-code sent (mm by head).
+        self._extruded = {}
         # Whether G90/G91 switch the extruder too, see setG90Extruder().
         self._g90Extruder = False
         self.heaterTime = HeaterTime()
@@ -203,6 +210,9 @@ class TrackingService:
                 self._applyLoadedTotals()
                 if self.startTime is not None:
                     self.startTime = now()
+                self._seedHeads()
+                if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
+                    self.headUsage.start(self.totalDuration)
             self._loadTrips()
             if self._readOnly:
                 return False
@@ -283,6 +293,9 @@ class TrackingService:
             self.startTime = now() if self.counts("printTime") else None
             # A print selects its first tool itself; that is no change.
             self.odometer.forgetTool()
+            if not again:
+                self._extruded = {}
+                self.headUsage.start(self.totalDuration)
             # The job's baseline goes without this print, so the job counts it.
             self._startJob(again=again)
             if self.counts(PRINTS) and not again:
@@ -438,6 +451,22 @@ class TrackingService:
         """(tool heads, filament changer) as set by setTools()."""
         return self._tools
 
+    def setCountedHeads(self, count):
+        """How many tool heads count print time and prints apart; 0 when the printer has
+        one or does not tell which one prints."""
+        with self._lock:
+            if count == self._countedHeads:
+                return
+            self._countedHeads = count
+            self._seedHeads()
+        self._pushPending = True
+
+    def _seedHeads(self):
+        if self._countedHeads > 1:
+            self.headUsage.setHeads(
+                self._countedHeads, self.getCurrentTotalDuration(), self.prints
+            )
+
     def setMotorModel(self, model):
         """The printer's motor model (utils/kinematics.py); None counts the axes only."""
         with self._lock:
@@ -489,6 +518,7 @@ class TrackingService:
         off = self._odometerOff
         if not off:
             self.odometer.processGCodeLine(gcodeLine)
+            self._noteExtrusion()
             return
         # The odometer follows every move, so the position stays right; switched
         # off counters get their value back.
@@ -496,6 +526,32 @@ class TrackingService:
         self.odometer.processGCodeLine(gcodeLine)
         for key, value in zip(off, before):
             self._setOdometerValue(key, value)
+        self._noteExtrusion()
+
+    def _noteExtrusion(self):
+        """Keeps what the last line extruded during a print for _shareExtruded()."""
+        if (
+            not self.headUsage.counting
+            or self.currentTrackingState != self.TRACKING_STATE_TRACKING
+        ):
+            return
+        head, mm = self.odometer.getLastExtrusion()
+        if mm:
+            extruded = self._extruded
+            extruded[head] = extruded.get(head, 0.0) + mm
+
+    def _shareExtruded(self):
+        """Books the print time so far on the heads that extruded since the last call."""
+        with self._lock:
+            extruded, self._extruded = self._extruded, {}
+            if extruded:
+                self._noteHeads(extruded)
+
+    def _noteHeads(self, extruded):
+        # Called with _lock held.
+        self.headUsage.extruded(
+            self.getCurrentTotalDuration(), extruded, self.counts(PRINTS)
+        )
 
     def _odometerValue(self, key):
         odometer = self.odometer
@@ -547,6 +603,7 @@ class TrackingService:
                 axis.y += y
             if self.counts("axisZ"):
                 axis.z += z
+            self._noteHeads(dict(enumerate(extrusion or ())))
             totals = self.odometer.totalExtrusionTraveleing
             for index, mm in enumerate(extrusion or ()):
                 if mm and self.counts(extrusionKey(index)):
@@ -563,6 +620,12 @@ class TrackingService:
             for motor, mm in (motors or {}).items():
                 if mm and self.counts(MOTOR_PREFIX + motor):
                     motorTotals[motor] = motorTotals.get(motor, 0.0) + mm
+
+    def addFilamentChange(self):
+        """Counts a filament change the printer reported itself."""
+        with self._lock:
+            if self.counts(FILAMENT_CHANGES):
+                self.odometer.filamentChanges += 1
 
     def processTemperatures(self, data):
         """Takes one temperature update from OctoPrint; heaters count printing or not."""
@@ -745,7 +808,8 @@ class TrackingService:
     def _snapshot(self):
         """The current counters, as stored and published."""
         axis = self.getAxisTraveling()
-        return {
+        filamentChanges = self.odometer.getFilamentChanges()
+        values = {
             "trackingStarted": self.trackingStartedDateTime,
             "printTime": self.getCurrentTotalDuration(),
             "powerOnTime": self._shownPowerOnTime,
@@ -754,7 +818,11 @@ class TrackingService:
             "axisZ": axis.z,
             "extrusion": list(self.getExtrusionTraveling()),
             "toolChanges": list(self.odometer.getToolChanges()),
-            "filamentChanges": self.odometer.getFilamentChanges(),
+            "filamentChanges": filamentChanges,
+            # Without a printer setup they are taken as counted once there is one.
+            "filamentChangesCounted": bool(filamentChanges)
+            if self._active is None
+            else self.counts(FILAMENT_CHANGES),
             "prints": self.prints,
             "motorTravel": dict(self.odometer.getMotorTravel()),
             # Whole seconds, so a push or save follows a visible change only.
@@ -768,6 +836,10 @@ class TrackingService:
                 name: int(seconds) for name, seconds in self.filterTime.totals().items()
             },
         }
+        if self.headUsage.counting:
+            values[HEAD_COUNTERS["printTime"]] = self.headUsage.printTimes()
+            values[HEAD_COUNTERS[PRINTS]] = self.headUsage.prints()
+        return values
 
     def _tripStates(self, values):
         return tripStates(self.trips, values, self.trackingStartedDateTime)
@@ -779,8 +851,10 @@ class TrackingService:
         self._showPowerOnTime()
         baseline = core(self._snapshot())
         before = (self.trips.get(JOB) or {}).get("baseline") or {}
-        if again and PRINTS in before:
-            baseline[PRINTS] = before[PRINTS]
+        if again:
+            for key in (PRINTS, HEAD_COUNTERS[PRINTS]):
+                if key in before and key in baseline:
+                    baseline[key] = before[key]
         self.trips[JOB] = {
             "startedAt": datetime.now(),
             "endedAt": None,
@@ -790,6 +864,8 @@ class TrackingService:
         self._writeTrip(JOB)
 
     def _endJob(self, endedAt=None):
+        self._shareExtruded()
+        self.headUsage.finish(self.getCurrentTotalDuration())
         job = self.trips.get(JOB)
         if job is None or job["final"] is not None:
             return None
@@ -831,6 +907,7 @@ class TrackingService:
         except Exception:
             self._logger.exception("Counting the power-on time failed")
         try:
+            self._shareExtruded()
             self._saveValues()
             if self.maintenance_manager.mqtt_tick():
                 self.republish()
@@ -921,6 +998,9 @@ class TrackingService:
         self.filamentChanges = values.get("filamentChanges") or 0
         self.prints = values.get("prints") or 0
         self.motorTravel = dict(values.get("motorTravel") or {})
+        self.headUsage = HeadUsage(
+            values.get(HEAD_COUNTERS["printTime"]), values.get(HEAD_COUNTERS[PRINTS])
+        )
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
         self.filterTime = FilterTime(values.get("filterTime"), values.get("filterBases"))

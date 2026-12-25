@@ -34,6 +34,8 @@ class PrinterSetupService:
         self._detectedAt = None
         self._active = None
         self._toolConfig = None
+        # Tool heads counted apart, see printersetup.countedHeads().
+        self._countedHeads = 0
         # Motor model for the odometer (utils/kinematics.py), None for axes only.
         self._motorModel = None
         # The counted chamber heater (printersetup.chamberHeaterSource).
@@ -105,6 +107,19 @@ class PrinterSetupService:
         with self._lock:
             return self._toolConfig or (1, False)
 
+    def countedHeads(self):
+        """How many tool heads count print time and prints apart, as last applied."""
+        with self._lock:
+            return self._countedHeads
+
+    def hasFilamentChanger(self):
+        """Whether the printer has a filament changer, as detected or set by the user."""
+        return setup.hasFilamentChanger(self.facts(), self.overrides())
+
+    def countsUnloading(self):
+        """Whether a filament unloading the printer reports is a filament change."""
+        return setup.countsUnloading(self.facts(), self.overrides())
+
     def motorModel(self):
         """The motor model as last applied; None counts the axes only."""
         with self._lock:
@@ -172,6 +187,7 @@ class PrinterSetupService:
             self.airFilters(),
         )
         tools = setup.toolConfig(profile, facts, overrides)
+        heads = setup.countedHeads(profile, facts)
         motorModel = setup.motorModel(facts, overrides)
         chamber = setup.chamberHeaterSource(facts, overrides, profile)
         with self._lock:
@@ -179,11 +195,13 @@ class PrinterSetupService:
             changed = (
                 active != self._active
                 or tools != self._toolConfig
+                or heads != self._countedHeads
                 or motorModel != self._motorModel
                 or chamberChanged
             )
             self._active = active
             self._toolConfig = tools
+            self._countedHeads = heads
             self._motorModel = motorModel
             self._chamber = chamber
         if chamberChanged:

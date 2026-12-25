@@ -1573,3 +1573,152 @@ def test_a_failing_connection_check_does_not_stop_the_timer(
     tick(timers)
 
     assert len(service.maintenance_manager.taskTicks) == ticks + 1
+
+
+# ~~ several tool heads
+
+
+def heads(values):
+    return values.get("toolPrintTime"), values.get("toolPrints")
+
+
+def send(service, *lines):
+    for line in lines:
+        service.processGCodeLine(line)
+
+
+def test_one_head_counts_nothing_apart(make_service, clock):
+    service = make_service()
+    service.setCountedHeads(0)
+    service.startTracking()
+    send(service, "M83", "G1 X10 E5")
+    clock.advance(60)
+    service.stopTracking()
+
+    assert heads(service.getCounters()) == (None, None)
+    assert heads(stored(service)) == (None, None)
+
+
+def test_streamed_gcode_shares_the_print_time_among_the_heads(
+    make_service, clock, timers
+):
+    service = make_service()
+    service.setTools(3, False)
+    service.setCountedHeads(3)
+    send(service, "M83", "G1 E20")  # by hand, no print
+    service.startTracking()
+    clock.advance(60)
+    send(service, "T0", "G1 X10 E5", "M104 S200", "G1 X20")
+    tick(timers)
+    clock.advance(30)
+    send(service, "T2", "G1 X10 E5")
+    tick(timers)
+    clock.advance(10)
+    service.stopTracking()
+
+    assert heads(service.getCounters()) == ([60, 0, 40], [1, 0, 1])
+    assert heads(stored(service)) == ([60, 0, 40], [1, 0, 1])
+    # The report of the job has them too.
+    assert heads(service.getTrips()["job"]["counters"]) == ([60, 0, 40], [1, 0, 1])
+
+
+def test_travel_of_a_print_file_shares_the_print_time(make_service, clock):
+    service = make_service()
+    service.setTools(2, False)
+    service.setCountedHeads(2)
+    service.startTracking()
+    clock.advance(100)
+    service.addTravel(10, 10, 0, extrusion=[0.0, 8.0])
+    clock.advance(20)
+    service.addTravel(10, 10, 0, extrusion=[0.0, 0.0])
+    service.pauseTracking()
+    clock.advance(500)
+    service.resumeTracking()
+    clock.advance(5)
+    service.stopTracking()
+
+    assert heads(service.getCounters()) == ([0, 125], [0, 1])
+
+
+def test_heads_start_with_the_counters_of_the_whole_printer(make_service, clock):
+    service = make_service()
+    service.startTracking()
+    clock.advance(3600)
+    service.stopTracking()
+
+    service.setTools(2, False)
+    service.setCountedHeads(2)
+    assert heads(service.getCounters()) == ([3600, 3600], [1, 1])
+    service.startTracking()
+    clock.advance(100)
+    service.addTravel(1, 1, 0, extrusion=[5.0])
+    service.stopTracking()
+    service.shutdown()
+
+    # A restart goes on from the stored values, not from the whole printer again.
+    service = make_service()
+    service.setTools(2, False)
+    service.setCountedHeads(2)
+    assert heads(service.getCounters()) == ([3700, 3600], [2, 1])
+
+
+def test_a_print_started_twice_counts_once_for_its_head(make_service, clock):
+    service = make_service()
+    service.setTools(2, False)
+    service.setCountedHeads(2)
+    # The first start ends before the printer prints, so the second one is the same print.
+    service.startTracking("a.gcode")
+    clock.advance(10)
+    service.addTravel(1, 1, 0, extrusion=[0.0, 5.0])
+    service.stopTracking()
+    clock.advance(20)
+    service.startTracking("a.gcode")
+    clock.advance(30)
+    service.addTravel(1, 1, 0, extrusion=[0.0, 5.0])
+    job = service.stopTracking()
+
+    assert heads(service.getCounters()) == ([0, 40], [0, 1])
+    assert job["final"]["toolPrints"][1] - job["baseline"]["toolPrints"][1] == 1
+    assert job["final"]["prints"] - job["baseline"]["prints"] == 1
+
+
+def test_filament_changes_reported_by_the_printer_count(make_service):
+    service = make_service()
+    service.addFilamentChange()
+    assert service.getCounters()["filamentChanges"] == 1
+    assert service.getCounters()["filamentChangesCounted"] is True
+
+    service.setActiveCounters(["printTime"])
+    service.addFilamentChange()
+    assert service.getCounters()["filamentChanges"] == 1
+    assert service.getCounters()["filamentChangesCounted"] is False
+
+
+def test_heads_known_before_the_counters_start_with_the_loaded_ones(
+    make_service, clock, monkeypatch
+):
+    service = make_service()
+    service.startTracking()
+    clock.advance(3600)
+    service.stopTracking()
+    service.shutdown()
+
+    # As with an external database that waits for its scheme upgrade.
+    load = DatabaseManager.loadCounters
+
+    def unusable(self):
+        raise tracking_module.DatabaseUnavailable("outdated")
+
+    monkeypatch.setattr(DatabaseManager, "loadCounters", unusable)
+    service = make_service()
+    service.setTools(2, False)
+    service.setCountedHeads(2)
+    monkeypatch.setattr(DatabaseManager, "loadCounters", load)
+    service.reloadFromDatabase()
+
+    assert heads(service.getCounters()) == ([3600, 3600], [1, 1])
+    service.startTracking()
+    clock.advance(50)
+    service.addTravel(1, 1, 0, extrusion=[0.0, 5.0])
+    service.stopTracking()
+    assert heads(stored(service)) == ([3600, 3650], [1, 2])

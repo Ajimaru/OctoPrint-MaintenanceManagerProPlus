@@ -591,7 +591,11 @@ def test_bambu_ams_data_without_an_attached_unit_is_no_filament_changer():
         "source": "printer",
         "detail": None,
     }
-    assert "filamentChanges" not in plugin.changes[-1]
+    assert "filamentChanger" not in {part["key"] for part in service.payload()["parts"]}
+    assert service.hasFilamentChanger() is False
+    # Without one, each unloading is a filament change.
+    assert service.countsUnloading() is True
+    assert "filamentChanges" in plugin.changes[-1]
 
 
 def test_bambu_counts_attached_units_from_their_mask():

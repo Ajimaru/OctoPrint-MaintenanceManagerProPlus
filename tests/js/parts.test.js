@@ -895,3 +895,40 @@ test("rows show the purchase and how far a part is used up", () => {
     assert.equal(row.purchaseText, "Shop · T100 · 20.00 €");
     assert.equal(row.wearText, "25 % used · 15.00 € left");
 });
+
+test("a place offers its counters, no place those of all", () => {
+    assert.deepEqual(partsModule.metricsAt(PLACES, "bed"), ["printTime"]);
+    assert.deepEqual(partsModule.metricsAt(PLACES, "none"), []);
+    assert.deepEqual(partsModule.metricsAt(PLACES, null), ["printTime", "extrusion"]);
+    assert.deepEqual(partsModule.metricsAt(undefined, "bed"), []);
+});
+
+test("the expected life offers only what the place of the part counts", () => {
+    const {parts} = make();
+    const offered = () => parts.editor.lifetimeOptions().map((option) => option.value);
+    parts.load();
+    parts.showEditor(null);
+    // In stock, any place may follow.
+    assert.deepEqual(offered(), ["printTime", "extrusion"]);
+
+    parts.editor.installed(true);
+    parts.editor.place("tool0");
+    parts.editor.lifetimeMetric("extrusion");
+    parts.editor.place("bed");
+
+    assert.deepEqual(offered(), ["printTime"]);
+    assert.equal(parts.editor.lifetimeMetric(), "printTime");
+});
+
+test("a saved counter the place does not count stays, marked", () => {
+    const sheet = {...PARTS[3], lifetime: 5, lifetimeMetric: "extrusion"};
+    const {parts} = make();
+    parts.load();
+    parts.showEditor(sheet);
+
+    assert.equal(parts.editor.lifetimeMetric(), "extrusion");
+    assert.deepEqual(parts.editor.lifetimeOptions(), [
+        {value: "printTime", text: "Print time"},
+        {value: "extrusion", text: "Extrusion (not counted there)"}
+    ]);
+});

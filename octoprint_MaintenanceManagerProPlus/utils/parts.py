@@ -27,7 +27,10 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     counterValue,
     extrusionIndex,
     extrusionKey,
+    flatValue,
+    headKey,
     toolChangesKey,
+    wholePrinterKey,
 )
 
 STOCK = "stock"
@@ -147,14 +150,18 @@ def toolPlaceIndex(place):
 
 
 def placeMetrics(place):
-    """(metric, counter key) pairs a place counts, in display order."""
+    """(metric, counter key) pairs a place counts, in display order.
+
+    A tool head has pairs for one head and for several; see isHeadMetric.
+    """
     printed = [(PRINT_TIME, "printTime"), (PRINTS_METRIC, PRINTS)]
     index = toolPlaceIndex(place)
     if index is not None:
-        return printed + [
+        return [(metric, headKey(key, index)) for metric, key in printed] + [
             (HEATER_TIME, "%stool%d" % (HEATER_PREFIX, index)),
             (EXTRUSION, extrusionKey(index)),
             (TOOL_CHANGES, toolChangesKey(index)),
+            (FILAMENT_CHANGES_METRIC, FILAMENT_CHANGES),
         ]
     if place == PLACE_BED:
         return printed + [(HEATER_TIME, HEATER_PREFIX + "bed")]
@@ -173,13 +180,34 @@ def placeMetrics(place):
     return []
 
 
-def placeKeys(place, keys=None):
-    """(metric, counter key) pairs of a place that keys holds; all without keys."""
+def isHeadMetric(place, metric, heads):
+    """Whether a place counts the metric on a printer with this many tool heads.
+
+    Tool changes need several heads; filament changes belong to a head only if it is the
+    only one.
+    """
+    if toolPlaceIndex(place) is None:
+        return True
+    if metric == TOOL_CHANGES:
+        return heads > 1
+    if metric == FILAMENT_CHANGES_METRIC:
+        return heads < 2
+    return True
+
+
+def countedMetrics(place, keys=None):
+    """The metrics a place counts when only keys (printer setup) are counted; None counts
+    everything."""
     pairs = placeMetrics(place)
     if keys is None:
-        return pairs
+        return [metric for metric, _ in pairs]
     keys = set(keys)
-    return [(metric, key) for metric, key in pairs if key in keys]
+    heads = len(_toolsOf(keys))
+    return [
+        metric
+        for metric, key in pairs
+        if wholePrinterKey(key) in keys and isHeadMetric(place, metric, heads)
+    ]
 
 
 def primaryMetric(place):
@@ -191,19 +219,12 @@ def primaryMetric(place):
     return PRINT_TIME
 
 
-def placesFrom(keys):
-    """Every place the counted keys (printer setup, or all counters) offer, in order."""
+def placesFrom(keys, filamentChanger=True):
+    """Every place the counted keys (printer setup, or all counters) offer, in order;
+    filamentChanger tells whether the printer has one."""
     keys = list(keys or [])
     keySet = set(keys)
-    tools = set()
-    for key in keys:
-        index = extrusionIndex(key)
-        if index is not None:
-            tools.add(index)
-        if key.startswith(HEATER_PREFIX):
-            index = toolPlaceIndex(key[len(HEATER_PREFIX) :])
-            if index is not None:
-                tools.add(index)
+    tools = _toolsOf(keys)
     # Every printer has a bed, heated or not; a build plate lies on it.
     places = [PLACE_PRINTER] + ["tool%d" % index for index in sorted(tools)]
     places.append(PLACE_BED)
@@ -212,9 +233,20 @@ def placesFrom(keys):
     places += [axis for axis in AXIS_PLACES if axis in keySet]
     places += sorted(key for key in keys if key.startswith(MOTOR_PREFIX))
     places += [key for key in keys if key.startswith(FAN_PREFIX)]
-    if FILAMENT_CHANGES in keySet:
+    if FILAMENT_CHANGES in keySet and filamentChanger:
         places.append(PLACE_FILAMENT_CHANGER)
     return places
+
+
+def _toolsOf(keys):
+    """The tool heads whose extrusion or heater the keys count."""
+    tools = {extrusionIndex(key) for key in keys}
+    tools |= {
+        toolPlaceIndex(key[len(HEATER_PREFIX) :])
+        for key in keys
+        if key.startswith(HEATER_PREFIX)
+    }
+    return tools - {None}
 
 
 def isPlace(place):
@@ -231,34 +263,38 @@ def periodMetrics(place, current, baseline):
     A counter the place lacks right now is left out; one missing from the baseline
     counts from zero.
     """
-    baseline = baseline or {}
+    current = current or {}
     result = {}
-    # Tool changes count only between several heads, as for the tasks.
-    heads = len((current or {}).get("toolChanges") or [])
+    heads = len(current.get("toolChanges") or [])
     for metric, key in placeMetrics(place):
-        if metric == TOOL_CHANGES and heads < 2:
+        if not isHeadMetric(place, metric, heads):
             continue
         value = counterValue(current, key)
         if value is None:
             continue
-        base = baseline.get(key)
-        result[metric] = max(value - (base if _isNumber(base) else 0.0), 0.0)
+        # Every snapshot has the filament changes, also of a printer that counts none.
+        if (
+            metric == FILAMENT_CHANGES_METRIC
+            and place != PLACE_FILAMENT_CHANGER
+            and not value
+            and current.get("filamentChangesCounted") is False
+        ):
+            continue
+        result[metric] = max(value - (flatValue(baseline, key) or 0.0), 0.0)
     return result
 
 
 def flatPeriodMetrics(place, values, baseline, heads):
     """periodMetrics between two flat value sets (utils/tasks.py triggerValues), such
     as the counters saved for a past day; heads is the number of tool heads."""
-    baseline = baseline or {}
     result = {}
     for metric, key in placeMetrics(place):
-        if metric == TOOL_CHANGES and heads < 2:
+        if not isHeadMetric(place, metric, heads):
             continue
-        value = (values or {}).get(key)
-        if not _isNumber(value):
+        value = flatValue(values, key)
+        if value is None:
             continue
-        base = baseline.get(key)
-        result[metric] = max(value - (base if _isNumber(base) else 0.0), 0.0)
+        result[metric] = max(value - (flatValue(baseline, key) or 0.0), 0.0)
     return result
 
 
@@ -386,11 +422,14 @@ def rateKeys(parts):
 def jobParts(parts, baseline, final):
     """What a print added to every part installed at its end, by place metric."""
     result = []
+    heads = len((final or {}).get("toolChanges") or [])
     for part in parts or []:
         if part.get("status") != INSTALLED:
             continue
         added = {}
         for metric, key in placeMetrics(part.get("place")):
+            if not isHeadMetric(part.get("place"), metric, heads):
+                continue
             after = counterValue(final, key)
             if after is None:
                 continue

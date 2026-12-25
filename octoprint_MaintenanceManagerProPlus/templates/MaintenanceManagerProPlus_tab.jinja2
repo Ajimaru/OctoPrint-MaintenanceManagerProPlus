@@ -517,7 +517,7 @@
                 <span data-bind="visible: $root.canManage">{{ _("Add the parts that wear, such as nozzles, belts or build plates, to see what each counted while installed.") }}</span>
             </p>
             <p class="muted">
-                {{ _("A part counts what its place counts while it is installed: the prints and the print time, and at a tool head also its heater time, extrusion and tool changes; at a heated bed or the chamber the heater time; at an axis or motor the travel. A fan counts its run time only.") }}
+                {{ _("A part counts what its place counts while it is installed: the prints and the print time, and at a tool head also its heater time, extrusion, tool or filament changes; at a heated bed or the chamber the heater time; at an axis or motor the travel. With several tool heads, a head counts only the prints in which it extrudes and its share of the print time (not on Bambu printers). A fan counts its run time only.") }}
                 {{ _("Its totals add up over every time it was installed, wherever that was. Tasks can count on them; done offers to swap the part.") }}
             </p>
         </div>
@@ -1433,7 +1433,7 @@
                         </div>
                         <select class="input-medium"
                                 aria-label="{{ _('Counter of the expected life') }}"
-                                data-bind="options: lifetimeOptions, optionsText: 'text', optionsValue: 'value', value: lifetimeMetric">
+                                data-bind="options: lifetimeOptions, optionsText: 'text', optionsValue: 'value', value: lifetimeMetric, valueAllowUnset: true">
                         </select>
                         <span class="help-block">{{ _("With a price, each print costs its share of the price by what it counted; beyond the expected life a part costs nothing more. The maintenance report sends the costs to other plugins.") }}</span>
                     </div>

@@ -523,6 +523,13 @@ class Odometer:
         """Return the total extrusion length."""
         return self.totalExtrusionTraveleing
 
+    def getLastExtrusion(self):
+        """(tool head, mm) the last line extruded or retracted."""
+        head = self.currentExtruder
+        before = self.lastTotalExtrusion
+        last = before[head] if head < len(before) else 0.0
+        return head, abs(self.totalExtrusion[head] - last)
+
     def getMotorTravel(self):
         """Return the travel per motor."""
         return self.totalMotorTravel

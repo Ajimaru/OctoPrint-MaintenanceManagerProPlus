@@ -1529,6 +1529,7 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
     plugin.setupService.activeCounters.return_value = ["printTime", "heater:bed"]
     plugin.setupService.countedHeaters.return_value = {"bed"}
     plugin.setupService.toolConfig.return_value = (2, False)
+    plugin.setupService.countedHeads.return_value = 2
     plugin.setupService.motorModel.return_value = "corexy"
     plugin.setupService.fans.return_value = [
         {"id": "fan0", "role": "part", "tool": 0, "source": "M106 P0", "assumed": False}
@@ -1536,6 +1537,7 @@ def test_the_counted_keys_reach_tracking_heaters_and_the_browsers():
 
     plugin.on_counters_changed(["printTime", "heater:bed"])
     plugin.trackingService.setTools.assert_called_once_with(2, False)
+    plugin.trackingService.setCountedHeads.assert_called_once_with(2)
     plugin.trackingService.setMotorModel.assert_called_once_with("corexy")
     plugin.trackingService.setActiveCounters.assert_called_once_with(
         ["printTime", "heater:bed"]
@@ -2196,10 +2198,8 @@ def test_parts_are_added_installed_and_listed(tmp_path):
     body = response.get_json()
     assert body["id"] == 1
     assert body["parts"][0]["status"] == "installed"
-    assert {
-        "key": "tool0",
-        "metrics": ["printTime", "prints", "heaterTime", "extrusion", "toolChanges"],
-    } in body["places"]
+    metrics = {place["key"]: place["metrics"] for place in body["places"]}
+    assert metrics["tool0"][:4] == ["printTime", "prints", "heaterTime", "extrusion"]
     assert body["canManage"] is True
     # Every browser gets the parts and the tasks that count on them.
     messages = [
@@ -2209,6 +2209,41 @@ def test_parts_are_added_installed_and_listed(tmp_path):
     assert any("tasks" in message for message in messages)
     listed = call(plugin, "getParts").get_json()
     assert [part["name"] for part in listed["parts"]] == ["Nozzle"]
+
+
+def test_a_place_lists_the_counters_the_printer_setup_counts(tmp_path):
+    plugin = make_part_plugin(tmp_path)
+    plugin.activeCounters = lambda: ["printTime", "extrusion", "filamentChanges"]
+    plugin.hasFilamentChanger = lambda: False
+
+    places = call(plugin, "getParts").get_json()["places"]
+
+    metrics = {place["key"]: place["metrics"] for place in places}
+    assert metrics["tool0"] == ["printTime", "extrusion", "filamentChanges"]
+    assert "filamentChanger" not in metrics
+
+
+def test_the_counter_timer_counts_reported_filament_changes():
+    plugin = make_plugin()
+    plugin._logger = mock.Mock()
+    plugin.filamentService = mock.Mock()
+    plugin.filter_tick()
+    plugin.filamentService.tick.assert_called_once_with()
+
+    # A failure must not stop the other counters.
+    plugin.filamentService.tick.side_effect = RuntimeError
+    plugin.airFilterService = mock.Mock()
+    plugin.filter_tick()
+    plugin.airFilterService.tick.assert_called_once_with()
+
+
+def test_the_filament_changer_is_assumed_before_the_setup_is_known():
+    plugin = make_plugin()
+    plugin.setupService = None
+    assert plugin.hasFilamentChanger() is True
+    plugin.setupService = mock.Mock()
+    plugin.setupService.hasFilamentChanger.return_value = False
+    assert plugin.hasFilamentChanger() is False
 
 
 def test_spares_are_added_with_a_quantity(tmp_path):

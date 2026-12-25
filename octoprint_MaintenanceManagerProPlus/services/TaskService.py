@@ -23,6 +23,7 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     triggerValues,
     validateDone,
     validateTask,
+    wholePrinterKey,
 )
 
 # Log entries the schedule shows for one span of days at most.
@@ -303,8 +304,9 @@ class TaskService:
         parts = self._parts()
         if parts is not None:
             for partKey, placeKey in parts.rateKeys().items():
-                if placeKey in rates:
-                    rates[partKey] = rates[placeKey]
+                rate = rates.get(placeKey) or rates.get(wholePrinterKey(placeKey))
+                if rate is not None:
+                    rates[partKey] = rate
         return rates
 
     # ~~ changes

@@ -493,6 +493,8 @@
             note = t("Assumed: runs while the hotend is at 50 °C or more");
         } else if (counter.note === "printFile" && !counter.tasks) {
             note = t("Counted from the print file; manual moves are not");
+        } else if (counter.note === "filamentUnloaded" && !counter.tasks) {
+            note = t("Counted each time the printer unloads filament");
         } else if (counter.note === "sdUpload" && !counter.tasks) {
             note = t(
                 "Prints from the SD card count only files uploaded through OctoPrint"

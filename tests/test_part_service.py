@@ -137,6 +137,48 @@ def test_an_installed_part_counts_what_its_place_counts(make, tracking):
     assert info["installedAt"] == NOW
 
 
+def test_a_part_goes_on_when_the_heads_start_to_count_apart(
+    make, tracking, tmp_path, monkeypatch
+):
+    parts, tasks = make()
+    parts.create({"name": "Used", "place": "tool0"})
+    parts.create({"name": "Unused", "place": "tool1"})
+    tracking.add(printTime=4600, prints=4)
+    totals = lambda: [part["totals"]["printTime"] for part in parts.info()]
+    assert totals() == [1000.0, 1000.0]
+
+    # The heads start with the counters of the whole printer.
+    tracking.add(toolPrintTime=[4600, 4600], toolPrints=[4, 4])
+    assert totals() == [1000.0, 1000.0]
+    tracking.add(printTime=5600, prints=5)
+    tracking.add(toolPrintTime=[5600, 4600], toolPrints=[5, 4])
+    assert totals() == [2000.0, 1000.0]
+    assert [part["totals"]["prints"] for part in parts.info()] == [5.0, 4.0]
+
+    # A day saved before that holds the counters of the whole printer.
+    backdate(parts, tmp_path, monkeypatch, {"printTime": 4100.0, "prints": 1.0})
+    parts.update(2, {"name": "Unused", "installedAt": NOW - 5 * DAY})
+    assert totals() == [2000.0, 500.0]
+
+    retired = parts.remove(2, {"to": "retired"})
+    assert retired["periods"][0]["metrics"]["printTime"] == 500.0
+    assert retired["periods"][0]["delta"]["printTime:tool1"] == 500.0
+
+
+def test_filament_changes_wear_the_nozzle_without_a_changer(make, tracking, plugin):
+    plugin.activeCounters.return_value = ["printTime", "extrusion", "filamentChanges"]
+    plugin.hasFilamentChanger.return_value = False
+    tracking.add(extrusion=[10.0], toolChanges=[0], filamentChanges=3)
+    tracking.add(filamentChangesCounted=True)
+    parts, _ = make()
+    assert parts.places() == ["printer", "tool0", "bed"]
+    parts.create({"name": "Filament cutter", "place": "tool0"})
+
+    tracking.add(filamentChanges=5)
+
+    assert parts.info()[0]["totals"]["filamentChanges"] == 2.0
+
+
 def test_a_backdated_part_counts_from_that_day(make, tracking, tmp_path, monkeypatch):
     parts, _ = make()
     database = DatabaseManager(str(tmp_path), "test")
@@ -458,6 +500,22 @@ def test_part_tasks_project_from_the_rate_of_their_place(make, tracking, clock):
     assert rates["part:1:extrusion"] == rates["extrusion"]
     assert rates["part:1:heaterTime"] == rates["heater:tool0"]
     assert rates["part:1:heaterTime"] != rates["heater:tool1"]
+
+
+def test_the_print_time_of_a_part_projects_from_its_head(make, tracking, clock):
+    parts, tasks = make()
+    parts.create({"name": "Nozzle", "place": "tool1"})
+    rates = tasks.usageRates(tasks._counters(), clock.value)
+    assert rates["part:1:printTime"] == rates["printTime"]
+
+    tracking.add(toolPrintTime=[3600, 360], toolPrints=[3, 1])
+
+    rates = tasks.usageRates(tasks._counters(), clock.value)
+    assert rates["part:1:printTime"] == rates["printTime:tool1"]
+    assert rates["part:1:printTime"] == {
+        **rates["printTime"],
+        "perDay": pytest.approx(rates["printTime"]["perDay"] / 10),
+    }
 
 
 def test_done_with_a_new_part_swaps_and_logs(make, tracking, clock):

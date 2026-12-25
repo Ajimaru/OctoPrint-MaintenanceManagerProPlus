@@ -463,10 +463,37 @@ def test_the_filament_changer_follows_the_override():
 
     ams = {"connector": "bambu", **setup.fromBambu("a1_mini", amsModels=["ams_lite"])}
     removed = {"filamentChanger": "none"}
-    assert "filamentChanges" in setup.activeCounters(A1MINI_PROFILE, ams)
-    assert "filamentChanges" not in setup.activeCounters(
-        A1MINI_PROFILE, ams, overrides=removed
-    )
+    places = {
+        entry["key"]: part["key"]
+        for part in setup.buildParts(A1MINI_PROFILE, ams)
+        for entry in part["counters"]
+    }
+    assert places["filamentChanges"] == "filamentChanger"
+    assert setup.countsUnloading(ams) is False
+    assert setup.countsUnloading(ams, removed) is True
+
+
+def test_a_bambu_printer_without_a_changer_counts_filament_unloading():
+    facts = {"connector": "bambu", **setup.fromBambu("a1_mini", amsConnected=0)}
+    parts = {part["key"]: part for part in setup.buildParts(A1MINI_PROFILE, facts)}
+
+    entry = parts["tool0"]["counters"][-1]
+    assert (entry["key"], entry["note"]) == ("filamentChanges", "filamentUnloaded")
+    assert entry["enabled"] is True
+    assert "filamentChanger" not in parts
+    # Not before the printer told what it has, and on no other connection.
+    assert setup.countsUnloading({"connector": "bambu"}) is False
+    assert setup.countsUnloading({**facts, "connector": "serial"}) is False
+
+
+def test_heads_count_apart_where_the_connection_tells_which_one_prints():
+    two = {**K9_PROFILE, "extruder": {"count": 2, "sharedNozzle": False}}
+
+    assert setup.countedHeads(two, {"connector": "serial"}) == 2
+    assert setup.countedHeads(U1_PROFILE, {"connector": "moonraker"}) == 4
+    for connector in ("bambu", "prusalink", None):
+        assert setup.countedHeads(two, {"connector": connector}) == 0
+    assert setup.countedHeads(K9_PROFILE, {"connector": "serial"}) == 0
 
 
 def test_bambu_counts_filament_changes_but_no_tool_heads():

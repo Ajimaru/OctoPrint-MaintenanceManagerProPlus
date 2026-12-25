@@ -1639,6 +1639,54 @@ def test_a_scheme_21_database_gets_the_power_on_time(tmp_path, caplog):
     assert manager.loadCounters() == {**VALUES, "powerOnTime": 0}
 
 
+def test_a_scheme_22_database_gets_print_time_and_prints_per_head(tmp_path, caplog):
+    several = {**VALUES, "extrusion": [152.3, 20.0], "toolChanges": [1, 1], "prints": 3}
+    manager = open_manager(tmp_path)
+    manager.saveCounters(several)
+    manager.close()
+    connection = sqlite3.connect(os.path.join(str(tmp_path), DATABASE_FILE_NAME))
+    with connection:
+        for column in ("printTime", "prints"):
+            connection.execute(
+                "ALTER TABLE mmpp_toolcountersmodel DROP COLUMN %s" % column
+            )
+        connection.execute(
+            "UPDATE mmpp_pluginmetadatamodel SET value='22' WHERE "
+            "key='databaseSchemeVersion'"
+        )
+    connection.close()
+
+    with caplog.at_level(logging.INFO):
+        manager = open_manager(tmp_path)
+
+    assert (
+        "Upgraded the counter database to scheme version %d"
+        % CURRENT_DATABASE_SCHEME_VERSION
+        in caplog.text
+    )
+    # Nothing is counted apart until the tracking service does.
+    assert manager.loadCounters() == several
+
+
+def test_print_time_and_prints_per_head_round_trip(tmp_path):
+    values = {
+        **VALUES,
+        "extrusion": [152.3, 20.0],
+        "toolChanges": [1, 1],
+        "toolPrintTime": [3000, 600],
+        "toolPrints": [2, 1],
+    }
+    manager = open_manager(tmp_path)
+    manager.saveCounters(values)
+    assert manager.loadCounters() == values
+
+    # A head added later goes on from the counters of the whole printer.
+    manager.saveCounters({**values, "extrusion": [152.3, 20.0, 0.0], "prints": 3})
+    loaded = manager.loadCounters()
+    assert loaded["toolPrintTime"] == [3000, 600, VALUES["printTime"]]
+    assert loaded["toolPrints"] == [2, 1, 3]
+
+
 def test_prints_and_plate_types_round_trip(tmp_path):
     manager = open_manager(tmp_path)
     manager.saveCounters({**VALUES, "prints": 42})

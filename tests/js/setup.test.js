@@ -669,6 +669,24 @@ test("overrides add and remove the parts without counters", () => {
     );
 });
 
+test("filament changes at the nozzle tell what they count", () => {
+    const row = (fields) => {
+        const counters = [counter("filamentChanges", fields)];
+        const data = {
+            profile: {tools: 1},
+            properties: {},
+            parts: [{key: "tool0", counters}]
+        };
+        return setup.partRows(data, {}, options)[0].counters[0];
+    };
+
+    assert.match(row({note: "filamentUnloaded"}).note, /unloads filament/);
+    assert.notEqual(
+        row({note: "filamentUnloaded", tasks: 1}).note,
+        row({note: "filamentUnloaded"}).note
+    );
+});
+
 test("the filament changer row carries its counter", () => {
     const data = {
         connector: "bambu",

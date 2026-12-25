@@ -44,6 +44,10 @@ PRINTS = "prints"
 # How long the printer was connected, printing or not.
 POWER_ON = "powerOnTime"
 TOOL_PREFIX = "tool"
+# Counters of the whole printer that several tool heads also count apart, as
+# "<counter>:tool<n>", and their list in the counter snapshot. Where that is missing, the
+# whole printer's stands for every head: with one head, and before heads were counted.
+HEAD_COUNTERS = {"printTime": "toolPrintTime", PRINTS: "toolPrints"}
 
 NAME_MAX_LENGTH = 100
 # Parts a task uses: a name, how many, and a part number or shop link.
@@ -111,6 +115,39 @@ def toolChangesIndex(key):
     return toolIndex(key, TOOL_CHANGES_PREFIX)
 
 
+def headKey(counter, index):
+    """The counter of one tool head, see HEAD_COUNTERS."""
+    return "%s:%s%d" % (counter, TOOL_PREFIX, index)
+
+
+def wholePrinterKey(key):
+    """The counter of the whole printer a tool head's one belongs to; other keys stay."""
+    for counter in HEAD_COUNTERS:
+        if toolIndex(key, counter + ":") is not None:
+            return counter
+    return key
+
+
+def flatValue(values, key):
+    """A value of a flat counter set (triggerValues), None if it is missing.
+
+    A set without the counter of a tool head has the whole printer's for it.
+    """
+    values = values or {}
+    value = values.get(key)
+    if value is None:
+        value = values.get(wholePrinterKey(key))
+    return value if isNumber(value) else None
+
+
+def flatDifference(values, baseline):
+    """What every counter of a flat set counted since baseline; nothing below zero."""
+    return {
+        key: max(value - (flatValue(baseline, key) or 0.0), 0.0)
+        for key, value in values.items()
+    }
+
+
 def _listValue(values, index):
     values = values or []
     return values[index] if index is not None and index < len(values) else None
@@ -120,7 +157,14 @@ def counterValue(counters, key):
     """The current value of a trigger counter, or None if the snapshot lacks it."""
     if not counters or not key:
         return None
-    if key.startswith(HEATER_PREFIX):
+    wholeKey = wholePrinterKey(key)
+    if wholeKey != key:
+        value = _listValue(
+            counters.get(HEAD_COUNTERS[wholeKey]), toolIndex(key, wholeKey + ":")
+        )
+        if value is None:
+            value = counters.get(wholeKey)
+    elif key.startswith(HEATER_PREFIX):
         value = (counters.get("heaterTime") or {}).get(key[len(HEATER_PREFIX) :])
     elif key.startswith(FAN_PREFIX):
         value = (counters.get("fanTime") or {}).get(key[len(FAN_PREFIX) :])
@@ -176,9 +220,14 @@ def _numericFirst(name):
 
 
 def triggerValues(counters):
-    """Every trigger counter with a value, by trigger key."""
+    """Every trigger counter with a value, by trigger key, and those of each tool head
+    (HEAD_COUNTERS), which only the parts there count on."""
     values = {}
-    for key in availableCounters(counters):
+    keys = availableCounters(counters)
+    for counter, field in HEAD_COUNTERS.items():
+        heads = len((counters or {}).get(field) or [])
+        keys += [headKey(counter, index) for index in range(heads)]
+    for key in keys:
         value = counterValue(counters, key)
         if value is not None:
             values[key] = value

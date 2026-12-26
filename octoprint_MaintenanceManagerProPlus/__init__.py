@@ -1324,12 +1324,17 @@ class MaintenanceManagerProPlusPlugin(
         return [
             dict(type="navbar", custom_bindings=True, classes=["dropdown"]),
             dict(type="tab", name=gettext("Maintenance"), custom_bindings=True),
-            dict(type="settings", custom_bindings=True),
+            dict(
+                type="settings",
+                name="Maintenance Manager Pro Plus",
+                custom_bindings=True,
+            ),
         ]
 
     def get_template_vars(self):
         """Expose MQTT defaults and limits to the templates."""
         return {
+            "version": self._plugin_version,
             "mqttDefaultTopic": DEFAULT_TOPIC,
             "mqttDefaultPrefix": DEFAULT_PREFIX,
             "mqttIntervalMin": PUBLISH_INTERVAL_MIN,

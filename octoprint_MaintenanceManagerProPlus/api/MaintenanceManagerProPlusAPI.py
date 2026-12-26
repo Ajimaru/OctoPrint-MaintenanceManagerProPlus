@@ -314,16 +314,14 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         manager = self._databaseManager()
         body = {
             "database": self.databaseStatusPayload(),
-            "instances": [],
-            "local": None,
+            "local": manager.localSummary(),
+            "external": None,
             "canAdmin": Permissions.ADMIN.can(),
         }
         try:
-            body["instances"] = manager.knownInstances()
+            body["external"] = manager.externalSummary()
         except Exception:
-            self._logger.exception("Could not read the instances of the database")
-        if manager.external:
-            body["local"] = manager.localSummary()
+            self._logger.exception("Could not count the rows in the external database")
         return flask.jsonify(body)
 
     @octoprint.plugin.BlueprintPlugin.route("/database/test", methods=["POST"])

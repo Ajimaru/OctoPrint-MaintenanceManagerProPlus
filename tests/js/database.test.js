@@ -73,18 +73,33 @@ test("each unusable state has its notice", () => {
     );
 });
 
-test("instances show how long ago they were seen", () => {
-    const rows = database.instanceRows([
-        {name: "K9", host: "pi:/k7", running: true, lastSeenSeconds: 20, self: true},
-        {name: "U1", running: true, lastSeenSeconds: 600},
-        {name: "Old", running: false, lastSeenSeconds: null}
-    ]);
+test("the scheme table lists the local file and the external database in use", () => {
+    assert.deepEqual(database.schemeRows(null), []);
+    const local = {
+        exists: true,
+        scheme: 9,
+        rows: {
+            mmpp_maintenancetaskmodel: 4,
+            mmpp_maintenancelogmodel: 7
+        }
+    };
     assert.deepEqual(
-        rows.map((row) => [row.name, row.seen, row.self]),
+        database.schemeRows({
+            database: {external: false, databaseScheme: 9},
+            local: local,
+            external: null
+        }),
+        [{title: "Local SQLite", scheme: 9, tasks: 4, log: 7}]
+    );
+    assert.deepEqual(
+        database.schemeRows({
+            database: {external: true, databaseScheme: null},
+            local: {exists: false, scheme: null, rows: {}},
+            external: {rows: {}}
+        }),
         [
-            ["K9", "just now", true],
-            ["U1", "10 min ago", false],
-            ["Old", "stopped", false]
+            {title: "Local SQLite", scheme: "–", tasks: "–", log: "–"},
+            {title: "External", scheme: "–", tasks: "–", log: "–"}
         ]
     );
 });
@@ -129,7 +144,7 @@ test("a connection test result reads as one line", () => {
     assert.match(text, /^Connected\. Server 11\.8\./);
     assert.match(text, /switched to utf8mb4/);
     assert.match(text, /made at the next start/);
-    assert.match(text, /Instances: U1\./);
+    assert.doesNotMatch(text, /U1/);
     assert.match(text, /cannot be copied/);
 });
 

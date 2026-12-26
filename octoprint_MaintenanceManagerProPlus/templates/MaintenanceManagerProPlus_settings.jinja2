@@ -28,7 +28,7 @@
         <a href="#mmpp_settings_tab_mqtt" data-toggle="tab">{{ _("MQTT") }}</a>
     </li>
     <li>
-        <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Database") }}</a>
+        <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Storage") }}</a>
     </li>
 </ul>
 
@@ -429,7 +429,6 @@
         <div data-bind="with: database">
             <div class="mmpp-database-state" role="status">
                 <span><strong>{{ _("In use:") }}</strong> <span data-bind="text: inUseText"></span></span>
-                <span data-bind="text: schemeText"></span>
                 <i class="fas fa-spinner fa-spin" data-bind="visible: loading"></i>
             </div>
             <div class="alert alert-error"
@@ -583,30 +582,31 @@
                      data-bind="visible: upgradeError, text: upgradeError"></div>
             </div>
 
-            <div data-bind="visible: instances().length > 0">
-                <h5 class="mmpp_section">{{ _("Instances using the external database") }}</h5>
-                <table class="table table-condensed mmpp-database-instances">
-                    <thead>
-                        <tr>
-                            <th>{{ _("Name") }}</th>
-                            <th>{{ _("Host") }}</th>
-                            <th>{{ _("Version") }}</th>
-                            <th>{{ _("Last seen") }}</th>
-                        </tr>
-                    </thead>
-                    <tbody data-bind="foreach: instances">
-                        <tr>
-                            <td>
-                                <span data-bind="text: name"></span>
-                                <span class="label label-info"
-                                      data-bind="visible: self">{{ _("this one") }}</span>
-                            </td>
-                            <td class="mmpp-database-host" data-bind="text: host"></td>
-                            <td data-bind="text: version"></td>
-                            <td data-bind="text: seen"></td>
-                        </tr>
-                    </tbody>
-                </table>
+            <h5 class="mmpp_section">{{ _("Database scheme") }}{{ help(_("Tasks and history entries of this instance.")) }}</h5>
+            <div class="form-horizontal">
+                <div class="control-group">
+                    <div class="controls">
+                        <table class="table table-condensed table-hover">
+                            <thead>
+                                <tr>
+                                    <th></th>
+                                    <th>{{ _("Scheme version") }}</th>
+                                    <th>{{ _("Tasks") }}</th>
+                                    <th>{{ _("History") }}</th>
+                                </tr>
+                            </thead>
+                            <tbody data-bind="foreach: schemeRows">
+                                <tr>
+                                    <td data-bind="text: title"></td>
+                                    <td data-bind="text: scheme"></td>
+                                    <td data-bind="text: tasks"></td>
+                                    <td data-bind="text: log"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <span class="help-block">{{ _("Scheme version required by this plugin version:") }} <span data-bind="text: pluginScheme"></span></span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

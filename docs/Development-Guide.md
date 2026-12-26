@@ -560,12 +560,12 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
-`restartRequired`, `copyResult`), `instances` (the instances of an external database:
-`name`, `host`, `pluginVersion`, `schemeVersion`, `lastSeenSeconds`, `running`, `self`),
-`local` (what the local file holds of this instance: `exists`, `scheme`, `rows` by table)
-and `canAdmin`. `POST /database/test` (*Settings*) tries the `database*` settings in the
+`restartRequired`, `copyResult`), `local` (what the local file holds of this instance:
+`exists`, `scheme`, `rows` by table), `external` (`rows` of this instance in the external
+database, `null` without one) and `canAdmin`. Other instances sharing the database are not
+listed. `POST /database/test` (*Settings*) tries the `database*` settings in the
 body (without `databasePassword` the stored one) and answers `success`, `error`,
-`serverVersion`, `charset`, `scheme`, `instances` and `ownRows`. `POST /database/upgrade`
+`serverVersion`, `charset`, `scheme` and `ownRows`. `POST /database/upgrade`
 (*Admin*) upgrades the external scheme (`from`, `to`; `409` while another instance
 upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the plugin's tables.
 Requests that read or write while the database is not usable answer `503` with `errors`

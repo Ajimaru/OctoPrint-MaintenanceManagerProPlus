@@ -116,9 +116,20 @@ def test_instances_share_the_external_database_with_their_own_rows(tmp_path, ser
     assert u1.loadCounters() is None
     assert u1.loadTasks() == []
     assert [task["name"] for task in k9.loadTasks()] == ["Nozzle"]
-    names = {instance["name"]: instance for instance in k9.knownInstances()}
-    assert set(names) == {"K9", "U1"}
-    assert names["U1"]["running"] and not names["U1"]["self"]
+    # The settings show a count of this instance's rows only, nothing of the others.
+    assert k9.externalSummary()["rows"]["mmpp_maintenancetaskmodel"] == 1
+    assert u1.externalSummary()["rows"]["mmpp_maintenancetaskmodel"] == 0
+
+
+def test_the_external_summary_needs_a_connected_external_database(tmp_path, server):
+    server.up = False
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    assert manager.status == STATUS_CONNECTING
+    assert manager.externalSummary() == {"rows": {}}
+
+    local = DatabaseManager(str(tmp_path / "local"), "K9")
+    assert local.externalSummary() is None
 
 
 def test_a_running_instance_keeps_its_name_from_another_one(tmp_path, server):
@@ -392,17 +403,18 @@ def test_the_local_summary_counts_this_instances_rows(tmp_path, server):
     assert summary["rows"]["mmpp_guidemodel"] == 2
 
 
-def test_a_connection_test_reports_scheme_instances_and_own_rows(tmp_path, server):
+def test_a_connection_test_reports_scheme_and_own_rows_only(tmp_path, server):
     manager = external_manager(tmp_path, server)
     manager.initialize()
     manager.createTask(TASK)
+    other = external_manager(tmp_path, server, name="U1", instanceId="id-u1")
+    other.initialize()
 
     result = manager.testConnection(SETTINGS)
 
     assert result == {
         "success": True,
         "scheme": CURRENT_DATABASE_SCHEME_VERSION,
-        "instances": ["K9"],
         "ownRows": 1,
     }
 

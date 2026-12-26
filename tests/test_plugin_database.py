@@ -205,7 +205,8 @@ def test_the_database_state_needs_the_settings_permission(tmp_path, monkeypatch,
     body = call(plugin, "getDatabase").get_json()
     assert body["database"]["status"] == STATUS_OK
     assert body["canAdmin"] is False
-    assert [row["name"] for row in body["instances"]] == ["K9"]
+    assert "instances" not in body
+    assert body["external"]["rows"]["mmpp_maintenancetaskmodel"] == 0
     assert body["local"]["exists"] is False
 
 

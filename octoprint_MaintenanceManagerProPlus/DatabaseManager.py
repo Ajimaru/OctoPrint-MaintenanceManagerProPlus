@@ -1736,35 +1736,8 @@ class DatabaseManager:
             "fileLocation": self.fileLocation,
         }
 
-    def knownInstances(self):
-        """The instances that used the external database, newest heartbeat first."""
-        if not self.external or self._status not in READABLE_STATES:
-            return []
-        with self._database.connection_context():
-            now = self._serverNow()
-            rows = InstanceModel.select().order_by(InstanceModel.instanceName)
-            result = []
-            for row in rows:
-                seconds = (
-                    (now - row.lastSeen).total_seconds()
-                    if row.lastSeen is not None
-                    else None
-                )
-                result.append(
-                    {
-                        "name": row.instanceName,
-                        "host": row.host,
-                        "pluginVersion": row.pluginVersion,
-                        "schemeVersion": row.schemeVersion,
-                        "lastSeenSeconds": seconds,
-                        "running": seconds is not None and seconds < INSTANCE_TIMEOUT,
-                        "self": row.instanceId == self.instanceId,
-                    }
-                )
-        return result
-
     def localSummary(self):
-        """What the local SQLite file holds of this instance, for the copy offer."""
+        """Scheme and row counts of this instance in the local SQLite file."""
         summary = {
             "exists": os.path.exists(self.fileLocation),
             "rows": {},
@@ -1792,15 +1765,7 @@ class DatabaseManager:
                         .first()
                     )
                     summary["scheme"] = int(row.value) if row is not None else None
-                for model in dbcopy.USER_MODELS:
-                    if model._meta.table_name not in tables:
-                        continue
-                    summary["rows"][model._meta.table_name] = (
-                        model.select()
-                        .where(model.instanceName == self.instanceName)
-                        .bind(local)
-                        .count()
-                    )
+                summary["rows"] = self._countOwnRows(local, tables)
         except Exception as error:
             self._logger.warning("Could not read %s: %s", self.fileLocation, error)
             summary["error"] = "The local database could not be read"
@@ -1809,11 +1774,35 @@ class DatabaseManager:
                 local.close()
         return summary
 
+    def externalSummary(self):
+        """Row counts of this instance in the external database, None if not in use."""
+        if not self.external:
+            return None
+        if self._database is None or self._status == STATUS_CONNECTING:
+            return {"rows": {}}
+        with self._database.connection_context():
+            tables = set(self._database.get_tables())
+            return {"rows": self._countOwnRows(self._database, tables)}
+
+    def _countOwnRows(self, database, tables):
+        # Rows of this instance by table; an older scheme may lack some of the tables.
+        return {
+            model._meta.table_name: (
+                model.select()
+                .where(model.instanceName == self.instanceName)
+                .bind(database)
+                .count()
+            )
+            for model in dbcopy.USER_MODELS
+            if model._meta.table_name in tables
+        }
+
     def testConnection(self, settings):
         """Tries the settings with a connection of its own; the database in use stays.
 
-        Returns server version and character set, the scheme version and the
-        instances found, or the reason it failed.
+        Returns server version and character set, the scheme version and how many rows
+        this instance has there, or the reason it failed. Other instances sharing the
+        database are not named.
         """
         errors = settings.errors()
         if not settings.useExternal:
@@ -1836,8 +1825,6 @@ class DatabaseManager:
             tables = set(database.get_tables())
             meta = PluginMetaDataModel._meta.table_name
             result["scheme"] = None
-            result["instances"] = []
-            result["ownRows"] = 0
             if meta in tables:
                 row = (
                     PluginMetaDataModel.select()
@@ -1849,22 +1836,7 @@ class DatabaseManager:
                     .first()
                 )
                 result["scheme"] = int(row.value) if row is not None else None
-            if InstanceModel._meta.table_name in tables:
-                result["instances"] = [
-                    name
-                    for (name,) in InstanceModel.select(InstanceModel.instanceName)
-                    .order_by(InstanceModel.instanceName)
-                    .bind(database)
-                    .tuples()
-                ]
-            for model in dbcopy.USER_MODELS:
-                if model._meta.table_name in tables:
-                    result["ownRows"] += (
-                        model.select()
-                        .where(model.instanceName == self.instanceName)
-                        .bind(database)
-                        .count()
-                    )
+            result["ownRows"] = sum(self._countOwnRows(database, tables).values())
         except Exception as error:
             self._logger.warning("Database connection test failed: %s", error)
             return {"success": False, "error": dbbackend.classifyConnectionError(error)}

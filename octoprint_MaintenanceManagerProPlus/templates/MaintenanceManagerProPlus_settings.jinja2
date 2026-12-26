@@ -30,6 +30,9 @@
     <li>
         <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Storage") }}</a>
     </li>
+    <li>
+        <a href="#mmpp_settings_tab_info" data-toggle="tab">{{ _("Info") }}</a>
+    </li>
 </ul>
 
 <div class="tab-content">
@@ -609,5 +612,36 @@
                 </div>
             </div>
         </div>
+    </div>
+    <div class="tab-pane" id="mmpp_settings_tab_info">
+        <h5 class="mmpp_section">{{ _("Documentation") }}</h5>
+        <ul>
+            <li>
+                <a href="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/Configuration"
+                   target="_blank"
+                   rel="noopener noreferrer">{{ _("Configuration") }}</a>:
+                {{ _("what each setting does") }}
+            </li>
+            <li>
+                <a href="https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/wiki/User-Guide"
+                   target="_blank"
+                   rel="noopener noreferrer">{{ _("User Guide") }}</a>:
+                {{ _("how to use the plugin") }}
+            </li>
+        </ul>
+        <h5 class="mmpp_section">{{ _("About this fork") }}</h5>
+        <p>{{ _("This plugin builds on the work of its original maintainers:") }}</p>
+        <ul>
+            <li>
+                {{ _("Forked from") }}: <a href="https://github.com/viktak/OctoPrint-MaintenanceManager"
+                                           target="_blank"
+                                           rel="noopener noreferrer">OctoPrint-MaintenanceManager</a> – <strong>viktak</strong>
+            </li>
+            <li>
+                {{ _("Original") }}: <a href="https://github.com/OllisGit/OctoPrint-MaintenanceManager"
+                                        target="_blank"
+                                        rel="noopener noreferrer">OctoPrint-MaintenanceManager</a> – <strong>OllisGit</strong>
+            </li>
+        </ul>
     </div>
 </div>

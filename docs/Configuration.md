@@ -1,6 +1,6 @@
 # Configuration
 
-All settings live in **Settings → Maintenance Manager Pro Plus**, in five tabs. Changes apply
+All settings live in **Settings → Maintenance Manager Pro Plus**, in six tabs. Changes apply
 when the settings are saved; air filters are the exception, they are stored at once, and the
 database settings apply after a restart of OctoPrint.
 
@@ -300,3 +300,7 @@ one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no 
 upgrade); two instances cannot upgrade at the same time. Update the plugin on every
 instance: an instance with an older plugin can only read an upgraded database (*Database
 scheme is newer than this plugin*).
+
+## Info
+
+Links to this wiki and names the original maintainers of the plugin.

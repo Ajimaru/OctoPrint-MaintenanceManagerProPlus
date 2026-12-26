@@ -621,6 +621,7 @@ def test_every_settings_tab_has_its_pane():
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
         "mmpp_settings_tab_database",
+        "mmpp_settings_tab_info",
     ]
     assert panes == links
 

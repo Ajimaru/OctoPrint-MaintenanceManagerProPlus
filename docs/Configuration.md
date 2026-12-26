@@ -1,6 +1,6 @@
 # Configuration
 
-All settings live in **Settings → MaintenanceManagerProPlus**, in five tabs. Changes apply
+All settings live in **Settings → Maintenance Manager Pro Plus**, in five tabs. Changes apply
 when the settings are saved; air filters are the exception, they are stored at once, and the
 database settings apply after a restart of OctoPrint.
 
@@ -198,7 +198,7 @@ again.
 | Announce as a Home Assistant device | off | MQTT discovery, see [MQTT](MQTT.md#home-assistant) |
 | Discovery prefix | `homeassistant` | Home Assistant's discovery prefix |
 
-The tab looks and works the same in SpoolManagerExtended, TempETA and this plugin. Topics
+The tab looks and works the same in Spool Manager Extended, Temperature ETA and this plugin. Topics
 and payloads are described on the [MQTT](MQTT.md) page. Via MQTT only air filters switched
 by hand can be switched.
 
@@ -237,12 +237,12 @@ runs.
 Several OctoPrint instances can share one database, for example one MariaDB for all
 printers of a workshop. Each row carries the instance name, so every instance sees and
 changes only its own data. The plugin's tables start with `mmpp_`, so the database can be
-shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtended.
+shared with other plugins such as Spool Manager Extended or Print Job History Extended.
 
 - **Server**: MySQL 5.7.9 or newer, or MariaDB 10.2.2 or newer. The tables are made with
   `utf8mb4`, so notes keep any character. The plugin needs PyMySQL and cryptography, which
   are installed with it. The connection is not encrypted, like the ones of
-  SpoolManagerExtended and PrintJobHistoryExtended: keep the database in a trusted network.
+  Spool Manager Extended and Print Job History Extended: keep the database in a trusted network.
 - **Set up**, for example on MariaDB:
 
   ```sql

@@ -1,6 +1,6 @@
 # User Guide
 
-MaintenanceManagerProPlus works like an odometer for the printer: it adds up the print
+Maintenance Manager Pro Plus works like an odometer for the printer: it adds up the print
 time, how long the heaters, fans and air filters ran and the travel of every axis and the
 extruder, and tells you when maintenance such as tightening belts, greasing rails or
 replacing a nozzle or a filter is due.
@@ -345,7 +345,7 @@ the price by what the print added to the life counter: a 25 € nozzle that last
 costs a 2 h print 0.10 €. Beyond the expected life a part costs nothing more, so its costs
 never add up to more than its price. The list shows how much of the life is used and the
 value left. The maintenance report of a print (see [Development Guide](Development-Guide.md#job-maintenance-report)) lists the cost of each part
-and their sum; PrintJobHistoryExtended keeps the sum as the job's spare parts cost. A part
+and their sum; Print Job History Extended keeps the sum as the job's spare parts cost. A part
 that replaces another one from *Done* starts with the old part's vendor, price and expected
 life; change them in the part dialog.
 

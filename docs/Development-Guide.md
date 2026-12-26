@@ -1,6 +1,6 @@
 # Development Guide
 
-How MaintenanceManagerProPlus is built and how to work on it. Function-level documentation
+How Maintenance Manager Pro Plus is built and how to work on it. Function-level documentation
 generated from the docstrings and JSDoc comments is on the [Code Reference][code-reference]
 page.
 
@@ -285,7 +285,7 @@ flowchart LR
 
 When a print ends (done, failed or cancelled), the plugin fires
 `plugin_MaintenanceManagerProPlus_job_maintenance_report` once, for other plugins such as
-PrintJobHistoryExtended to keep with the job:
+Print Job History Extended to keep with the job:
 
 | Field | Content |
 | --- | --- |

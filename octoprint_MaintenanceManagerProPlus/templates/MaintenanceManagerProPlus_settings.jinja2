@@ -60,7 +60,7 @@
             <div class="alert" role="alert" data-bind="text: $data"></div>
             <!-- /ko -->
 
-            <h5 class="mmpp-setup-section">{{ _("Printer properties") }}{{ help(_("External chamber heater names the device; Counted chamber heater picks the heater whose on-time counts, often that same device: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.")) }}</h5>
+            <h5 class="mmpp_section">{{ _("Printer properties") }}{{ help(_("External chamber heater names the device; Counted chamber heater picks the heater whose on-time counts, often that same device: on Klipper any of its heaters, elsewhere the one the printer reports, or a Panda Breath set up in OctoPrint-PandaBreath.")) }}</h5>
             <p class="help-block">{{ _("Auto takes what the printer or a plugin reports. Tool heads and the heated bed come from the printer profile (Printer Profiles in the settings).") }}</p>
             <form class="form-horizontal">
                 <!-- ko foreach: properties -->
@@ -91,7 +91,7 @@
                 <!-- /ko -->
             </form>
 
-            <h5 class="mmpp-setup-section">{{ _("Build plate") }}</h5>
+            <h5 class="mmpp_section">{{ _("Build plate") }}</h5>
             <p class="help-block">{{ _("Build plates are parts with the slicer plate types they stand for, installed at the bed (Maintenance tab, Parts).") }}</p>
             <form class="form-horizontal">
                 <div class="control-group">
@@ -125,7 +125,7 @@
                 </div>
             </form>
 
-            <h5 class="mmpp-setup-section">{{ _("Parts and counters") }}</h5>
+            <h5 class="mmpp_section">{{ _("Parts and counters") }}</h5>
             <p class="help-block">{{ _("A counter that is off does not count and is left out of the navbar, the Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on again, it goes on from there. Changes apply when the settings are saved.") }}</p>
             <p class="help-block">{{ _("Air filters count the hours their source runs. They are added, changed and deleted at once, without saving the settings.") }}</p>
             <table class="table table-condensed mmpp-setup-table">
@@ -204,7 +204,7 @@
 
             <!-- ko with: filterEditor -->
             <div class="mmpp-filter-editor" data-bind="visible: open">
-                <h5 class="mmpp-setup-section" data-bind="text: title"></h5>
+                <h5 class="mmpp_section" data-bind="text: title"></h5>
                 <!-- ko foreach: errors -->
                 <div class="alert alert-error" role="alert" data-bind="text: $data">
                 </div>
@@ -324,11 +324,8 @@
                     </label>
                 </div>
             </div>
-            <div class="control-group">
-                <div class="controls">
-                    <span class="help-block">{{ _("The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance tasks, where intervals are entered in them too. Automatic tasks use hours and metres. MQTT and Home Assistant keep seconds and millimetres.") }}</span>
-                </div>
-            </div>
+            <h5 class="mmpp_section">{{ _("Units") }}</h5>
+            <p class="help-block" style="margin-bottom: 10px">{{ _("The units apply to the navbar menu, the Maintenance tab, the popup and the maintenance tasks, where intervals are entered in them too. Automatic tasks use hours and metres. MQTT and Home Assistant keep seconds and millimetres.") }}</p>
             <div class="control-group">
                 <label class="control-label">{{ _("Distances") }}{{ help(_("Axes and motors.")) }}</label>
                 <div class="controls">
@@ -368,6 +365,7 @@
                     </select>
                 </div>
             </div>
+            <h5 class="mmpp_section">{{ _("Schedule and costs") }}</h5>
             <div class="control-group">
                 <label class="control-label">{{ _("Week starts on") }}{{ help(_("In the schedule. By language follows the language OctoPrint is shown in.")) }}</label>
                 <div class="controls">
@@ -485,6 +483,7 @@
                 </div>
 
                 <div data-bind="visible: useExternal">
+                    <h5 class="mmpp_section">{{ _("External database") }}</h5>
                     <div class="control-group">
                         <label class="control-label">{{ _("Host") }}</label>
                         <div class="controls">
@@ -560,7 +559,7 @@
             </form>
 
             <div data-bind="visible: upgradeAvailable() || dumpAvailable()">
-                <h5>{{ _("Scheme upgrade and backup") }}</h5>
+                <h5 class="mmpp_section">{{ _("Scheme upgrade and backup") }}</h5>
                 <p class="help-block" data-bind="visible: upgradeAvailable">{{ _("The external database is not upgraded on its own, since other instances share it. Upgrade it here once the plugin is updated everywhere; a backup is downloaded first.") }}</p>
                 <button type="button"
                         class="btn btn-warning"
@@ -585,7 +584,7 @@
             </div>
 
             <div data-bind="visible: instances().length > 0">
-                <h5>{{ _("Instances using the external database") }}</h5>
+                <h5 class="mmpp_section">{{ _("Instances using the external database") }}</h5>
                 <table class="table table-condensed mmpp-database-instances">
                     <thead>
                         <tr>

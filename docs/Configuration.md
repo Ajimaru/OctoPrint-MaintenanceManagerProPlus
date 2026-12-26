@@ -1,6 +1,6 @@
 # Configuration
 
-All settings live in **Settings → MaintenanceManagerProPlus**, in five tabs. Changes apply
+All settings live in **Settings → Maintenance Manager Pro Plus**, in six tabs. Changes apply
 when the settings are saved; air filters are the exception, they are stored at once, and the
 database settings apply after a restart of OctoPrint.
 
@@ -198,7 +198,7 @@ again.
 | Announce as a Home Assistant device | off | MQTT discovery, see [MQTT](MQTT.md#home-assistant) |
 | Discovery prefix | `homeassistant` | Home Assistant's discovery prefix |
 
-The tab looks and works the same in SpoolManagerExtended, TempETA and this plugin. Topics
+The tab looks and works the same in Spool Manager Extended, Temperature ETA and this plugin. Topics
 and payloads are described on the [MQTT](MQTT.md) page. Via MQTT only air filters switched
 by hand can be switched.
 
@@ -211,9 +211,9 @@ run by hand. Adding, changing and deleting air
 filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
 logged-in user sees the counters, the tasks and the parts.
 
-## Database
+## Storage
 
-![Database tab of the plugin settings with an external MariaDB shared by three instances](../assets/img/settings-database.png)
+![Storage tab of the plugin settings with an external MariaDB](../assets/img/settings-database.png)
 
 Where the counters, tasks, parts, guides and history are kept. Every change on this tab
 applies after a restart of OctoPrint, since the plugin holds its data in memory while it
@@ -224,8 +224,9 @@ runs.
 | Instance name | Names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
 | Storage | *Local SQLite database* (default) or *External MySQL or MariaDB database*. |
 | Host, Port, Database name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
-| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and the instances that use it. |
+| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and whether it already holds data of this instance name. Other instances are not named. |
 | Copy the local data into the external database at the next start | See below. |
+| Database scheme | Scheme version of the local file and of the external database in use, with the tasks and history entries of this instance, and the version this plugin needs. |
 
 ### Local SQLite database
 
@@ -237,12 +238,12 @@ runs.
 Several OctoPrint instances can share one database, for example one MariaDB for all
 printers of a workshop. Each row carries the instance name, so every instance sees and
 changes only its own data. The plugin's tables start with `mmpp_`, so the database can be
-shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtended.
+shared with other plugins such as Spool Manager Extended or Print Job History Extended.
 
 - **Server**: MySQL 5.7.9 or newer, or MariaDB 10.2.2 or newer. The tables are made with
   `utf8mb4`, so notes keep any character. The plugin needs PyMySQL and cryptography, which
   are installed with it. The connection is not encrypted, like the ones of
-  SpoolManagerExtended and PrintJobHistoryExtended: keep the database in a trusted network.
+  Spool Manager Extended and Print Job History Extended: keep the database in a trusted network.
 - **Set up**, for example on MariaDB:
 
   ```sql
@@ -251,7 +252,7 @@ shared with other plugins such as SpoolManagerExtended or PrintJobHistoryExtende
   GRANT ALL PRIVILEGES ON maintenancemanager.* TO 'mmpp'@'%';
   ```
 
-  Enter the connection on the *Database* tab, test it, save and restart OctoPrint. The
+  Enter the connection on the *Storage* tab, test it, save and restart OctoPrint. The
   first start makes the tables.
 - **Instance names**: a second running instance with the same name (names differing only
   in case count as the same) does not use the database. It shows *Instance name in use*
@@ -294,8 +295,12 @@ name; the source name is cleared after the copy.
 The local file is upgraded on its own when the plugin is updated. An external database is
 not, since other instances share it: after an update the instance shows *Database scheme is
 outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
-*Database* tab. The browser first downloads an SQL dump as a backup, and the server saves
+*Storage* tab. The browser first downloads an SQL dump as a backup, and the server saves
 one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
 upgrade); two instances cannot upgrade at the same time. Update the plugin on every
 instance: an instance with an older plugin can only read an upgraded database (*Database
 scheme is newer than this plugin*).
+
+## Info
+
+Links to this wiki and names the original maintainers of the plugin.

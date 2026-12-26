@@ -1,6 +1,6 @@
 # Development Guide
 
-How MaintenanceManagerProPlus is built and how to work on it. Function-level documentation
+How Maintenance Manager Pro Plus is built and how to work on it. Function-level documentation
 generated from the docstrings and JSDoc comments is on the [Code Reference][code-reference]
 page.
 
@@ -76,6 +76,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
 | `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
 | `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts and Guides sub-tabs, shared MQTT tab. |
+| `static/js/settings_help.js`               | The "?" icons with help texts in the settings (`help()` macro in the template).                |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
 | `translations/`          | Babel catalogs (see `translations/README.txt`).           |
@@ -285,7 +286,7 @@ flowchart LR
 
 When a print ends (done, failed or cancelled), the plugin fires
 `plugin_MaintenanceManagerProPlus_job_maintenance_report` once, for other plugins such as
-PrintJobHistoryExtended to keep with the job:
+Print Job History Extended to keep with the job:
 
 | Field | Content |
 | --- | --- |
@@ -559,12 +560,12 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
-`restartRequired`, `copyResult`), `instances` (the instances of an external database:
-`name`, `host`, `pluginVersion`, `schemeVersion`, `lastSeenSeconds`, `running`, `self`),
-`local` (what the local file holds of this instance: `exists`, `scheme`, `rows` by table)
-and `canAdmin`. `POST /database/test` (*Settings*) tries the `database*` settings in the
+`restartRequired`, `copyResult`), `local` (what the local file holds of this instance:
+`exists`, `scheme`, `rows` by table), `external` (`rows` of this instance in the external
+database, `null` without one) and `canAdmin`. Other instances sharing the database are not
+listed. `POST /database/test` (*Settings*) tries the `database*` settings in the
 body (without `databasePassword` the stored one) and answers `success`, `error`,
-`serverVersion`, `charset`, `scheme`, `instances` and `ownRows`. `POST /database/upgrade`
+`serverVersion`, `charset`, `scheme` and `ownRows`. `POST /database/upgrade`
 (*Admin*) upgrades the external scheme (`from`, `to`; `409` while another instance
 upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the plugin's tables.
 Requests that read or write while the database is not usable answer `503` with `errors`

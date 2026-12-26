@@ -1,6 +1,6 @@
 # User Guide
 
-MaintenanceManagerProPlus works like an odometer for the printer: it adds up the print
+Maintenance Manager Pro Plus works like an odometer for the printer: it adds up the print
 time, how long the heaters, fans and air filters ran and the travel of every axis and the
 extruder, and tells you when maintenance such as tightening belts, greasing rails or
 replacing a nozzle or a filter is due.
@@ -345,7 +345,7 @@ the price by what the print added to the life counter: a 25 € nozzle that last
 costs a 2 h print 0.10 €. Beyond the expected life a part costs nothing more, so its costs
 never add up to more than its price. The list shows how much of the life is used and the
 value left. The maintenance report of a print (see [Development Guide](Development-Guide.md#job-maintenance-report)) lists the cost of each part
-and their sum; PrintJobHistoryExtended keeps the sum as the job's spare parts cost. A part
+and their sum; Print Job History Extended keeps the sum as the job's spare parts cost. A part
 that replaces another one from *Done* starts with the old part's vendor, price and expected
 life; change them in the part dialog.
 
@@ -664,7 +664,7 @@ last minute, and up to five minutes of an idle printer's power-on time. An unrea
 `maintenanceManagerProPlus.db.damaged-<date>` and a new one is started.
 
 The data can also be kept in an external MySQL or MariaDB database that several OctoPrint
-instances share, see [Configuration](Configuration.md#database). While that database is
+instances share, see [Configuration](Configuration.md#storage). While that database is
 not usable, the Maintenance tab and the navbar menu show why (not reachable, scheme
 outdated or newer, instance name in use), and a notice pops up once.
 
@@ -698,8 +698,8 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | No alerts | *Maintenance alerts* is off, or the task has *Alerts* off |
 | Both plugins count | the original MaintenanceManager is still active; disable it |
 | MQTT shows nothing | OctoPrint-MQTT is missing or *Publish via MQTT* is off; see the status line in the MQTT tab |
-| *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test connection* on the *Database* tab names the reason |
-| *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Database* tab |
+| *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test connection* on the *Storage* tab names the reason |
+| *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Storage* tab |
 | *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
-| *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Database* tab and restart |
+| *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Storage* tab and restart |
 | Empty counters and tasks after switching the database | If you switched from local SQLite to an external database, [copy the local data](Configuration.md#copying-the-local-data) at the next start. If you switched from another external database, reconnect to the original one. The copy reads only local SQLite data. |

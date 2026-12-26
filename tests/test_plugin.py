@@ -621,6 +621,7 @@ def test_every_settings_tab_has_its_pane():
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
         "mmpp_settings_tab_database",
+        "mmpp_settings_tab_info",
     ]
     assert panes == links
 
@@ -636,6 +637,7 @@ def render_settings():
     )
     # New-style gettext formats every text, as OctoPrint's does.
     env.install_null_translations(newstyle=True)
+    env.globals["url_for"] = lambda endpoint, filename: f"/{endpoint}/{filename}"
     return env.get_template("MaintenanceManagerProPlus_settings.jinja2").render()
 
 

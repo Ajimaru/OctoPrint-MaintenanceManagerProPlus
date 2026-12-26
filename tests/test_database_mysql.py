@@ -187,7 +187,8 @@ def test_the_connection_test_reads_the_server(tmp_path, settings):
     assert result["success"]
     assert result["serverVersion"]
     assert result["scheme"] == CURRENT_DATABASE_SCHEME_VERSION
-    assert result["instances"] == ["K9"]
+    assert "instances" not in result
+    assert k9.externalSummary()["rows"]["mmpp_maintenancetaskmodel"] == 0
     k9.close()
 
 

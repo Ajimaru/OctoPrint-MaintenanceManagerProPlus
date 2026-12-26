@@ -672,13 +672,6 @@
     margin-left: auto;
 }
 
-.mmpp-setup .mmpp-setup-section {
-    font-size: 15px;
-    border-bottom: 1px solid rgba(128, 128, 128, 0.35);
-    padding-bottom: 4px;
-    margin: 18px 0 10px;
-}
-
 .mmpp-setup .mmpp-setup-note {
     opacity: 0.75;
     font-size: 90%;
@@ -1061,10 +1054,6 @@
     flex-wrap: wrap;
     gap: 6px 16px;
     margin-bottom: 10px;
-}
-
-.mmpp-database-instances .mmpp-database-host {
-    word-break: break-all;
 }
 
 .mmpp-database-test {

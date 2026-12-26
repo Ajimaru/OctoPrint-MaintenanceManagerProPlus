@@ -1,5 +1,5 @@
 /**
- * Database of the plugin: the "Database" settings tab (local SQLite or a shared
+ * Database of the plugin: the "Storage" settings tab (local SQLite or a shared
  * MySQL/MariaDB), and the notice shown when the database is not usable. Built on
  * Knockout passed in, so it also runs under Node for the tests; exported as
  * `MaintenanceManagerProPlusDatabase` in the browser and as a CommonJS module.
@@ -125,7 +125,7 @@
                 title: t("Database scheme is outdated"),
                 text: fill(
                     t(
-                        "The external database has scheme version %(database)s, this plugin needs %(plugin)s. Open Settings → Maintenance Manager Pro Plus → Database and press 'Upgrade database scheme'. Nothing is saved until then."
+                        "The external database has scheme version %(database)s, this plugin needs %(plugin)s. Open Settings → Maintenance Manager Pro Plus → Storage and press 'Upgrade database scheme'. Nothing is saved until then."
                     ),
                     {
                         database: database.databaseScheme,
@@ -152,7 +152,7 @@
                 title: t("Instance name in use"),
                 text: fill(
                     t(
-                        "Another running OctoPrint (%(host)s) uses the instance name %(name)s in the external database. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Database and restart. Nothing is saved until then."
+                        "Another running OctoPrint (%(host)s) uses the instance name %(name)s in the external database. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Storage and restart. Nothing is saved until then."
                     ),
                     {name: database.instanceName, host: database.error || "?"}
                 )
@@ -168,44 +168,39 @@
     }
 
     /**
-     * Return how long ago something happened, as short translated text.
+     * Rows of the scheme table: the local file and, when in use, the external database.
      *
-     * @param {?number} seconds - Age in seconds, or null if stopped.
+     * @param {?Object} data - Answer of `GET /database`.
      * @param {Function} [t] - Translation function.
-     * @returns {string} Age text.
+     * @returns {Array} Title, scheme version and row counts of this instance.
      */
-    function ageText(seconds, t) {
+    function schemeRows(data, t) {
         t = t || identity;
-        if (seconds === null || seconds === undefined) {
-            return t("stopped");
+        if (!data || !data.database) {
+            return [];
         }
-        if (seconds < 90) {
-            return t("just now");
-        }
-        if (seconds < 5400) {
-            return fill(t("%(count)s min ago"), {count: Math.round(seconds / 60)});
-        }
-        if (seconds < 129600) {
-            return fill(t("%(count)s h ago"), {count: Math.round(seconds / 3600)});
-        }
-        return fill(t("%(count)s days ago"), {count: Math.round(seconds / 86400)});
-    }
 
-    /** The instances that use the shared database, for the table. */
-    function instanceRows(instances, t) {
-        t = t || identity;
-        return (instances || []).map(function (instance) {
+        /** One table row; what is not known shows as a dash. */
+        function row(title, scheme, summary) {
+            var rows = (summary && summary.rows) || {};
+            /** Row count of a table. */
+            function count(table) {
+                return rows[table] === undefined ? "–" : rows[table];
+            }
             return {
-                name: instance.name,
-                host: instance.host || "",
-                version: instance.pluginVersion || "",
-                seen: instance.running
-                    ? ageText(instance.lastSeenSeconds, t)
-                    : t("stopped"),
-                running: !!instance.running,
-                self: !!instance.self
+                title: title,
+                scheme: scheme === null || scheme === undefined ? "–" : scheme,
+                tasks: count("mmpp_maintenancetaskmodel"),
+                log: count("mmpp_maintenancelogmodel")
             };
-        });
+        }
+
+        var local = data.local;
+        var result = [row(t("Local SQLite"), local ? local.scheme : null, local)];
+        if (data.database.external) {
+            result.push(row(t("External"), data.database.databaseScheme, data.external));
+        }
+        return result;
     }
 
     /**
@@ -311,11 +306,6 @@
         } else {
             parts.push(fill(t("Scheme version %(version)s."), {version: result.scheme}));
         }
-        if (result.instances && result.instances.length) {
-            parts.push(
-                fill(t("Instances: %(names)s."), {names: result.instances.join(", ")})
-            );
-        }
         if (result.ownRows) {
             parts.push(
                 t(
@@ -411,21 +401,6 @@
             });
         });
 
-        self.schemeText = ko.pureComputed(function () {
-            var database = self.database();
-            if (!database) {
-                return "";
-            }
-            return fill(t("Scheme version %(database)s (plugin %(plugin)s)"), {
-                database:
-                    database.databaseScheme === null ||
-                    database.databaseScheme === undefined
-                        ? "–"
-                        : database.databaseScheme,
-                plugin: database.pluginScheme
-            });
-        });
-
         self.notice = ko.pureComputed(function () {
             return statusNotice(self.database(), t);
         });
@@ -454,9 +429,13 @@
             );
         });
 
-        self.instances = ko.pureComputed(function () {
-            var data = self.data();
-            return instanceRows(data ? data.instances : [], t);
+        self.schemeRows = ko.pureComputed(function () {
+            return schemeRows(self.data(), t);
+        });
+
+        self.pluginScheme = ko.pureComputed(function () {
+            var database = self.database();
+            return database ? database.pluginScheme : "";
         });
 
         self.localText = ko.pureComputed(function () {
@@ -494,7 +473,7 @@
             self.data(Object.assign({}, self.data(), {database: database}));
         };
 
-        /** Loads the state of the database and the instances sharing it. */
+        /** Loads the state of the database and what it holds of this instance. */
         self.refresh = function () {
             var revision = statusRevision;
             self.loading(true);
@@ -601,8 +580,7 @@
         errorText: errorText,
         statusNotice: statusNotice,
         noticeKey: noticeKey,
-        ageText: ageText,
-        instanceRows: instanceRows,
+        schemeRows: schemeRows,
         localText: localText,
         copyText: copyText,
         testText: testText,

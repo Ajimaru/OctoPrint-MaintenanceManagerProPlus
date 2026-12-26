@@ -1357,8 +1357,13 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-database.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
+                "js/settings_help.js",
             ],
-            "css": ["css/quill.snow.css", "css/MaintenanceManagerProPlus.css"],
+            "css": [
+                "css/quill.snow.css",
+                "css/MaintenanceManagerProPlus.css",
+                "css/settings_help.css",
+            ],
         }
 
     ##~~ Softwareupdate hook

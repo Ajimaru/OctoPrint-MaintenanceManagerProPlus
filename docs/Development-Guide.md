@@ -76,6 +76,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
 | `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
 | `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts and Guides sub-tabs, shared MQTT tab. |
+| `static/js/settings_help.js`               | The "?" icons with help texts in the settings (`help()` macro in the template).                |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
 | `translations/`          | Babel catalogs (see `translations/README.txt`).           |

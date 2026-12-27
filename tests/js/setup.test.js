@@ -883,6 +883,19 @@ test("the open dialog forgets the air filters with the deleted data", async () =
     assert.equal(loads, 2);
 });
 
+test("the open dialog takes over the switches of imported air filters", () => {
+    const disabled = ko.observable(["filter:1", "axisZ"]);
+    const tab = setup.createSettings(ko, {
+        settings: () => ({disabledCounters: disabled}),
+        fetch: () => Promise.resolve(U1),
+        gettext: t
+    });
+
+    // Saving the dialog would switch filter 7 on again otherwise.
+    tab.forgetFilters(["filter:7"]);
+    assert.deepEqual(disabled(), ["axisZ", "filter:7"]);
+});
+
 test("the heated bed row comes from the profile, the printer may confirm it", () => {
     assert.equal(setup.heatedBedRow(null, t), null);
     const serial = setup.heatedBedRow({profile: {heatedBed: true}}, t);

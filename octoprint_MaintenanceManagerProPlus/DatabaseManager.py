@@ -7,6 +7,7 @@ several OctoPrint instances share, each with its own rows.
 import json
 import logging
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -16,7 +17,13 @@ from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from peewee import DatabaseError, IntegrityError, OperationalError, SqliteDatabase
+from peewee import (
+    DatabaseError,
+    IntegrityError,
+    OperationalError,
+    SchemaManager,
+    SqliteDatabase,
+)
 from playhouse.migrate import SchemaMigrator, migrate
 
 from octoprint_MaintenanceManagerProPlus.models.AirFilterModel import AirFilterModel
@@ -47,7 +54,7 @@ from octoprint_MaintenanceManagerProPlus.models.ToolCountersModel import (
 )
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
-from octoprint_MaintenanceManagerProPlus.utils import dbbackend, dbcopy
+from octoprint_MaintenanceManagerProPlus.utils import dbbackend, dbcopy, dbdump
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from octoprint_MaintenanceManagerProPlus.utils.guides import loadGuideIds
 from octoprint_MaintenanceManagerProPlus.utils.parts import (
@@ -195,8 +202,17 @@ TIMER_INTERVAL = 5
 SCHEME_LOCK = "mmpp_scheme"
 # Seconds the first start waits for another instance creating the scheme.
 SCHEME_LOCK_WAIT = 30
+# Row numbers in one query; older SQLite versions take 999 values.
+IDS_PER_QUERY = 500
 # Folder in the plugin data folder for the dumps made before a scheme upgrade.
 BACKUP_FOLDER = "backups"
+# The copy of the database in use a user saves before an import, in the data folder.
+IMPORT_BACKUP_NAME = "MaintenanceManagerProPlus-backup-before-import-"
+_IMPORT_BACKUP = re.compile(
+    re.escape(IMPORT_BACKUP_NAME) + r"\d{8}-\d{4}(-\d{1,4})?\.(db|sql)", re.ASCII
+)
+NO_DATABASE_FILE = "This is no database of this plugin, or it is damaged."
+DAMAGED_DUMP = "The dump file is damaged."
 
 
 def _copySQLiteFile(source, target):
@@ -1447,12 +1463,15 @@ class DatabaseManager:
     def createTask(self, fields):
         """Stores a new task and returns it with its id."""
         with self._session(write=True):
-            row = MaintenanceTaskModel.create(
-                instanceName=self.instanceName,
-                updated=datetime.now(),
-                **self._taskFields(fields),
-            )
-            return self._taskDict(row)
+            return self._createTask(fields)
+
+    def _createTask(self, fields):
+        row = MaintenanceTaskModel.create(
+            instanceName=self.instanceName,
+            updated=datetime.now(),
+            **self._taskFields(fields),
+        )
+        return self._taskDict(row)
 
     def updateTask(self, taskId, fields):
         """Changes a task; returns it, or None if this instance has no such task."""
@@ -1760,6 +1779,152 @@ class DatabaseManager:
         task["id"] = row.databaseId
         return task
 
+    # ~~ import
+
+    def loadNames(self):
+        """Every part and air filter of this instance, also the deleted ones, which the
+        history still names: {"parts" and "filters": [(id, name, whether deleted)]}."""
+        with self._session():
+            return {
+                key: [
+                    (databaseId, name, deleted is not None)
+                    for databaseId, name, deleted in model.select(
+                        model.databaseId, model.name, model.deleted
+                    )
+                    .where(model.instanceName == self.instanceName)
+                    .order_by(model.databaseId)
+                    .tuples()
+                ]
+                for key, model in (("parts", PartModel), ("filters", AirFilterModel))
+            }
+
+    def ownCounts(self):
+        """How many tasks, parts and history entries this instance has."""
+        with self._session():
+            return self._ownCounts(self._database)
+
+    def _ownCounts(self, database):
+        return {
+            key: model.select()
+            .where(model.instanceName == self.instanceName, *conditions)
+            .bind(database)
+            .count()
+            for key, model, conditions in (
+                ("tasks", MaintenanceTaskModel, ()),
+                ("parts", PartModel, (PartModel.deleted.is_null(),)),
+                ("history", MaintenanceLogModel, ()),
+            )
+        }
+
+    def importTasks(self, tasks, replace=False):
+        """Stores several tasks, all or none, and returns them with their ids.
+
+        replace deletes the tasks of this instance first; their history goes on with the
+        new task of the same name, else it goes by name.
+        """
+        own = MaintenanceTaskModel.instanceName == self.instanceName
+        with self._session(write=True), self._database.atomic():
+            names = {}
+            if replace:
+                names = dict(
+                    MaintenanceTaskModel.select(
+                        MaintenanceTaskModel.databaseId, MaintenanceTaskModel.name
+                    )
+                    .where(own)
+                    .tuples()
+                )
+                MaintenanceTaskModel.delete().where(own).execute()
+            stored = [self._createTask(fields) for fields in tasks]
+            if replace:
+                self._relinkLog(names)
+            return stored
+
+    def _taskIdsByName(self):
+        """The id of each task of this instance whose name no other one has."""
+        ids = {}
+        for databaseId, name in (
+            MaintenanceTaskModel.select(
+                MaintenanceTaskModel.databaseId, MaintenanceTaskModel.name
+            )
+            .where(MaintenanceTaskModel.instanceName == self.instanceName)
+            .tuples()
+        ):
+            ids[name] = None if name in ids else databaseId
+        return ids
+
+    def _relinkLog(self, names):
+        # names: the replaced tasks by id. SQLite gives their numbers again.
+        current = self._taskIdsByName()
+        entries = {}
+        for databaseId, taskId in (
+            MaintenanceLogModel.select(
+                MaintenanceLogModel.databaseId, MaintenanceLogModel.taskId
+            )
+            .where(
+                (MaintenanceLogModel.instanceName == self.instanceName)
+                & MaintenanceLogModel.taskId.is_null(False)
+            )
+            .tuples()
+        ):
+            entries.setdefault(current.get(names.get(taskId)), []).append(databaseId)
+        for taskId, databaseIds in entries.items():
+            for start in range(0, len(databaseIds), IDS_PER_QUERY):
+                MaintenanceLogModel.update(taskId=taskId).where(
+                    MaintenanceLogModel.databaseId.in_(
+                        databaseIds[start : start + IDS_PER_QUERY]
+                    )
+                ).execute()
+
+    def importParts(self, parts, replaced=None):
+        """Stores several parts, all or none, and returns them with their ids.
+
+        replaced ({id: fields}) are deleted first, after writing their fields.
+        """
+        with self._session(write=True), self._database.atomic():
+            for partId, fields in (replaced or {}).items():
+                self._deletePart(partId, fields)
+            return [self._createPart(fields) for fields in parts]
+
+    def importLog(self, entries, replace=False):
+        """Stores several log entries (LOG_FIELDS, taskName and recurring), all or none;
+        returns how many.
+
+        replace deletes the log of this instance first, else an entry of a task at a
+        second that is there already is left out. An entry belongs to the task of its
+        name, if there is just one.
+        """
+        own = MaintenanceLogModel.instanceName == self.instanceName
+        stored = 0
+        with self._session(write=True), self._database.atomic():
+            known = set()
+            if replace:
+                MaintenanceLogModel.delete().where(own).execute()
+            else:
+                known = {
+                    (doneAt.replace(microsecond=0), taskName)
+                    for doneAt, taskName in MaintenanceLogModel.select(
+                        MaintenanceLogModel.doneAt, MaintenanceLogModel.taskName
+                    )
+                    .where(own)
+                    .tuples()
+                }
+            tasks = self._taskIdsByName()
+            for entry in entries:
+                fields = dict(entry)
+                taskName = fields.pop("taskName")
+                recurring = fields.pop("recurring")
+                if (fields["doneAt"].replace(microsecond=0), taskName) in known:
+                    continue
+                MaintenanceLogModel.create(
+                    instanceName=self.instanceName,
+                    taskId=tasks.get(taskName),
+                    taskName=taskName,
+                    recurring=recurring,
+                    **self._logFields(fields),
+                )
+                stored += 1
+        return stored
+
     # ~~ database administration
 
     def info(self):
@@ -1996,6 +2161,227 @@ class DatabaseManager:
                 )
             )
 
+    # ~~ export and import of the whole database
+
+    def exportFile(self, target):
+        """Copies the local database, all instances in it, into a new file."""
+        if self.external:
+            raise DatabaseRefused("Only the local database is exported as a file")
+        _copySQLiteFile(self.fileLocation, target)
+
+    def backupBeforeImport(self, now=None):
+        """Saves a copy of the database in use in the data folder, a file of the local
+        one or a dump of the external one; returns its name."""
+        text = self.dump() if self.external else None
+        stem = IMPORT_BACKUP_NAME + (now or datetime.now()).strftime("%Y%m%d-%H%M")
+        suffix = ".sql" if self.external else ".db"
+        number = 1
+        while True:
+            name = stem + ("-%d" % number if number > 1 else "") + suffix
+            path = os.path.join(self.dataFolder, name)
+            try:
+                # Takes the name at once, so no other request writes to the same file.
+                with open(path, "x", encoding="utf-8"):
+                    break
+            except FileExistsError:
+                number += 1
+        unfinished = path + ".tmp"
+        try:
+            if text is None:
+                _copySQLiteFile(self.fileLocation, unfinished)
+            else:
+                with open(unfinished, "w", encoding="utf-8", newline="\n") as out:
+                    out.write(text)
+                    out.flush()
+                    os.fsync(out.fileno())
+            os.replace(unfinished, path)
+        except BaseException:
+            for each in (unfinished, path):
+                with suppress(OSError):
+                    os.remove(each)
+            raise
+        self._logger.info("Saved a backup before an import to %s", path)
+        return name
+
+    def importBackupPath(self, name):
+        """The path of a copy backupBeforeImport() made, None for any other name."""
+        if not _IMPORT_BACKUP.fullmatch(name or ""):
+            return None
+        path = os.path.join(self.dataFolder, name)
+        return path if os.path.isfile(path) else None
+
+    def importFile(self, path, startOver):
+        """Puts the data of a database file in the place of this instance's in the local
+        database, all of it or nothing; the file is only read.
+
+        startOver(replace) has to run replace() and to return its result, as for
+        deleteOwnRows(). That is {"counts": ownCounts(), "maps": the new numbers of the
+        rows there before}. Raises DatabaseRefused for a file that does not fit.
+        """
+        if self.external:
+            raise DatabaseRefused(
+                "A database file is imported into the local database only; the external "
+                "one takes an SQL dump"
+            )
+        with tempfile.TemporaryDirectory() as folder:
+            copy = DatabaseManager(folder, self.instanceName, self._logger)
+            try:
+                _copySQLiteFile(path, copy.fileLocation)
+            except (sqlite3.Error, ValueError) as error:
+                self._logger.warning("The file to import is not readable: %s", error)
+                raise DatabaseRefused(NO_DATABASE_FILE) from error
+            with copy._openCopy() as source:
+                sourceName = self._nameInFile(source, takeOther=True)
+                self._prepareImport(source, sourceName, NO_DATABASE_FILE)
+                return self._importRows(source, sourceName, startOver)
+
+    def importDump(self, path, startOver):
+        """importFile() for a dump of the external database. It is read, never run, and
+        without the rows of the other instances."""
+        if not self.external:
+            raise DatabaseRefused(
+                "An SQL dump is imported into an external database only; the local one "
+                "takes a database file"
+            )
+        with tempfile.TemporaryDirectory() as folder:
+            source = SqliteDatabase(os.path.join(folder, DATABASE_FILE_NAME))
+            with source.connection_context():
+                try:
+                    self._loadDump(path, source)
+                except dbdump.DumpRefused as error:
+                    raise DatabaseRefused(str(error)) from error
+                except UnicodeDecodeError as error:
+                    raise DatabaseRefused(
+                        "The dump file is not UTF-8 encoded."
+                    ) from error
+                except (DatabaseError, TypeError, ValueError) as error:
+                    self._logger.warning("The dump is not readable: %s", error)
+                    raise DatabaseRefused(DAMAGED_DUMP) from error
+                sourceName = self._nameInFile(source)
+                self._prepareImport(source, sourceName, DAMAGED_DUMP)
+                return self._importRows(source, sourceName, startOver)
+
+    def _loadDump(self, path, target):
+        # MySQL compares names case-blind, so rows spelt differently are this instance's.
+        own = self.instanceName.lower()
+        self._createTables(target)
+        with open(path, encoding="utf-8-sig", newline="\n") as lines, target.atomic():
+            for model, row in dbdump.dumpRows(
+                lines, MODELS, CURRENT_DATABASE_SCHEME_VERSION
+            ):
+                if (
+                    model not in dbcopy.DELETED_MODELS
+                    or str(row.get("instanceName")).lower() != own
+                ):
+                    continue
+                row["instanceName"] = self.instanceName
+                fields = {
+                    model._meta.columns[column].name: value
+                    for column, value in row.items()
+                }
+                model.insert(**fields).bind(target).execute()
+
+    @staticmethod
+    def _createTables(database):
+        # Unlike create_tables() this leaves the models bound to the database in use.
+        for model in MODELS:
+            SchemaManager(model, database).create_all(safe=True)
+
+    @contextmanager
+    def _openCopy(self):
+        """Opens this manager's file, a disposable copy of an imported one, upgraded to
+        the current scheme. The models stay bound to the database in use."""
+        self._database = SqliteDatabase(self.fileLocation, pragmas={"trusted_schema": 0})
+        with self._database.connection_context():
+            try:
+                version = self._readSchemeVersion()
+            except (DatabaseError, TypeError, ValueError):
+                version = None
+            if version is None:
+                raise DatabaseRefused(NO_DATABASE_FILE)
+            if version > CURRENT_DATABASE_SCHEME_VERSION:
+                raise DatabaseRefused(
+                    "The file has database scheme version %s, newer than the %s of this "
+                    "plugin. Update the plugin first."
+                    % (version, CURRENT_DATABASE_SCHEME_VERSION)
+                )
+            try:
+                self._createTables(self._database)
+                if version < CURRENT_DATABASE_SCHEME_VERSION:
+                    self._upgradeScheme(version)
+                    if self._readSchemeVersion() != CURRENT_DATABASE_SCHEME_VERSION:
+                        raise DatabaseRefused(
+                            "The file has database scheme version %s and could not be "
+                            "upgraded. See the OctoPrint log for details." % version
+                        )
+                isWhole = all(
+                    {field.column_name for field in model._meta.sorted_fields}
+                    <= {
+                        column.name
+                        for column in self._database.get_columns(model._meta.table_name)
+                    }
+                    for model in MODELS
+                )
+            except DatabaseError as error:
+                self._logger.warning("The file to import is damaged: %s", error)
+                isWhole = False
+            if not isWhole:
+                raise DatabaseRefused(NO_DATABASE_FILE)
+            yield self._database
+
+    def _nameInFile(self, source, takeOther=False):
+        """The instance name whose rows an import takes: the one in use, or with takeOther
+        the only other one."""
+        names = {
+            name
+            for model in dbcopy.DELETED_MODELS
+            for (name,) in model.select(model.instanceName)
+            .distinct()
+            .bind(source)
+            .tuples()
+        }
+        if self.instanceName in names:
+            return self.instanceName
+        if takeOther and len(names) == 1:
+            return names.pop()
+        raise DatabaseRefused(
+            "The file holds no data of this OctoPrint, whose instance name is %s."
+            % self.instanceName
+        )
+
+    def _prepareImport(self, source, sourceName, message):
+        # Before anything stops for the import, so a damaged file changes nothing.
+        try:
+            dbcopy.prepareImport(source, sourceName)
+        except (DatabaseError, TypeError, ValueError) as error:
+            self._logger.warning("The file to import is damaged: %s", error)
+            raise DatabaseRefused(message) from error
+
+    def _importRows(self, source, sourceName, startOver):
+        # Meanwhile the timer neither claims the name nor loads the services.
+        with self._tickLock:
+            result = startOver(lambda: self._replaceOwnRows(source, sourceName))
+        self._logger.info(
+            "Imported the data of %s in place of that of %s: %s",
+            sourceName,
+            self.instanceName,
+            result["counts"],
+        )
+        return result
+
+    def _replaceOwnRows(self, source, sourceName):
+        with self._session(write=True), self._database.atomic():
+            before = dbcopy.createdTimes(self._database, self.instanceName)
+            maps, _ = dbcopy.copyInstance(
+                source, self._database, self.instanceName, sourceName, replace=True
+            )
+            return {
+                "counts": self._ownCounts(self._database),
+                "maps": dbcopy.followRows(
+                    before, dbcopy.createdTimes(source, sourceName), maps
+                ),
+            }
+
     def _writeUpgradeBackup(self, version):
         """Saves a dump of the database about to be upgraded; returns its path."""
         folder = os.path.join(self.dataFolder, BACKUP_FOLDER)
@@ -2126,7 +2512,7 @@ class DatabaseManager:
             )
             return
         if version < CURRENT_DATABASE_SCHEME_VERSION and upgradable:
-            self._upgradeScheme(version, row)
+            self._upgradeScheme(version)
 
     def _upgradeSteps(self):
         return {
@@ -2154,7 +2540,7 @@ class DatabaseManager:
             22: self._upgradeFrom22To23,
         }
 
-    def _upgradeScheme(self, fromVersion, row):
+    def _upgradeScheme(self, fromVersion):
         """Runs the upgrade steps in one transaction; a failure keeps the old version."""
         steps = self._upgradeSteps()
         version = fromVersion
@@ -2163,8 +2549,10 @@ class DatabaseManager:
                 while version < CURRENT_DATABASE_SCHEME_VERSION:
                     steps[version]()
                     version += 1
-                row.value = str(version)
-                row.save()
+                PluginMetaDataModel.update(value=str(version)).where(
+                    PluginMetaDataModel.key
+                    == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
+                ).bind(self._database).execute()
         except Exception:
             # Tried again on the next start. Counters that need a missing column cannot be
             # loaded then, and TrackingService does not write what it could not load.
@@ -2288,13 +2676,14 @@ class DatabaseManager:
             own = (ToolCountersModel.instanceName == instanceName) & (
                 ToolCountersModel.tool == 0
             )
-            if not ToolCountersModel.select().where(own).exists():
-                ToolCountersModel.create(
+            # Bound by hand: an imported file is upgraded beside the database in use.
+            if not ToolCountersModel.select().where(own).bind(self._database).exists():
+                ToolCountersModel.insert(
                     instanceName=instanceName,
                     tool=0,
                     extrusion=extrusion or 0.0,
                     updated=updated or datetime.now(),
-                )
+                ).bind(self._database).execute()
         migrate(migrator.drop_column(table, LEGACY_EXTRUSION_COLUMN))
 
     def _upgradeFrom9To10(self):

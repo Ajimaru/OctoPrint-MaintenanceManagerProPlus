@@ -238,9 +238,14 @@ class TrackingService:
         self._logger.info("Counters loaded again from the database")
         return True
 
-    def startOver(self, delete):
+    def save(self):
+        """Stores the counters now; returns whether the database has them."""
+        return self._saveValues(force=True)
+
+    def startOver(self, delete, load=False):
         """Counts from zero once delete() has removed what is stored; returns its result.
 
+        With load it goes on from the counters delete() has stored in their place.
         Raises PrintRunning during a print and whatever delete() raises; the counters
         stay as they are then.
         """
@@ -249,28 +254,38 @@ class TrackingService:
             if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
                 raise PrintRunning()
             result = delete()
-            self._takeValues(
-                {
-                    "trackingStarted": datetime.now(),
-                    "printTime": 0,
-                    "axisX": 0.0,
-                    "axisY": 0.0,
-                    "axisZ": 0.0,
-                    "extrusion": [0.0],
-                    "heaterTime": {},
-                }
-            )
-            self._applyLoadedTotals()
-            self._seedHeads()
+            self._readOnly = False
+            isLoaded = load and self._loadInitialValues()
+            if not isLoaded and not self._readOnly:
+                self._takeValues(
+                    {
+                        "trackingStarted": datetime.now(),
+                        "printTime": 0,
+                        "axisX": 0.0,
+                        "axisY": 0.0,
+                        "axisZ": 0.0,
+                        "extrusion": [0.0],
+                        "heaterTime": {},
+                    }
+                )
+            # Counters that cannot be read are loaded later, see reloadFromDatabase().
+            if not self._readOnly:
+                self._applyLoadedTotals()
+                self._seedHeads()
             self.trips = {}
+            if load:
+                self._loadTrips()
             # The next print is a new one, although the last may not have printed.
             self._unprinted = None
-            self._readOnly = False
             self._lastSavedValues = None
         self._saveValues(force=True)
         self._pushPending = True
         self.republish()
-        self._logger.info("The counters start over from zero")
+        self._logger.info(
+            "The counters go on from the imported ones"
+            if isLoaded
+            else "The counters start over from zero"
+        )
         return result
 
     def _applyLoadedTotals(self):
@@ -1078,12 +1093,12 @@ class TrackingService:
         """Writes changed counters; without force at most once per SAVE_INTERVAL.
 
         The counter lock is held for the snapshot only, so a slow database never
-        holds up the counting.
+        holds up the counting. Returns whether the database has the counters.
         """
         with self._saveLock:
             with self._lock:
                 if self._readOnly:
-                    return
+                    return False
                 values = self._snapshot()
                 # The printer counter readings go with the seconds they belong to.
                 bases = self.filterTime.bases()
@@ -1092,13 +1107,13 @@ class TrackingService:
             if values == self._lastSavedValues and not (
                 force and powerOnTime != self._lastSavedPowerOnTime
             ):
-                return
+                return True
             if (
                 not force
                 and self._lastSaveTime is not None
                 and now() - self._lastSaveTime < self.SAVE_INTERVAL
             ):
-                return
+                return False
 
             # A failed write is retried after SAVE_INTERVAL, not on every tick.
             self._lastSaveTime = now()
@@ -1110,10 +1125,11 @@ class TrackingService:
                 if not self._unavailableLogged:
                     self._logger.warning("The counters are not saved: %s", error)
                     self._unavailableLogged = True
-                return
+                return False
             except Exception:
                 self._logger.exception("Saving the counters failed")
-                return
+                return False
             self._unavailableLogged = False
             self._lastSavedValues = values
             self._lastSavedPowerOnTime = powerOnTime
+            return True

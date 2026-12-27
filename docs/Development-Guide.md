@@ -49,6 +49,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `octoprint_MaintenanceManagerProPlus/__init__.py` | Plugin class: mixins, settings, events, G-code and capability hooks, permission, pushes to browsers and MQTT. |
 | `api/MaintenanceManagerProPlusAPI.py` | Blueprint routes and the JSON payloads (counters, trips, tasks, alerts). |
 | `DatabaseManager.py`, `models/` | Storage with peewee in SQLite or an external MySQL/MariaDB; tables `mmpp_<model>`, every row with its instance name; state, heartbeat, scheme upgrades. |
+| `services/TransferService.py`, `utils/csvdata.py`, `utils/dbdump.py` | Export and import: tasks, parts and history as CSV files (columns, checks, examples), and the reader of SQL dumps. |
 | `utils/dbbackend.py`, `utils/dbcopy.py` | MySQL connection (pool, `FOUND_ROWS`, column types), error texts and SQL dump; the copy of the local data with its id rewriting. |
 | `services/TrackingService.py` | Counters, job and trips; the one-second timer that saves, publishes and pushes. |
 | `services/TaskService.py` | Tasks, task states, history, alerts and the schedule. |
@@ -75,7 +76,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `utils/mqttcore.py`, `utils/mqttpayloads.py`, `utils/hadiscovery.py` | Shared MQTT core, payloads, discovery config. |
 | `templates/` | Navbar menu, Maintenance tab with dialogs, settings tabs. |
 | `static/js/MaintenanceManagerProPlus.js` | Main view model: tab, navbar, dialogs, schedule, alerts, popup. |
-| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts and Guides sub-tabs, shared MQTT tab. |
+| `static/js/MaintenanceManagerProPlus-*.js` | API client, formatting helpers, printer setup tab, Parts and Guides sub-tabs, shared MQTT tab and shared Export / Import tab (`-transfer.js`). |
 | `static/js/settings_help.js`               | The "?" icons with help texts in the settings (`help()` macro in the template).                |
 | `tests/`, `tests/js/` | pytest and `node --test` suites. |
 | `docs/original-readmes/` | Archive of the upstream READMEs (not synced to the wiki). |
@@ -560,7 +561,9 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
-`restartRequired`, `copyRequested`, `copyResult`), `local` (what a copy would take from the
+`restartRequired`, `copyRequested`, `copyResult`), `own` (number of `tasks`, `parts` and `history`
+entries of this instance in the database in use, `null` if it cannot be read), `local` (what a
+copy would take from the
 local file: `instanceName`, the name in use or `databaseCopySourceName`, `exists`, `scheme`,
 `rows` of that name by table, and `error` if it cannot be read), `external` (`rows` of this
 instance in the external database, `null` without one) and `canAdmin`. Other instances
@@ -577,6 +580,16 @@ another instance upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump
 plugin's tables. Requests that read or write while the database is not usable answer `503`
 with `errors` and `database` (the status), and so does deleting from a database with another
 scheme or while another running OctoPrint has the name there.
+
+Export and import: `GET /export/<kind>` (*Settings*; `tasks`, `parts` or `history`) downloads
+a CSV file, `/export/<kind>/example` one with a value in every column, `GET /export/database`
+(*Admin*) the local database. `POST /import/backup` (*Settings*) saves a backup of the database
+in use on the server and answers `fileName` and `downloadable`; `GET /import/backup/<name>`
+downloads it. `POST /import/csv` (form fields `file`, `kind` and `mode`: `append` with
+*Settings*, `replace` with *Admin*) answers `imported`, `skipped` and `warnings`, or `400` with
+`errors`: a summary, then one text per row error. `POST /import/database` and
+`POST /import/dump` (*Admin*, `file`) replace the data of this instance and answer `tasks`,
+`parts` and `history`. All of them answer `409` while a print is running or paused.
 
 ### Storage design
 
@@ -627,7 +640,8 @@ The server pushes to the browsers with `send_plugin_message`:
 | `buildPlate` | a print file was checked, or a build plate warning was solved or dismissed | as in `GET /buildplate` |
 | `buildPlateSwapped` | the plate a print asked for was installed for it | `in` (`id`, `name`), `out` (the plates taken to stock) |
 | `database` | the database state changed or the settings were saved | as `database` in `GET /database` |
-| `dataDeleted` | the data of this instance was deleted from the database in use: load everything again | `true` |
+| `dataDeleted` | the data of this instance was deleted from the database in use, or replaced by an import: load everything again | `true` |
+| `disabledFilters` | comes with `dataDeleted`: the air filters of the new data that are switched off | `["filter:7"]` |
 
 ## Translations
 

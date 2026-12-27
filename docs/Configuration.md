@@ -1,6 +1,6 @@
 # Configuration
 
-All settings live in **Settings → Maintenance Manager Pro Plus**, in six tabs. Changes apply
+All settings live in **Settings → Maintenance Manager Pro Plus**, in seven tabs. Changes apply
 when the settings are saved; air filters are the exception, they are stored at once, and the
 database settings apply after a restart of OctoPrint.
 
@@ -211,6 +211,75 @@ run by hand. Adding, changing and deleting air
 filters needs OctoPrint's *Settings* permission, like the rest of this dialog. Every
 logged-in user sees the counters, the tasks and the parts.
 
+## Export / Import
+
+The tab works on the **database in use**, named at its top. Another one selected in the
+Storage tab counts after saving and a restart of OctoPrint. The tab is built the same way in
+Spool Manager Extended, Print Job History Extended and Maintenance Manager Pro Plus.
+
+| Export | Content |
+| --- | --- |
+| CSV file | the *Tasks*, the *Parts* or the *Task history* of this printer, for a spreadsheet or for the CSV import |
+| Database file (.db) | a complete copy of the local database (administrators) |
+| SQL dump (.sql) | a complete copy of the plugin's tables in the external database, with the data of all printers (administrators) |
+
+| Import | What it does |
+| --- | --- |
+| CSV Import | **Append** adds the entries of the file; history entries already there (same time and task) are skipped. **Replace** deletes the tasks, the parts or the history of this printer first (administrators) |
+| Database File Restore (.db) | replaces all data of this printer by that in a copy of the local database, also one of an older version (administrators) |
+| SQL Dump Import (.sql) | replaces all data of this printer by that in an SQL dump of this plugin with the same database scheme version (administrators) |
+
+- Before every import, a backup of the database in use is made and downloaded. If that fails,
+  nothing is imported. The backup of an external database holds the data of all printers: for
+  users who are not administrators it stays on the server, in
+  `data/MaintenanceManagerProPlus/`.
+- Replace asks first and names what is deleted. If a file has an error, nothing is imported
+  and the data is as before; errors in a CSV file are listed with row and column.
+- While the printer is printing or paused, imports are refused. A file may have up to 100 MB.
+- The parts cannot be replaced while a task counts on one of them: change or delete that task
+  first.
+- The database file and the SQL dump replace counters, tasks, history, parts, guides and air
+  filters together, since they refer to each other. The printer setup and the maintenance mode
+  stay as they are, and so does the data of other printers in an external database. The
+  entries get new numbers, with the same consequences as
+  [copying the local data](#copying-the-local-data).
+- The file must hold data under the name of this instance. A local database also takes a file
+  with exactly one other name, to move the data to a new OctoPrint.
+
+### CSV format
+
+- One header row, then one row per entry; separator comma, encoding UTF-8 (files saved by
+  Excel as "CSV UTF-8" work too). Empty rows are skipped.
+- The columns may be in any order and unknown ones are skipped. Mandatory are `Task Name`,
+  `Part Name`, or `Date` and `Task` for the history. The tab lists the columns of the chosen
+  content, **Download example CSV** has a value in each.
+- Numbers have a decimal point, dates are written like `2026-01-31 14:30:00`. An empty cell or
+  a `-` stands for no value.
+- Counters have their key as name, like `printTime`, `axisX` or `heater:bed`; a tracked part is
+  `part:<name>:extrusion`, an air filter `filter:<name>`. Times are in hours, distances in
+  metres.
+- Lists are separated by semicolons. A needed part is written like
+  `2 x Nozzle 0.4 | part number or link`, a part swap like
+  `tool0 | old part | new part | retired`.
+- Guides go by their title; one that is not there is left out, and the result names it. If two
+  parts, air filters or guides have the same name, the export adds the number, like
+  `Nozzle 0.4 #12`.
+- A task needs an interval of a counter, an interval in days, or both, as in the dialog. After
+  Replace the history belongs to the new task of the same name.
+- The use of an installed part counts from *Installed Since* on, as when it is added by hand.
+- Counter readings, the guides themselves, air filters, the formatting of notes and earlier
+  uses of a part are not in a CSV file. Use the database file or the SQL dump to move everything.
+
+### File names
+
+| File | Name |
+| --- | --- |
+| CSV files | `MaintenanceManagerProPlus-tasks-K9-20261227-1430.csv`, `…-parts-K9-….csv`, `…-history-K9-….csv` (with the instance name) |
+| Example | `MaintenanceManagerProPlus-tasks-example.csv` |
+| Database | `MaintenanceManagerProPlus-database-….db`, `…-sql-dump-….sql` |
+| Backup before an import | `MaintenanceManagerProPlus-backup-before-import-….db` or `.sql` |
+| History report | `MaintenanceManagerProPlus-history-report-K9-….csv`, `.xlsx` or `.pdf`, from the *Task history* sub-tab; it follows the filter and the language and cannot be imported |
+
 ## Storage
 
 ![Storage tab of the plugin settings with an external MariaDB](../assets/img/settings-database.png)
@@ -228,7 +297,7 @@ while it runs. Until the restart the tab names the database still in use.
 | Test Connection | Tries the settings as typed, before saving, and names the reason if that fails. |
 | Trash icon | Deletes the data of this instance in the external database (administrators), [see below](#deleting-the-data-in-the-external-database). |
 | Copy Data from Internal DB | Available after a successful test, [see below](#copying-the-local-data). |
-| Download icon | Downloads an SQL dump of the external database in use (administrators). |
+| Download icon | Downloads an SQL dump of the external database in use (administrators), as on the [Export / Import](#export--import) tab. |
 | Database scheme | Scheme version of the local file and of the external database in use or last tested, with the tasks and history entries of this instance, and the version this plugin needs. Offers the [scheme upgrade](#scheme-upgrades) of an older external database. |
 
 ### Local SQLite database

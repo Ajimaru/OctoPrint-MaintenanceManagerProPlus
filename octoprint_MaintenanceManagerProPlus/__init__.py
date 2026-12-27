@@ -61,8 +61,12 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
-from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
-from octoprint_MaintenanceManagerProPlus.utils import dbcopy, printstart
+from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
+    PrintRunning,
+    TrackingService,
+)
+from octoprint_MaintenanceManagerProPlus.services.TransferService import TransferService
+from octoprint_MaintenanceManagerProPlus.utils import csvdata, dbcopy, printstart
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
     DEFAULT_MODE as DEFAULT_PLATE_MODE,
 )
@@ -88,7 +92,7 @@ from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
 )
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
-from octoprint_MaintenanceManagerProPlus.utils.tasks import filterId
+from octoprint_MaintenanceManagerProPlus.utils.tasks import filterId, filterKey
 
 # Fired on every switch of the maintenance mode, as
 # plugin_MaintenanceManagerProPlus_maintenance_mode_changed.
@@ -112,6 +116,8 @@ DATABASE_KEYS = (
     "databasePassword",
 )
 BUILD_PLATE_STATE_FILE = "buildplate.json"
+# The services that hold what the user made in memory.
+DATA_SERVICES = ("taskService", "partService", "guideService", "airFilterService")
 
 # Bounds of the MQTT publish interval in seconds.
 PUBLISH_INTERVAL_MIN = 1
@@ -215,6 +221,13 @@ class MaintenanceManagerProPlusPlugin(
             self._logger,
         )
         self._loadService("guideService")
+        self.transferService = TransferService(
+            self.databaseManager,
+            self.taskService,
+            self.partService,
+            self.guideService,
+            self._logger,
+        )
         self.buildPlateService = BuildPlateService(
             self,
             self.partService,
@@ -471,13 +484,20 @@ class MaintenanceManagerProPlusPlugin(
 
     def _reloadFromDatabase(self):
         # A runtime reconnect must not replace totals accumulated since startup.
-        if not self._pendingLoads:
-            return
+        if self._pendingLoads:
+            self._showLoaded(self._loadPending())
+
+    def _loadPending(self):
+        """Loads the services that are not loaded yet; returns their names."""
         pending = list(self._pendingLoads)
         for name in pending:
             self._loadService(name)
         self._retryAt = time.monotonic() + self._retryDelay
         self._retryDelay = min(300, self._retryDelay * 2) if self._pendingLoads else 5
+        return pending
+
+    def _showLoaded(self, pending):
+        """Applies and sends on what the named services have loaded."""
         if (
             "maintenanceModeService" in pending
             and "maintenanceModeService" not in self._pendingLoads
@@ -500,26 +520,82 @@ class MaintenanceManagerProPlusPlugin(
     def _startOver(self, delete):
         """Runs delete(), which empties the database in use, and goes on without the data
         in memory; returns its result."""
-        deleted = self.jobTravelService.startOver(delete)
-        self._databaseCopyResult = None
-        self._pendingLoads.update(
-            dict.fromkeys(
-                ("taskService", "partService", "guideService", "airFilterService")
-            )
-        )
+        deleted, pending = self._replaceData(delete)
         # Copied data may bring air filters with the numbers of the deleted ones.
+        self._goOnWithNewData(pending, {})
+        return deleted
+
+    def importDatabaseFile(self, path):
+        """Puts the data of a database file in the place of this instance's in the local
+        database and goes on with them at once; returns the number of tasks, parts and
+        history entries.
+        """
+        return self.databaseManager.importFile(path, self._takeOver)["counts"]
+
+    def importDatabaseDump(self, path):
+        """importDatabaseFile() for an SQL dump and the external database."""
+        return self.databaseManager.importDump(path, self._takeOver)["counts"]
+
+    def _takeOver(self, replace):
+        """Runs replace(), which puts imported data in the place of those in the database
+        in use, and goes on with them; returns its result."""
+        isSaved = self.trackingService.save()
+        try:
+            result, pending = self._replaceData(replace, load=True)
+        except PrintRunning:
+            raise
+        except Exception:
+            # A connection lost at the end leaves open which data are stored.
+            self._pendingLoads.update(dict.fromkeys(DATA_SERVICES))
+            if isSaved:
+                self._pendingLoads["trackingService"] = None
+            self._reloadFromDatabase()
+            raise
+        self.buildPlateService.remap(result["maps"])
+        self._goOnWithNewData(pending, result["maps"][dbcopy.FILTER])
+        self.trackingService.republish()
+        return result
+
+    def _replaceData(self, change, load=False):
+        """Runs change(), which replaces the rows of this instance, and loads them. The
+        counters start from zero, with load from the stored ones.
+
+        Returns its result and the names of the services that were to load.
+        """
+        # The numbers of the rows are new, so nobody may change one by its old number.
+        with self.partService.writeLock, self.taskService.writeLock:
+            result = self.jobTravelService.startOver(change, load)
+            self._pendingLoads.update(dict.fromkeys(DATA_SERVICES))
+            if self.trackingService.readOnly:
+                self._pendingLoads["trackingService"] = None
+            return result, self._loadPending()
+
+    def _goOnWithNewData(self, pending, filterIds):
+        """Has the settings and the browsers follow replaced rows. filterIds are the new
+        numbers of the air filters by the old ones."""
+        self._databaseCopyResult = None
         disabled = self._settings.get(["disabledCounters"]) or []
-        self._settings.set(
-            ["disabledCounters"], [key for key in disabled if filterId(key) is None]
-        )
+        kept = []
+        for key in disabled:
+            old = filterId(key)
+            if old is None:
+                kept.append(key)
+            elif int(old) in filterIds:
+                kept.append(filterKey(filterIds[int(old)]))
+        self._settings.set(["disabledCounters"], kept)
         try:
             self._settings.save()
         except Exception:
             self._logger.exception("Could not save the counter switches")
-        self._reloadFromDatabase()
+        self._showLoaded(pending)
         self.push_database_status()
-        self._plugin_manager.send_plugin_message(self._identifier, {"dataDeleted": True})
-        return deleted
+        self._plugin_manager.send_plugin_message(
+            self._identifier,
+            {
+                "dataDeleted": True,
+                "disabledFilters": [key for key in kept if filterId(key) is not None],
+            },
+        )
 
     def _countedHeaters(self):
         if self.setupService is not None:
@@ -1366,13 +1442,14 @@ class MaintenanceManagerProPlusPlugin(
         ]
 
     def get_template_vars(self):
-        """Expose MQTT defaults and limits to the templates."""
+        """Expose MQTT defaults and limits and the CSV columns to the templates."""
         return {
             "version": self._plugin_version,
             "mqttDefaultTopic": DEFAULT_TOPIC,
             "mqttDefaultPrefix": DEFAULT_PREFIX,
             "mqttIntervalMin": PUBLISH_INTERVAL_MIN,
             "mqttIntervalMax": PUBLISH_INTERVAL_MAX,
+            "csvColumns": csvdata.columnLists(),
         }
 
     ##~~ AssetPlugin mixin
@@ -1389,6 +1466,7 @@ class MaintenanceManagerProPlusPlugin(
                 "js/MaintenanceManagerProPlus-parts.js",
                 "js/MaintenanceManagerProPlus-guides.js",
                 "js/MaintenanceManagerProPlus-database.js",
+                "js/MaintenanceManagerProPlus-transfer.js",
                 "js/MaintenanceManagerProPlus-APIClient.js",
                 "js/MaintenanceManagerProPlus.js",
                 "js/settings_help.js",
@@ -1485,4 +1563,5 @@ def __plugin_load__():
         "octoprint.events.register_custom_events": (
             __plugin_implementation__.get_custom_events
         ),
+        "octoprint.server.http.bodysize": __plugin_implementation__.bodysizeHook,
     }

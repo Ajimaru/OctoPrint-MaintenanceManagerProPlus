@@ -100,3 +100,30 @@
 .mmpp_section:first-child {
     margin-top: 0;
 }
+
+/* An import in the tab Export / Import: its heading, the file row and the result. */
+.mmpp_transfer .mmpp_section {
+    margin-top: 18px;
+}
+
+/* Notes on single rows follow the result, each on its own line. */
+.mmpp_transfer .alert-success {
+    white-space: pre-line;
+}
+
+.mmpp_transfer_file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0;
+}
+
+/* The columns of a CSV file in the tab Export / Import. */
+.mmpp_csv_columns {
+    columns: 2;
+}
+
+.mmpp_csv_columns li {
+    break-inside: avoid;
+}

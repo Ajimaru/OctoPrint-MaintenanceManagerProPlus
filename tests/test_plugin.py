@@ -16,6 +16,7 @@ from octoprint.settings import Settings
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
 from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
+from octoprint_MaintenanceManagerProPlus.utils.csvdata import columnLists
 
 VALUES = {
     "trackingStarted": datetime(2026, 11, 28, 16, 21, 55, 789217),
@@ -613,13 +614,14 @@ def test_every_settings_tab_has_its_pane():
     with open(path, encoding="utf-8") as f:
         template = f.read()
 
-    links = re.findall(r'href="#(mmpp_settings_tab_\w+)" data-toggle="tab"', template)
+    links = re.findall(r'href="#(mmpp_settings_tab_\w+)"\s+data-toggle="tab"', template)
     panes = re.findall(r'class="tab-pane[^"]*" id="(mmpp_settings_tab_\w+)"', template)
     assert links == [
         "mmpp_settings_tab_setup",
         "mmpp_settings_tab_display",
         "mmpp_settings_tab_alerts",
         "mmpp_settings_tab_mqtt",
+        "mmpp_settings_tab_transfer",
         "mmpp_settings_tab_database",
         "mmpp_settings_tab_info",
     ]
@@ -638,7 +640,9 @@ def render_settings():
     # New-style gettext formats every text, as OctoPrint's does.
     env.install_null_translations(newstyle=True)
     env.globals["url_for"] = lambda endpoint, filename: f"/{endpoint}/{filename}"
-    return env.get_template("MaintenanceManagerProPlus_settings.jinja2").render()
+    return env.get_template("MaintenanceManagerProPlus_settings.jinja2").render(
+        plugin_MaintenanceManagerProPlus_csvColumns=columnLists()
+    )
 
 
 def test_the_mqtt_pane_includes_the_shared_tab():
@@ -1139,7 +1143,8 @@ def test_the_log_exports_as_csv_with_the_filter(tmp_path):
     assert response.mimetype == "text/csv"
     disposition = response.headers["Content-Disposition"]
     assert re.match(
-        r'attachment; filename="MaintenanceManagerProPlus-history-\d{8}-\d{4}\.csv"$',
+        r'attachment; filename="MaintenanceManagerProPlus-history-report-'
+        r'\d{8}-\d{4}\.csv"$',
         disposition,
     )
     text = response.get_data().decode("utf-8")

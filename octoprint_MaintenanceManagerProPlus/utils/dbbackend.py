@@ -11,6 +11,10 @@ DEFAULT_PORT = 3306
 DEFAULT_NAME = "maintenancemanager"
 DEFAULT_HOST = "localhost"
 
+# First and last line of a dump: whose it is, and that none of it is missing.
+DUMP_MARKER = "-- MaintenanceManagerProPlus database dump"
+DUMP_END = "SET SESSION sql_mode = @mmpp_saved_mode;"
+
 # MySQL types that differ from peewee's defaults: FLOAT is single precision there,
 # DATETIME drops the fraction and TEXT ends at 64 KB.
 MYSQL_FIELD_TYPES = {
@@ -249,7 +253,7 @@ def dumpLines(database, models, schemeVersion, pluginVersion, now=None):
     from pymysql.converters import escape_item
 
     now = now or datetime.datetime.now()
-    yield "-- MaintenanceManagerProPlus database dump"
+    yield DUMP_MARKER
     yield "-- pluginVersion: %s" % pluginVersion
     yield "-- schemeVersion: %s" % schemeVersion
     yield "-- exportDate: %s" % now.strftime("%Y-%m-%d %H:%M:%S")
@@ -278,4 +282,4 @@ def dumpLines(database, models, schemeVersion, pluginVersion, now=None):
             values = ", ".join(escape_item(value, "utf8mb4") for value in row)
             yield "INSERT INTO `%s` (%s) VALUES (%s);" % (table, columnList, values)
         yield ""
-    yield "SET SESSION sql_mode = @mmpp_saved_mode;"
+    yield DUMP_END

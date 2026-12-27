@@ -3167,6 +3167,7 @@ $(function () {
         var self = this;
 
         self.settingsViewModel = parameters[0];
+        self.printerStateViewModel = parameters[1];
         // Set before binding, once the settings are loaded.
         self.settings = undefined;
 
@@ -3338,47 +3339,6 @@ $(function () {
             });
         };
 
-        /** Saves the SQL dump of the external database as a file. */
-        var downloadDump = function () {
-            return fetch(blueprint("database/dump"), {
-                credentials: "same-origin",
-                headers: OctoPrint.getRequestHeaders("GET")
-            }).then(function (response) {
-                if (!response.ok) {
-                    return response
-                        .json()
-                        .catch(function () {
-                            return {};
-                        })
-                        .then(function (body) {
-                            throw new Error(
-                                body && body.errors && body.errors.length
-                                    ? body.errors.join("; ")
-                                    : gettext("The dump could not be downloaded.")
-                            );
-                        });
-                }
-                var disposition = response.headers.get("Content-Disposition") || "";
-                var match = /filename="([^"]+)"/.exec(disposition);
-                var name = match ? match[1] : "MaintenanceManagerProPlus.sql";
-                return response.blob().then(function (blob) {
-                    if (!blob.size) {
-                        throw new Error(gettext("The dump is empty."));
-                    }
-                    var url = URL.createObjectURL(blob);
-                    var link = document.createElement("a");
-                    link.href = url;
-                    link.download = name;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    setTimeout(function () {
-                        URL.revokeObjectURL(url);
-                    }, 10000);
-                });
-            });
-        };
-
         /** A paragraph of a question: a text, or one with names, which are shown bold. */
         var paragraphHtml = function (paragraph) {
             if (_.isString(paragraph)) {
@@ -3412,7 +3372,12 @@ $(function () {
             upgrade: function () {
                 return request(OctoPrint.postJson(blueprint("database/upgrade"), {}));
             },
-            downloadDump: downloadDump,
+            downloadDump: function () {
+                return MaintenanceManagerProPlusTransfer.download(
+                    blueprint("database/dump"),
+                    {gettext: gettext}
+                );
+            },
             confirm: function (texts, onProceed) {
                 showConfirmationDialog(
                     _.extend({}, texts, {
@@ -3426,6 +3391,189 @@ $(function () {
             },
             gettext: gettext
         });
+
+        // ~~ Export / Import tab; it works on the database in use
+
+        // What a CSV file holds: "tasks", "parts" or "history".
+        self.transferKind = ko.observable("tasks");
+        // What the tab offers to download.
+        self.transferUrls = {
+            csv: function () {
+                return blueprint("export/" + self.transferKind());
+            },
+            example: function () {
+                return blueprint("export/" + self.transferKind() + "/example");
+            },
+            database: function () {
+                return blueprint("export/database");
+            },
+            dump: function () {
+                return blueprint("database/dump");
+            }
+        };
+
+        /** What this printer has in the database in use, by kind. */
+        var ownCounts = function () {
+            var data = self.database.data();
+            return (data && data.own) || {tasks: "?", parts: "?", history: "?"};
+        };
+
+        /**
+         * Asks before data is replaced.
+         *
+         * @param {string} text - What is lost.
+         * @param {Object} counts - Its numbers by placeholder.
+         * @param {File} file - The file to import.
+         * @returns {Promise<boolean>} Whether to go on.
+         */
+        var confirmReplace = function (text, counts, file) {
+            var message = _.sprintf(text, _.extend({file: _.escape(file.name)}, counts));
+            if (self.transfer.hasDump()) {
+                message += " " + gettext("The data of other printers stays as it is.");
+            }
+            return new Promise(function (resolve) {
+                showConfirmationDialog({
+                    title: gettext("Replace data"),
+                    message: message + " " + gettext("A backup is made first."),
+                    question: gettext("Do you really want to replace it?"),
+                    cancel: gettext("Keep data"),
+                    proceed: gettext("Replace data"),
+                    proceedClass: "danger",
+                    nofade: true,
+                    onproceed: function () {
+                        resolve(true);
+                    },
+                    onclose: function () {
+                        resolve(false);
+                    }
+                });
+            });
+        };
+
+        /** Asks before a CSV file replaces the tasks, the parts or the history. */
+        var confirmReplaceCsv = function (file) {
+            var kind = self.transferKind();
+            var texts = {
+                tasks: gettext(
+                    "All %(count)s task(s) of this printer are deleted and replaced by those in %(file)s. The task history stays as it is."
+                ),
+                parts: gettext(
+                    "All %(count)s part(s) of this printer are deleted and replaced by those in %(file)s."
+                ),
+                history: gettext(
+                    "All %(count)s entries in the task history of this printer are deleted and replaced by those in %(file)s."
+                )
+            };
+            return confirmReplace(texts[kind], {count: ownCounts()[kind]}, file);
+        };
+
+        /** Asks before a database file or a dump replaces everything. */
+        var confirmReplaceAll = function (file) {
+            return confirmReplace(
+                gettext(
+                    "All data of this printer is deleted and replaced by that in %(file)s: %(tasks)s task(s), %(parts)s part(s), %(history)s entries in the task history, and all counters, guides and air filters."
+                ),
+                ownCounts(),
+                file
+            );
+        };
+
+        /**
+         * Sends a file to an import route.
+         *
+         * @param {string} path - Route.
+         * @param {File} file - The file.
+         * @param {Object} fields - Further form fields.
+         * @param {function(Object): string} describe - Puts the answer into words.
+         * @returns {Promise<string>} The result.
+         */
+        var importFile = function (path, file, fields, describe) {
+            return MaintenanceManagerProPlusTransfer.upload(
+                blueprint(path),
+                file,
+                fields,
+                {gettext: gettext, headers: OctoPrint.getRequestHeaders("POST")}
+            ).then(function (answer) {
+                self.database.refresh();
+                return describe(answer);
+            });
+        };
+
+        /** The result of a CSV import. */
+        var csvResult = function (answer) {
+            var text = _.sprintf(gettext("%(count)s row(s) were imported."), {
+                count: answer.imported
+            });
+            if (answer.skipped > 0) {
+                text +=
+                    " " +
+                    _.sprintf(gettext("%(count)s were already there."), {
+                        count: answer.skipped
+                    });
+            }
+            return [text].concat(answer.warnings || []).join("\n");
+        };
+
+        /** The import of a whole database: only administrators, only replacing. */
+        var databaseImport = function (path) {
+            return {
+                mode: "replace",
+                confirm: confirmReplaceAll,
+                send: function (file) {
+                    return importFile(path, file, {}, function (answer) {
+                        return _.sprintf(
+                            gettext(
+                                "The data was replaced: %(tasks)s task(s), %(parts)s part(s), %(history)s entries in the task history."
+                            ),
+                            answer
+                        );
+                    });
+                }
+            };
+        };
+
+        self.transfer = MaintenanceManagerProPlusTransfer.create(ko, {
+            gettext: gettext,
+            database: function () {
+                var database = self.database.database();
+                if (!database || database.status !== "ok") {
+                    return "";
+                }
+                return database.external ? "mysql" : "local";
+            },
+            printing: function () {
+                return self.printerStateViewModel.isBusy();
+            },
+            backup: function () {
+                return MaintenanceManagerProPlusTransfer.request(
+                    blueprint("import/backup"),
+                    {method: "POST", headers: OctoPrint.getRequestHeaders("POST")},
+                    {gettext: gettext}
+                ).then(function (answer) {
+                    var url = blueprint(
+                        "import/backup/" + encodeURIComponent(answer.fileName)
+                    );
+                    return [{url: answer.downloadable ? url : ""}];
+                });
+            },
+            imports: {
+                csv: {
+                    confirm: confirmReplaceCsv,
+                    send: function (file, mode) {
+                        return importFile(
+                            "import/csv",
+                            file,
+                            {kind: self.transferKind(), mode: mode},
+                            csvResult
+                        );
+                    }
+                },
+                database: databaseImport("import/database"),
+                dump: databaseImport("import/dump")
+            }
+        });
+        // A file chosen for one kind does not fit another.
+        self.transferKind.subscribe(self.transfer.reset);
 
         /**
          * Handle a plugin message: apply pushed counters, tasks, status and alerts.
@@ -3441,7 +3589,7 @@ $(function () {
                 self.database.applyStatus(data.database);
             }
             if (data.dataDeleted) {
-                self.setup.forgetFilters();
+                self.setup.forgetFilters(data.disabledFilters);
             }
         };
 
@@ -3455,12 +3603,13 @@ $(function () {
             self.mqtt.refresh();
             self.setup.refresh();
             self.database.refresh();
+            self.transfer.reset();
         };
     }
 
     OCTOPRINT_VIEWMODELS.push({
         construct: MaintenanceManagerProPlusSettingsViewModel,
-        dependencies: ["settingsViewModel"],
+        dependencies: ["settingsViewModel", "printerStateViewModel"],
         elements: ["#settings_plugin_MaintenanceManagerProPlus"]
     });
 });

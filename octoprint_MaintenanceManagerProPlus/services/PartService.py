@@ -23,6 +23,7 @@ from octoprint_MaintenanceManagerProPlus.utils.parts import (
     lastPlace,
     morePlacesErrors,
     openPeriod,
+    parsePartKey,
     partQuantity,
     partValues,
     periodHistory,
@@ -47,6 +48,9 @@ from octoprint_MaintenanceManagerProPlus.utils.tasks import (
     triggerValues,
 )
 
+# Tasks named in the message that they count on parts.
+TASKS_NAMED = 10
+
 
 class PartNotFound(KeyError):
     """This instance has no part with that id."""
@@ -62,6 +66,10 @@ class PartStateError(ValueError):
     def __init__(self, messages):
         super().__init__("; ".join(messages))
         self.messages = list(messages)
+
+
+class PartsInUse(PartStateError):
+    """Open tasks count on the parts that would go."""
 
 
 class PartService:
@@ -103,6 +111,12 @@ class PartService:
             self._parts = {part["id"]: part for part in parts}
             self.loaded = True
             return True
+
+    @property
+    def writeLock(self):
+        """Held while the rows of the parts are replaced, so nobody changes one. Comes
+        before the tasks' one."""
+        return self._writeLock
 
     # ~~ reading
 
@@ -606,6 +620,87 @@ class PartService:
         self._store(result["parts"])
         self._changed()
 
+    # ~~ export and import
+
+    def exportRecords(self):
+        """Every part as a record of utils/csvdata.py."""
+        fields = (
+            "name",
+            "ref",
+            "status",
+            "place",
+            "vendor",
+            "purchasedAt",
+            "price",
+            "lifetime",
+            "lifetimeMetric",
+            "bedTypes",
+            "guides",
+            "notes",
+        )
+        return [
+            {
+                **{name: part[name] for name in fields},
+                "installedAt": (openPeriod(part) or {}).get("from"),
+                "quantity": partQuantity(part),
+            }
+            for part in self.records()
+        ]
+
+    def importParts(self, records, replace=False):
+        """Adds parts (checked records of utils/csvdata.py), all or none; replace deletes
+        the parts there first, which open tasks must not count on."""
+        self._requireWritable()
+        counters = self._tracking.getCounters()
+        now = self._clock()
+        with self._writeLock:
+            replaced = {}
+            if replace:
+                self._requireUnused()
+                for part in self.records():
+                    replaced[part["id"]] = (
+                        self._leave(part, part["status"], counters, now)
+                        if openPeriod(part) is not None
+                        else {}
+                    )
+            parts = []
+            for record in records:
+                fields = {**record, "periods": []}
+                installedAt = fields.pop("installedAt")
+                if fields["status"] == INSTALLED:
+                    fields.update(
+                        self._installedSince(fields["place"], installedAt, counters, now)
+                    )
+                parts.append(fields)
+            stored = self._database.importParts(parts, replaced)
+            for partId in replaced:
+                self._forget(partId)
+            self._store(stored)
+        self._logger.info(
+            "%d part(s) imported%s",
+            len(stored),
+            " in place of the others" if replace else "",
+        )
+        self._changed()
+
+    def _requireUnused(self):
+        """Raises PartsInUse if open tasks count on parts."""
+        names = [
+            task["name"]
+            for task in (self._tasks.openStateInputs() if self._tasks is not None else [])
+            if self.get((parsePartKey(task["counter"]) or (0,))[0]) is not None
+        ]
+        if names:
+            shown = ", ".join(names[:TASKS_NAMED])
+            if len(names) > TASKS_NAMED:
+                shown += " ... and {} more".format(len(names) - TASKS_NAMED)
+            raise PartsInUse(
+                [
+                    "The parts cannot be replaced while open tasks count on them: {}. "
+                    "Delete these tasks or give them another counter first.".format(shown)
+                ]
+            )
+
     # ~~ helpers
 
     @staticmethod
@@ -884,5 +979,6 @@ __all__ = [
     "PartService",
     "PartStateError",
     "PartValidationError",
+    "PartsInUse",
     "PartsReadOnly",
 ]

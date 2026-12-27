@@ -6,6 +6,10 @@ task, and outside the database the counter switches and the build plate state.
 """
 
 import json
+import math
+from datetime import date, datetime
+
+from peewee import DateField, DateTimeField, FloatField, IntegerField
 
 from octoprint_MaintenanceManagerProPlus.models.AirFilterModel import AirFilterModel
 from octoprint_MaintenanceManagerProPlus.models.CountersModel import CountersModel
@@ -31,6 +35,7 @@ from octoprint_MaintenanceManagerProPlus.models.ToolCountersModel import (
 )
 from octoprint_MaintenanceManagerProPlus.models.TripModel import TripModel
 from octoprint_MaintenanceManagerProPlus.models.UsageDayModel import UsageDayModel
+from octoprint_MaintenanceManagerProPlus.utils.notes import sanitizeHtml
 from octoprint_MaintenanceManagerProPlus.utils.parts import parsePartKey, partKey
 from octoprint_MaintenanceManagerProPlus.utils.tasks import FILTER_PREFIX, filterKey
 
@@ -75,6 +80,14 @@ ID_MAPS = {
     AirFilterModel: FILTER,
     PartModel: PART,
     MaintenanceTaskModel: TASK,
+}
+# Notes as HTML, which the page shows as such.
+HTML_FIELDS = ("notesHtml", "noteHtml")
+# JSON objects; what else is stored as JSON may be damaged, it reads as empty then.
+OBJECT_FIELDS = {
+    MaintenanceLogModel: ("counters",),
+    UsageDayModel: ("counters",),
+    TripModel: ("baseline", "final"),
 }
 
 
@@ -290,28 +303,99 @@ def existingUserTables(database, instanceName):
     ]
 
 
-def copyInstance(source, target, instanceName, sourceName=None):
+def prepareImport(database, instanceName):
+    """Readies the rows of an instance in the disposable copy of an imported file.
+
+    SQLite stores any value in any column: raises TypeError or ValueError for one the
+    plugin could not read later. Notes lose what the editor does not offer, e.g. scripts.
+    """
+    with database.atomic():
+        for model in DELETED_MODELS:
+            for row in ownRows(model, database, instanceName):
+                for field in model._meta.sorted_fields:
+                    _checkValue(field, row[field.name])
+                for name in OBJECT_FIELDS.get(model, ()):
+                    if row[name] and not isinstance(json.loads(row[name]), dict):
+                        raise ValueError("%s is no object" % name)
+                notes = {
+                    name: sanitizeHtml(row[name]) for name in HTML_FIELDS if row.get(name)
+                }
+                if any(row[name] != html for name, html in notes.items()):
+                    model.update(**notes).where(
+                        model.databaseId == row["databaseId"]
+                    ).bind(database).execute()
+
+
+def _checkValue(field, value):
+    # peewee hands out as it is what it cannot convert.
+    if value is None:
+        fits = field.null
+    elif isinstance(field, DateTimeField):
+        fits = isinstance(value, datetime)
+    elif isinstance(field, DateField):
+        fits = isinstance(value, date)
+    elif isinstance(field, IntegerField):
+        fits = isinstance(value, int)
+    elif isinstance(field, FloatField):
+        fits = isinstance(value, float) and math.isfinite(value)
+    else:
+        fits = True
+    if not fits:
+        raise ValueError("%s holds a value of another kind" % field.name)
+
+
+def createdTimes(database, instanceName):
+    """{map name: {id: creation time}} of the filters and parts of an instance, which
+    the settings and the build plate state refer to."""
+    return {
+        ID_MAPS[model]: {
+            row["databaseId"]: row["created"]
+            for row in ownRows(model, database, instanceName)
+        }
+        for model in (AirFilterModel, PartModel)
+    }
+
+
+def followRows(before, copied, maps):
+    """The maps from the replaced rows (createdTimes() of the target) to the new ones.
+
+    A copy keeps the creation time, so it tells which row of the source (copied) a
+    replaced one was; maps are those of copyInstance(). Rows without one are missing.
+    """
+    result = emptyMaps()
+    for kind, times in before.items():
+        found = {}
+        for number, created in copied[kind].items():
+            found.setdefault(created, []).append(number)
+        for number, created in times.items():
+            same = found.get(created, [])
+            if len(same) == 1 and list(times.values()).count(created) == 1:
+                result[kind][number] = maps[kind][same[0]]
+    return result
+
+
+def copyInstance(source, target, instanceName, sourceName=None, replace=False):
     """Copies the rows of instanceName; returns (maps, row counts by table).
 
     Both databases must be connected. Everything is written in one transaction of
-    the target; CopyRefused when it already holds rows the user made.
+    the target; CopyRefused when it already holds rows the user made. With replace the
+    copy takes their place instead, and what DELETED_MODELS leaves out stays as it is.
     """
-    rows = {
-        model: ownRows(model, source, sourceName or instanceName) for model in COPY_ORDER
-    }
+    models = DELETED_MODELS if replace else COPY_ORDER
+    rows = {model: ownRows(model, source, sourceName or instanceName) for model in models}
     if not any(rows.values()):
         raise ValueError("No local data for the selected instance name")
-    existing = existingUserTables(target, instanceName)
+    existing = [] if replace else existingUserTables(target, instanceName)
     if existing:
         raise CopyRefused(existing)
     maps = emptyMaps()
     counts = {}
     with target.atomic():
-        for model in REPLACED_MODELS:
+        for model in DELETED_MODELS if replace else REPLACED_MODELS:
             model.delete().where(model.instanceName == instanceName).bind(
                 target
             ).execute()
-        for model in COPY_ORDER:
+        for model in models:
             kind = ID_MAPS.get(model)
             for row in rows[model]:
                 row["instanceName"] = instanceName

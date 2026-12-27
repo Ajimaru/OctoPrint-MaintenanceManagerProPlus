@@ -1438,11 +1438,19 @@
             }
         }
 
-        /** The data were deleted on the server, and the air filters with them. */
-        self.forgetFilters = function () {
+        /**
+         * The data were deleted or replaced on the server, and the air filters with them.
+         *
+         * @param {Array.<string>} [disabledFilters] - Keys of the new air filters that are
+         *     switched off.
+         */
+        self.forgetFilters = function (disabledFilters) {
             dropSwitches(function (key) {
                 return key.indexOf("filter:") === 0;
             });
+            if (disabledFilters && disabledFilters.length > 0) {
+                setting("disabledCounters")(self.disabled().concat(disabledFilters));
+            }
             if (self.data()) {
                 self.refresh();
             }

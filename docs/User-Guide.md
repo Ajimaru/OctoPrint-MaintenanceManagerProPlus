@@ -532,7 +532,9 @@ task is deleted.
   entries.
 - **Export** downloads every entry that matches the filter, not only the shown page, as
   **CSV**, **Excel (XLSX)** or **PDF**: date, task, one-time, counter, used (in the display
-  units of the task list), days, parts, part swap, done by and note.
+  units of the task list), days, parts, part swap, done by and note. A file that can be
+  imported again comes from the settings, see
+  [Export / Import](Configuration.md#export--import).
 
 ![Task history searched for a belt task, export menu open](../assets/img/task-history-export.png)
 

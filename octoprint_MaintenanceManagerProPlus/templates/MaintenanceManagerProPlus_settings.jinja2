@@ -4,6 +4,96 @@
                 tabindex="0"
                 role="note">?<span class="mmpp_help_text">{{ text }}</span></span>
 {%- endmacro %}
+{# kind_select(): what a CSV file holds, the same choice for export, import and format. #}
+{% macro kind_select() %}
+    <select class="input-medium"
+            aria-label="{{ _('Content of the CSV file') }}"
+            data-bind="value: $root.transferKind">
+        <option value="tasks">{{ _("Tasks") }}</option>
+        <option value="parts">{{ _("Parts") }}</option>
+        <option value="history">{{ _("Task history") }}</option>
+    </select>
+{% endmacro %}
+{# export_row(name, label, text, kinds): a download in the tab Export / Import; name is one
+   of transferUrls, kinds offers the choice of a CSV file. #}
+{% macro export_row(name, label, text, kinds=False) %}
+    <div class="control-group">
+        <label class="control-label">{{ label }}</label>
+        <div class="controls">
+            {% if kinds %}{{ kind_select() }}{% endif %}
+            <button type="button"
+                    class="btn btn-small"
+                    data-bind="click: function() {transfer.download(transferUrls.{{ name }}());}, enable: transfer.running() === ''">
+                <i class="icon-download"></i> {{ _("Download") }}
+            </button>
+            <span class="help-block">{{ text }}</span>
+        </div>
+    </div>
+{% endmacro %}
+{# import_row(name, accept, text, modes): choose a file and import it; name is one of
+   transfer's imports, modes offers append and replace. #}
+{% macro import_row(name, accept, text, modes=False) %}
+    <div data-bind="with: transfer.{{ name }}">
+        <p>{{ text }}</p>
+        {% if modes %}
+            {{ kind_select() }}
+            <label class="radio">
+                <input type="radio"
+                       name="mmpp-transfer-{{ name }}"
+                       value="append"
+                       data-bind="checked: mode">
+                {{ _("Append: keep all entries and add those of the file") }}
+            </label>
+            <label class="radio">
+                <input type="radio"
+                       name="mmpp-transfer-{{ name }}"
+                       value="replace"
+                       data-bind="checked: mode, enable: $root.database.canAdmin">
+                {{ _("Replace: delete all entries of the chosen kind, then add those of the file (administrators only)") }}
+            </label>
+        {% endif %}
+        <div class="mmpp_transfer_file">
+            <span class="btn fileinput-button">
+                <span>{{ _("Browse...") }}</span>
+                <input type="file"
+                       id="mmpp-transfer-{{ name }}-file"
+                       accept="{{ accept }}"
+                       data-bind="event: {change: chooseFile}">
+            </span>
+            <span data-bind="visible: fileName() === ''">{{ _("No file selected") }}</span>
+            <span data-bind="visible: fileName, text: fileName"></span>
+            <button type="button"
+                    class="btn btn-primary"
+                    data-bind="click: run, enable: canRun">
+                <i class="fa fa-spinner fa-spin"
+                   data-bind="visible: isRunning"></i> {{ _("Upload & import") }}
+            </button>
+        </div>
+        <div class="alert alert-success"
+             data-bind="visible: resultText, text: resultText"></div>
+        <div class="alert alert-error" data-bind="visible: errors().length > 0">
+            <!-- ko foreach: errors -->
+            <div data-bind="text: $data"></div>
+            <!-- /ko -->
+        </div>
+    </div>
+{% endmacro %}
+{# csv_columns(columns): all columns of a CSV file, from the code that reads it. #}
+{% macro csv_columns(columns) %}
+    <p>
+        {{ _("Mandatory columns:") }}
+        {% for column in columns if column.mandatory %}<code>{{ column.label }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    <p>{{ _("Other columns:") }}</p>
+    <ul class="mmpp_csv_columns">
+        {% for column in columns if not column.mandatory %}
+            <li>
+                <code>{{ column.label }}</code>
+                {% if column.description %}{{ _(column.description) | forceescape }}{% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+{% endmacro %}
 <h2 style="font-size: 26px">
     <img src="{{ url_for('plugin.MaintenanceManagerProPlus.static', filename='img/maintenancemanagerproplus.svg') }}"
          alt=""
@@ -26,6 +116,10 @@
     </li>
     <li>
         <a href="#mmpp_settings_tab_mqtt" data-toggle="tab">{{ _("MQTT") }}</a>
+    </li>
+    <li>
+        <a href="#mmpp_settings_tab_transfer"
+           data-toggle="tab">{{ _("Export / Import") }}</a>
     </li>
     <li>
         <a href="#mmpp_settings_tab_database" data-toggle="tab">{{ _("Storage") }}</a>
@@ -427,6 +521,75 @@
         <form class="form-horizontal" data-bind="with: mqtt">
             {% include "MaintenanceManagerProPlus_mqtt_tab.jinja2" %}
         </form>
+    </div>
+    <!-- EXPORT / IMPORT - TAB: view model in static/js/MaintenanceManagerProPlus-transfer.js -->
+    <div class="tab-pane" id="mmpp_settings_tab_transfer">
+        <div class="alert alert-info">
+            <strong>{{ _("Database in Use:") }}</strong>
+            <span data-bind="text: transfer.databaseText"></span>
+            <br>
+            {{ _("Export and import always work on this database. Another one selected in the Storage tab counts once it is saved and OctoPrint is restarted.") }}
+        </div>
+        <div class="alert" role="alert" data-bind="visible: database.notice">
+            <strong data-bind="text: database.notice() ? database.notice().title : ''"></strong>
+            <span data-bind="text: database.notice() ? database.notice().text : ''"></span>
+        </div>
+
+        <h5 class="mmpp_section">{{ _("Export") }}</h5>
+        <form class="form-horizontal" data-bind="visible: transfer.canImport">
+            {{ export_row("csv", _("CSV file"), _("The tasks, the parts or the task history of this printer, for a spreadsheet or for the import below."), kinds=True) }}
+            <div data-bind="visible: transfer.hasDatabaseFile() && database.canAdmin()">
+                {{ export_row("database", _("Database file (.db)"), _("A complete copy of the local database.")) }}
+            </div>
+            <div data-bind="visible: transfer.hasDump() && database.canAdmin()">
+                {{ export_row("dump", _("SQL dump (.sql)"), _("A complete copy of the plugin's tables in the external database, with the data of all printers.")) }}
+            </div>
+        </form>
+        <div class="alert alert-error"
+             data-bind="visible: transfer.exportError, text: transfer.exportError"></div>
+
+        <h5 class="mmpp_section">{{ _("Import") }}</h5>
+        <div class="alert alert-info" data-bind="visible: transfer.canImport">
+            {{ _("Before every import, a backup of the database in use is made and downloaded. If that fails, nothing is imported.") }}
+            <span data-bind="visible: transfer.hasDump() && !database.canAdmin()">{{ _("The backup of an external database holds the data of all printers, so it stays on the server unless you are an administrator.") }}</span>
+        </div>
+        <div class="alert" data-bind="visible: printerStateViewModel.isBusy()">
+            {{ _("Import is not possible while the printer is printing or paused.") }}
+        </div>
+
+        <div class="mmpp_transfer" data-bind="visible: transfer.canImport">
+            <h5 class="mmpp_section">{{ _("CSV Import") }}</h5>
+            {{ import_row("csv", ".csv", _("Takes tasks, parts or the task history of this printer from a CSV file. Append skips history entries already there."), modes=True) }}
+        </div>
+        <div class="mmpp_transfer"
+             data-bind="visible: transfer.hasDatabaseFile() && database.canAdmin()">
+            <h5 class="mmpp_section">{{ _("Database File Restore (.db)") }}</h5>
+            {{ import_row("database", ".db", _("Replaces all data of this printer by that in a copy of the local database, also one of an older version. The printer setup stays as it is.")) }}
+        </div>
+        <div class="mmpp_transfer"
+             data-bind="visible: transfer.hasDump() && database.canAdmin()">
+            <h5 class="mmpp_section">{{ _("SQL Dump Import (.sql)") }}</h5>
+            {{ import_row("dump", ".sql", _("Replaces all data of this printer by that in an SQL dump of this plugin with the same database scheme version. The printer setup and the data of other printers stay as they are.")) }}
+        </div>
+
+        <h5 class="mmpp_section">{{ _("CSV format") }}</h5>
+        <ul>
+            <li>{{ _("One header row, then one row per entry. Separator: comma. Encoding: UTF-8.") }}</li>
+            <li>{{ _("The columns may be in any order. Unknown columns are skipped.") }}</li>
+            <li>{{ _("Numbers with a decimal point: 12.5. Dates: 2026-01-31 or 2026-01-31 14:30:00.") }}</li>
+            <li>{{ _("An empty cell or a - stands for no value.") }}</li>
+            <li>{{ _("If one row has an error, nothing is imported and all errors are listed.") }}</li>
+            <li>{{ _("Counter readings, the guides themselves, air filters, the formatting of notes and earlier uses of a part are not in a CSV file. The database file and the SQL dump hold everything.") }}</li>
+        </ul>
+        {{ kind_select() }}
+        {% for kind, columns in plugin_MaintenanceManagerProPlus_csvColumns.items() %}
+            <div data-bind="visible: transferKind() === '{{ kind }}'">{{ csv_columns(columns) }}</div>
+        {% endfor %}
+        <button type="button"
+                class="btn btn-small"
+                data-bind="click: function() {transfer.download(transferUrls.example());}, enable: transfer.running() === ''">
+            <i class="icon-download"></i> {{ _("Download example CSV") }}
+        </button>
     </div>
     <div class="tab-pane" id="mmpp_settings_tab_database">
         <div data-bind="with: database">

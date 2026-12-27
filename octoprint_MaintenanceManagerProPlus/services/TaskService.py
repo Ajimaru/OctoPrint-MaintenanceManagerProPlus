@@ -86,6 +86,11 @@ class TaskService:
             self.loaded = True
             return True
 
+    @property
+    def writeLock(self):
+        """Held while the rows of the tasks are replaced, so nobody changes one."""
+        return self._lock
+
     # ~~ reading
 
     def _counters(self, counters=None):
@@ -493,6 +498,122 @@ class TaskService:
             self._tasks[taskId] = task
         self._logger.info("Maintenance task %r repeated", task["name"])
         return task
+
+    # ~~ export and import
+
+    def exportRecords(self):
+        """Every task as a record of utils/csvdata.py."""
+        counters = self._counters()
+        with self._lock:
+            tasks = [self._tasks[taskId] for taskId in sorted(self._tasks)]
+        records = []
+        for task in tasks:
+            completed = task["completed"]
+            records.append(
+                {
+                    "name": task["name"],
+                    "counter": task["counter"],
+                    "interval": task["interval"],
+                    "used": None if completed else self._counterUsed(task, counters),
+                    "intervalDays": task["intervalDays"],
+                    "lastDone": task["since"].timestamp(),
+                    "durationMinutes": task["durationMinutes"],
+                    "recurring": task["recurring"] and not completed,
+                    "alerts": task["alerts"],
+                    "completed": completed.timestamp() if completed else None,
+                    "parts": task["parts"],
+                    "guides": task["guides"],
+                    "notes": task["notes"],
+                }
+            )
+        return records
+
+    def importCounters(self):
+        """The counters an imported task may use: also those tasks have already, though
+        they are switched off now."""
+        with self._lock:
+            used = [task["counter"] for task in self._tasks.values() if task["counter"]]
+        return {*self.availableCounters(), *used}
+
+    def importTasks(self, records, replace=False):
+        """Adds tasks (checked records of utils/csvdata.py), all or none; replace puts
+        them in the place of the tasks there.
+
+        A task goes on with what it used since it was last done; without that it counts
+        from now on, like one added by hand.
+        """
+        counters = self._counters()
+        now = self._clock()
+        tasks = [self._imported(record, counters, now) for record in records]
+        # Held while storing: the alert check of the timer writes to tasks by number.
+        with self._lock:
+            stored = self.database.importTasks(tasks, replace)
+            if replace:
+                self._tasks = {}
+            self.storeTasks(stored)
+        self._logger.info(
+            "%d maintenance task(s) imported%s",
+            len(stored),
+            " in place of the others" if replace else "",
+        )
+
+    def _imported(self, record, counters, now):
+        fields = dict(record)
+        lastDone = fields.pop("lastDone")
+        used = fields.pop("used")
+        completed = fields["completed"]
+        if completed is not None:
+            fields["completed"] = datetime.fromtimestamp(completed)
+        fields["since"] = datetime.fromtimestamp(lastDone if lastDone else now)
+        fields["reference"] = self._reference(
+            fields["counter"], counters, fromStart=used is None
+        ) - (used or 0.0)
+        fields["alertedStatus"] = (
+            STATUS_OK if completed else self._currentStatus(fields, counters, now)
+        )
+        return fields
+
+    def exportLog(self):
+        """The whole history, newest first, as records of utils/csvdata.py."""
+        fields = (
+            "taskName",
+            "recurring",
+            "counter",
+            "counterUsed",
+            "secondsUsed",
+            "parts",
+            "partSwap",
+            "user",
+            "note",
+        )
+        return [
+            {
+                "doneAt": entry["doneAt"].timestamp(),
+                **{name: entry[name] for name in fields},
+            }
+            for entry in self.database.loadLog(limit=None)
+        ]
+
+    def importLog(self, records, replace=False):
+        """Adds history entries (checked records of utils/csvdata.py), all or none, and
+        returns how many; those there already are left out. replace puts them in the place
+        of the history there."""
+        # The file has the newest first; of the same second the later one has the higher
+        # number.
+        entries = [
+            {**record, "doneAt": datetime.fromtimestamp(record["doneAt"])}
+            for record in reversed(records)
+        ]
+        # A task done or replaced meanwhile would lose its entry or its number.
+        with self._lock:
+            stored = self.database.importLog(entries, replace)
+        self._logger.info(
+            "%d history entries imported%s, %d were there already",
+            stored,
+            " in place of the others" if replace else "",
+            len(entries) - stored,
+        )
+        return stored
 
     # ~~ helpers
 

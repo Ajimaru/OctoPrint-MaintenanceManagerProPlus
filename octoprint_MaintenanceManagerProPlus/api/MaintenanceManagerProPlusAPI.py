@@ -5,7 +5,9 @@ routes the settings or admin permission.
 """
 
 import math
+import os
 import re
+import tempfile
 from datetime import datetime
 
 import flask
@@ -32,6 +34,7 @@ from octoprint_MaintenanceManagerProPlus.services.MaintenanceModeService import 
 )
 from octoprint_MaintenanceManagerProPlus.services.PartService import (
     PartNotFound,
+    PartsInUse,
     PartsReadOnly,
     PartStateError,
     PartValidationError,
@@ -45,6 +48,7 @@ from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
     PrintRunning,
 )
+from octoprint_MaintenanceManagerProPlus.utils import csvdata
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import KNOWN_BED_TYPES
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from octoprint_MaintenanceManagerProPlus.utils.filtertime import (
@@ -69,6 +73,13 @@ LOG_QUERY_MAX = 200
 LOG_TASK_KEY_MAX = 300
 # The schedule asks for one month view at a time: six weeks at most.
 SCHEDULE_MAX_SPAN = 62 * 86400
+FILE_NAME_DATE = "%Y%m%d-%H%M"
+# OctoPrint takes 100 KB unless told otherwise, see bodysizeHook().
+IMPORT_SIZE_MAX = 100 * 1024 * 1024
+IMPORT_ROUTES = ("/import/backup", "/import/csv", "/import/database", "/import/dump")
+IMPORT_MODES = ("append", "replace")
+# States of OctoPrint's printer, as in printer.is_printing().
+PRINT_STATES = ("printing", "paused", "pausing", "resuming", "cancelling", "finishing")
 
 
 def timestamp(value):
@@ -318,8 +329,16 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             # Counted under the name it would be copied from.
             "local": manager.localSummary(self._settings.get(["databaseCopySourceName"])),
             "external": None,
+            # What an import would replace, None while the database cannot be read.
+            "own": None,
             "canAdmin": Permissions.ADMIN.can(),
         }
+        try:
+            body["own"] = manager.ownCounts()
+        except DatabaseUnavailable:
+            pass
+        except Exception:
+            self._logger.exception("Could not count the tasks, parts and history")
         try:
             body["external"] = manager.externalSummary()
         except Exception:
@@ -435,14 +454,249 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         except Exception:
             self._logger.exception("Dumping the external database failed")
             return self._errors(["The database dump failed, see the OctoPrint log"], 500)
-        fileName = "MaintenanceManagerProPlus-%s-%s.sql" % (
-            manager.settings.name,
-            datetime.now().strftime("%Y%m%d-%H%M"),
+        return self._download(
+            text,
+            "application/sql; charset=utf-8",
+            self._fileName("sql-dump", "sql", ofInstance=False),
         )
-        response = flask.make_response(text)
-        response.headers["Content-Type"] = "application/sql; charset=utf-8"
-        response.headers["Content-Disposition"] = 'attachment; filename="%s"' % fileName
-        return response
+
+    # ~~ export and import
+
+    PRINTING_MESSAGE = "Import is not possible while the printer is printing or paused."
+    IMPORT_FAILED_MESSAGE = (
+        "The import failed, nothing was changed. See octoprint.log for details."
+    )
+
+    @staticmethod
+    def bodysizeHook(currentMaxBodySizes, *args, **kwargs):
+        """Has OctoPrint take uploads of up to 100 MB on the import routes."""
+        return [("POST", route, IMPORT_SIZE_MAX) for route in IMPORT_ROUTES]
+
+    def _fileName(self, content, extension, ofInstance=True):
+        """The name of a downloaded file; with the instance unless it holds the data of
+        all of them."""
+        name = getattr(self, "_instanceName", None) if ofInstance else None
+        words = (
+            "MaintenanceManagerProPlus",
+            content,
+            re.sub(r"[^A-Za-z0-9_]+", "-", name or "").strip("-"),
+            datetime.now().strftime(FILE_NAME_DATE),
+        )
+        return "%s.%s" % ("-".join(word for word in words if word), extension)
+
+    @staticmethod
+    def _download(payload, mediaType, fileName):
+        return flask.Response(
+            payload,
+            mimetype=mediaType,
+            headers={
+                "Content-Disposition": 'attachment; filename="%s"' % fileName,
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/export/<kind>", methods=["GET"])
+    def exportCsv(self, kind):
+        """Download the tasks, parts or history as a CSV file; requires the settings
+        permission.
+        """
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if kind not in csvdata.KINDS:
+            return self._errors(["There is no such export"], 404)
+        try:
+            text = self.transferService.exportCsv(kind)
+        except CountersReadOnly:
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except DatabaseUnavailable:
+            raise
+        except Exception:
+            self._logger.exception("Exporting the %s failed", kind)
+            return self._errors(
+                ["The export failed. See octoprint.log for details."], 500
+            )
+        return self._download(text, "text/csv", self._fileName(kind, "csv"))
+
+    @octoprint.plugin.BlueprintPlugin.route("/export/<kind>/example", methods=["GET"])
+    def exportCsvExample(self, kind):
+        """Download an example CSV file; requires the settings permission."""
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        if kind not in csvdata.KINDS:
+            return self._errors(["There is no such export"], 404)
+        fileName = "MaintenanceManagerProPlus-%s-example.csv" % kind
+        return self._download(csvdata.exampleCsv(kind), "text/csv", fileName)
+
+    @octoprint.plugin.BlueprintPlugin.route("/export/database", methods=["GET"])
+    def exportDatabase(self):
+        """Download a copy of the local database; requires the admin permission."""
+        # Holds the rows of every instance in the file.
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        manager = self._databaseManager()
+        try:
+            self.trackingService.save()
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "copy.db")
+                manager.exportFile(path)
+                with open(path, "rb") as source:
+                    content = source.read()
+        except DatabaseRefused as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Exporting the local database failed")
+            return self._errors(
+                ["The export failed. See octoprint.log for details."], 500
+            )
+        return self._download(
+            content,
+            "application/octet-stream",
+            self._fileName("database", "db", ofInstance=False),
+        )
+
+    def _refusedWhilePrinting(self):
+        """The answer to an import during a print, None without one."""
+        if any(getattr(self._printer, "is_" + state)() for state in PRINT_STATES):
+            return self._errors([self.PRINTING_MESSAGE], 409)
+        return None
+
+    def _uploadedFile(self):
+        # OctoPrint has stored the file in the temp folder and names it in a field of its
+        # own; a path anywhere else came from the request.
+        suffix = self._settings.global_get(["server", "uploads", "pathSuffix"])
+        path = os.path.realpath(flask.request.values.get("file." + suffix) or "")
+        folder = os.path.realpath(tempfile.gettempdir())
+        return path if path.startswith(folder + os.sep) else None
+
+    @octoprint.plugin.BlueprintPlugin.route("/import/backup", methods=["POST"])
+    def backupForImport(self):
+        """Save a copy of the database in use on the server before an import; requires
+        the settings permission.
+        """
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        refused = self._refusedWhilePrinting()
+        if refused is not None:
+            return refused
+        manager = self._databaseManager()
+        try:
+            self.trackingService.save()
+            fileName = manager.backupBeforeImport()
+        except DatabaseUnavailable:
+            raise
+        except DatabaseRefused as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("The backup before an import failed")
+            return self._errors(
+                [
+                    "The backup failed, nothing was imported. See octoprint.log for "
+                    "details."
+                ],
+                500,
+            )
+        return flask.jsonify(
+            {"fileName": fileName, "downloadable": self._mayDownload(fileName)}
+        )
+
+    @staticmethod
+    def _mayDownload(fileName):
+        # A dump holds the rows of every instance that shares the external database.
+        return not fileName.endswith(".sql") or Permissions.ADMIN.can()
+
+    @octoprint.plugin.BlueprintPlugin.route("/import/backup/<name>", methods=["GET"])
+    def getImportBackup(self, name):
+        """Download a copy made before an import; requires the settings permission, a dump
+        the admin permission.
+        """
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        path = self._databaseManager().importBackupPath(name)
+        if path is None:
+            return self._errors(["There is no such backup"], 404)
+        if not self._mayDownload(name):
+            flask.abort(403)
+        with open(path, "rb") as source:
+            content = source.read()
+        return self._download(content, "application/octet-stream", name)
+
+    @octoprint.plugin.BlueprintPlugin.route("/import/csv", methods=["POST"])
+    def importCsv(self):
+        """Import tasks, parts or history from a CSV file; requires the settings
+        permission, and the admin permission to replace the ones there.
+        """
+        if not Permissions.SETTINGS.can():
+            flask.abort(403)
+        kind = flask.request.values.get("kind")
+        mode = flask.request.values.get("mode")
+        if kind not in csvdata.KINDS or mode not in IMPORT_MODES:
+            return self._errors(["The kind or the mode of the import is missing"])
+        if mode == "replace" and not Permissions.ADMIN.can():
+            flask.abort(403)
+        refused = self._refusedWhilePrinting()
+        if refused is not None:
+            return refused
+        path = self._uploadedFile()
+        if path is None:
+            return self._errors(["No file was sent"])
+        try:
+            result = self.transferService.importCsv(kind, path, mode == "replace")
+        except csvdata.CsvImportError as error:
+            return self._errors(
+                [
+                    "The file was not imported. Correct it and try again.",
+                    *error.messages,
+                ]
+            )
+        except PartsInUse as error:
+            return self._errors(error.messages, 409)
+        except (CountersReadOnly, PartsReadOnly):
+            return self._errors([self.READ_ONLY_MESSAGE], 409)
+        except DatabaseUnavailable:
+            raise
+        except Exception:
+            self._logger.exception("Importing the %s failed", kind)
+            return self._errors([self.IMPORT_FAILED_MESSAGE], 500)
+        if kind != csvdata.HISTORY:
+            # Task states and their counters move with the parts.
+            self.push_tasks(self.taskService.changedStates(force=True), immediate=True)
+        return flask.jsonify(result)
+
+    @octoprint.plugin.BlueprintPlugin.route("/import/database", methods=["POST"])
+    def importDatabase(self):
+        """Replace this instance's data in the local database with those of a database
+        file; requires the admin permission.
+        """
+        return self._replaceDatabase(self.importDatabaseFile)
+
+    @octoprint.plugin.BlueprintPlugin.route("/import/dump", methods=["POST"])
+    def importDump(self):
+        """Replace this instance's data in the external database with those of an SQL
+        dump; requires the admin permission.
+        """
+        return self._replaceDatabase(self.importDatabaseDump)
+
+    def _replaceDatabase(self, run):
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        self._databaseManager()
+        refused = self._refusedWhilePrinting()
+        if refused is not None:
+            return refused
+        path = self._uploadedFile()
+        if path is None:
+            return self._errors(["No file was sent"])
+        try:
+            return flask.jsonify(run(path))
+        except PrintRunning:
+            return self._errors([self.PRINTING_MESSAGE], 409)
+        except DatabaseUnavailable:
+            raise
+        except DatabaseRefused as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Importing the database failed")
+            return self._errors([self.IMPORT_FAILED_MESSAGE], 500)
 
     # ~~ maintenance mode
 
@@ -899,19 +1153,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         payload, mediaType, extension = buildExport(
             fmt, history["entries"], counters, texts, subtitle
         )
-        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", instance).strip("_.")
-        fileName = "MaintenanceManagerProPlus-history-%s%s.%s" % (
-            name + "-" if name else "",
-            now.strftime("%Y%m%d-%H%M"),
-            extension,
-        )
-        return flask.Response(
-            payload,
-            mimetype=mediaType,
-            headers={
-                "Content-Disposition": 'attachment; filename="%s"' % fileName,
-                "Cache-Control": "no-store",
-            },
+        return self._download(
+            payload, mediaType, self._fileName("history-report", extension)
         )
 
     # ~~ build plates

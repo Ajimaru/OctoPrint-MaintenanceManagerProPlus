@@ -325,6 +325,35 @@ def test_the_report_has_the_plate_of_its_print(setup, tracking, tmp_path):
     assert plates.reportFor({"startedAt": datetime.fromtimestamp(NOW)}) is None
 
 
+def test_an_import_renumbers_the_plates_of_the_state(setup, make, tracking, tmp_path):
+    plates, _ = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Satin"))
+    assert plates.payload()["mismatch"]["expected"]["id"] == 3
+
+    # The plate at the bed is not in the imported data.
+    plates.remap({"part": {3: 7}})
+
+    mismatch = plates.payload()["mismatch"]
+    assert mismatch["expected"] == {"id": 7, "name": "Satin"}
+    assert mismatch["installed"] == [{"id": None, "name": "Smooth PEI"}]
+    assert plates.payload()["lastDetected"]["partId"] == 7
+    restarted, _ = make()
+    assert restarted.payload()["mismatch"] == mismatch
+
+
+def test_the_warning_goes_with_the_plate_an_import_does_not_bring(
+    setup, tracking, tmp_path
+):
+    plates, _ = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Satin"))
+
+    plates.remap({"part": {}})
+
+    assert plates.payload()["mismatch"] is None
+    assert plates.payload()["lastDetected"]["partId"] is None
+    plates.partsChanged()
+
+
 def test_a_damaged_state_file_starts_empty(tmp_path, make):
     (tmp_path / STATE_FILE).write_text("{broken", encoding="utf-8")
 

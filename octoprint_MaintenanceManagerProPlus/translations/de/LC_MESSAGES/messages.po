@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OctoPrint-MaintenanceManagerProPlus 1.0.0.dev23\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-27 14:26+0100\n"
+"POT-Creation-Date: 2026-12-27 15:59+0100\n"
 "PO-Revision-Date: 2026-12-04 16:09+0100\n"
 "Last-Translator: Ajimaru\n"
 "Language: de\n"
@@ -19,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: octoprint_MaintenanceManagerProPlus/__init__.py:1248
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1324
 msgid ""
 "Allows to add, change, delete and complete maintenance tasks, to add, "
 "install and remove tracked parts, to reset the trip counters, to switch "
@@ -30,7 +30,7 @@ msgstr ""
 "Trip-Zähler, das Schalten von Hand geschalteter Luftfilter und das "
 "Schalten des Wartungsmodus"
 
-#: octoprint_MaintenanceManagerProPlus/__init__.py:1360
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1436
 msgid "Maintenance"
 msgstr "Wartung"
 
@@ -309,6 +309,7 @@ msgid "Do you really want to delete it?"
 msgstr "Willst du sie wirklich löschen?"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:719
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3439
 msgid "Keep data"
 msgstr "Daten behalten"
 
@@ -343,7 +344,7 @@ msgid "Copy at the next start"
 msgstr "Beim nächsten Start kopieren"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:787
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:674
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:837
 msgid "Upgrade database scheme"
 msgstr "Datenbankschema aktualisieren"
 
@@ -380,7 +381,6 @@ msgid "Scheme upgrade failed. See octoprint.log for details."
 msgstr "Schema-Upgrade fehlgeschlagen. Details stehen in octoprint.log."
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:844
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3357
 msgid "The dump could not be downloaded."
 msgstr "Der Dump konnte nicht heruntergeladen werden."
 
@@ -441,9 +441,9 @@ msgstr "%(guide)s wird gelöscht."
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:448
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1380
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1570
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3311
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:172
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:173
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3312
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:266
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:267
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:248
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:439
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:593
@@ -542,7 +542,7 @@ msgstr "Neues Teil: %(name)s"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:280
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:144
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:120
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:214
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:454
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:471
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1294
@@ -709,7 +709,7 @@ msgstr "Externe Kammerheizung"
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:783
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:117
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:310
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3254
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3255
 msgid "Air filter"
 msgstr "Luftfilter"
 
@@ -928,7 +928,7 @@ msgstr "Luftfilter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:666
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:104
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3241
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3242
 msgid "Chamber heater"
 msgstr "Kammerheizung"
 
@@ -1110,7 +1110,7 @@ msgid "Swap the plate in the Parts tab automatically"
 msgstr "Platte unter Teile automatisch tauschen"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1263
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:200
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:294
 msgid "Add air filter"
 msgstr "Luftfilter hinzufügen"
 
@@ -1130,11 +1130,11 @@ msgstr "Der Luftfilter ist gespeichert, seine Wechsel-Aufgabe nicht:"
 msgid "The air filter could not be saved."
 msgstr "Der Luftfilter konnte nicht gespeichert werden."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1479
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1487
 msgid "The air filter could not be deleted."
 msgstr "Der Luftfilter konnte nicht gelöscht werden."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1486
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1494
 #, python-format
 msgid ""
 "%(name)s and its run time will be deleted. Tasks on it stay, but wait on "
@@ -1143,102 +1143,144 @@ msgstr ""
 "%(name)s und seine Laufzeit werden gelöscht. Aufgaben darauf bleiben, "
 "richten sich aber nur noch nach ihren Tagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1515
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1523
 msgid "The printer setup could not be loaded."
 msgstr "Die Drucker-Einrichtung konnte nicht geladen werden."
 
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:53
+msgid "You are not allowed to do this."
+msgstr "Dafür fehlen dir die Rechte."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:54
+msgid "The file is too large."
+msgstr "Die Datei ist zu groß."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:56
+#, python-format
+msgid "The server answered with HTTP status %(status)s."
+msgstr "Der Server hat mit HTTP-Status %(status)s geantwortet."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:95
+msgid "The server did not answer."
+msgstr "Der Server hat nicht geantwortet."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:117
+msgid "The downloaded file is empty."
+msgstr "Die heruntergeladene Datei ist leer."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:190
+msgid "Local (SQLite)"
+msgstr "Lokal (SQLite)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:191
+msgid "External (MySQL / MariaDB)"
+msgstr "Extern (MySQL / MariaDB)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:192
+msgid "External (PostgreSQL)"
+msgstr "Extern (PostgreSQL)"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:255
+msgid "No backup was created."
+msgstr "Es wurde kein Backup erstellt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-transfer.js:341
+#, python-format
+msgid "Import aborted: %(error)s"
+msgstr "Import abgebrochen: %(error)s"
+
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:99
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:127
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3236
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3237
 msgid "Print time"
 msgstr "Druckzeit"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:100
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3237
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3238
 msgid "Power-on time"
 msgstr "Einschaltzeit"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:101
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:128
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3238
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3239
 msgid "Prints"
 msgstr "Drucke"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:102
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3239
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3240
 msgid "Bed heater"
 msgstr "Bettheizung"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:103
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3240
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3241
 msgid "Hotend heater"
 msgstr "Hotend-Heizung"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:105
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3242
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3243
 msgid "Part cooling fan"
 msgstr "Bauteillüfter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:106
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3243
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3244
 msgid "Hotend fan"
 msgstr "Hotend-Lüfter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:107
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3244
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3245
 msgid "Auxiliary fan"
 msgstr "Zusatzlüfter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:108
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3245
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3246
 msgid "Chamber fan"
 msgstr "Kammerlüfter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:109
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3246
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:252
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3247
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:346
 msgid "Fan"
 msgstr "Lüfter"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:110
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3247
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3248
 msgid "X axis"
 msgstr "X-Achse"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:111
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3248
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3249
 msgid "Y axis"
 msgstr "Y-Achse"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:112
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3249
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3250
 msgid "Z axis"
 msgstr "Z-Achse"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:113
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3250
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3251
 msgid "Motor"
 msgstr "Motor"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:114
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3251
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3252
 msgid "Extruder"
 msgstr "Extruder"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:115
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:133
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3252
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3253
 msgid "Tool changes"
 msgstr "Werkzeugwechsel"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:116
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:134
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3253
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3254
 msgid "Filament changes"
 msgstr "Filamentwechsel"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:118
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3255
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3256
 msgid "Deleted air filter"
 msgstr "Gelöschter Luftfilter"
 
@@ -1282,7 +1324,7 @@ msgid "Heater time"
 msgstr "Heizzeit"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:130
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:346
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:440
 msgid "Extrusion"
 msgstr "Extrusion"
 
@@ -1477,7 +1519,7 @@ msgstr "Datei entladen und den Wartungsmodus einschalten?"
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2746
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2784
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2826
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:310
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:404
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:939
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1187
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1466
@@ -1536,6 +1578,7 @@ msgstr "%(first)d–%(last)d von %(total)d"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:943
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1059
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:14
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:47
 msgid "Task history"
 msgstr "Aufgabenverlauf"
@@ -1583,6 +1626,7 @@ msgid "Unit"
 msgstr "Einheit"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1026
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:13
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:41
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:871
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1000
@@ -1751,7 +1795,7 @@ msgid "No task moved by this print"
 msgstr "Keine Aufgabe durch diesen Druck verändert"
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1838
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:97
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:191
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1246
 msgid "Build plate"
 msgstr "Druckplatte"
@@ -1959,43 +2003,113 @@ msgstr ""
 "Am Drucker selbst wurde ein Druck gestartet, während der Wartungsmodus an"
 " ist."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3194
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3195
 msgid "counters"
 msgstr "Zähler"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3195
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3196
 msgid "task states, always retained"
 msgstr "Aufgabenzustände, immer retained"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3198
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3199
 msgid "alerts, never retained; switched in the Alerts tab"
 msgstr "Alarme, nie retained; Schalter im Tab Alarme"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3204
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3205
 msgid "online / offline, always retained"
 msgstr "online / offline, immer retained"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3208
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3209
 msgid "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
 msgstr ""
 "abonniert: ON oder OFF schaltet einen von Hand geschalteten Luftfilter (+"
 " ist seine ID)"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3214
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3215
 msgid "subscribed: ON or OFF switches the maintenance mode"
 msgstr "abonniert: ON oder OFF schaltet den Wartungsmodus"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3309
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3310
 msgid "Delete air filter"
 msgstr "Luftfilter löschen"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3334
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3335
 msgid "The request failed."
 msgstr "Die Anfrage ist fehlgeschlagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3366
-msgid "The dump is empty."
-msgstr "Der Dump ist leer."
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3432
+msgid "The data of other printers stays as it is."
+msgstr "Die Daten anderer Drucker bleiben unverändert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3436
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3440
+msgid "Replace data"
+msgstr "Daten ersetzen"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3437
+msgid "A backup is made first."
+msgstr "Vorher wird ein Backup erstellt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3438
+msgid "Do you really want to replace it?"
+msgstr "Willst du sie wirklich ersetzen?"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3457
+#, python-format
+msgid ""
+"All %(count)s task(s) of this printer are deleted and replaced by those "
+"in %(file)s. The task history stays as it is."
+msgstr ""
+"Alle %(count)s Aufgaben dieses Druckers werden gelöscht und durch die aus"
+" %(file)s ersetzt. Der Aufgabenverlauf bleibt unverändert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3460
+#, python-format
+msgid ""
+"All %(count)s part(s) of this printer are deleted and replaced by those "
+"in %(file)s."
+msgstr ""
+"Alle %(count)s Teile dieses Druckers werden gelöscht und durch die aus "
+"%(file)s ersetzt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3463
+#, python-format
+msgid ""
+"All %(count)s entries in the task history of this printer are deleted and"
+" replaced by those in %(file)s."
+msgstr ""
+"Alle %(count)s Einträge im Aufgabenverlauf dieses Druckers werden "
+"gelöscht und durch die aus %(file)s ersetzt."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3473
+#, python-format
+msgid ""
+"All data of this printer is deleted and replaced by that in %(file)s: "
+"%(tasks)s task(s), %(parts)s part(s), %(history)s entries in the task "
+"history, and all counters, guides and air filters."
+msgstr ""
+"Alle Daten dieses Druckers werden gelöscht und durch die aus %(file)s "
+"ersetzt: %(tasks)s Aufgabe(n), %(parts)s Teil(e), %(history)s Einträge im"
+" Aufgabenverlauf sowie alle Zähler, Anleitungen und Luftfilter."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3504
+#, python-format
+msgid "%(count)s row(s) were imported."
+msgstr "%(count)s Zeile(n) importiert."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3510
+#, python-format
+msgid "%(count)s were already there."
+msgstr "%(count)s waren schon vorhanden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3525
+#, python-format
+msgid ""
+"The data was replaced: %(tasks)s task(s), %(parts)s part(s), %(history)s "
+"entries in the task history."
+msgstr ""
+"Die Daten wurden ersetzt: %(tasks)s Aufgabe(n), %(parts)s Teil(e), "
+"%(history)s Einträge im Aufgabenverlauf."
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:28
 msgid "OctoPrint-MQTT:"
@@ -2027,7 +2141,7 @@ msgid "Get the plugin"
 msgstr "Plugin herunterladen"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:57
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:28
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:118
 msgid "MQTT"
 msgstr "MQTT"
 
@@ -2151,57 +2265,106 @@ msgstr "Wird geladen…"
 msgid "Details…"
 msgstr "Details…"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:14
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:10
+msgid "Content of the CSV file"
+msgstr "Inhalt der CSV-Datei"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:12
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:811
+msgid "Tasks"
+msgstr "Aufgaben"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:27
+msgid "Download"
+msgstr "Download"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:45
+msgid "Append: keep all entries and add those of the file"
+msgstr "Anhängen: alle Einträge behalten und die aus der Datei hinzufügen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:52
+msgid ""
+"Replace: delete all entries of the chosen kind, then add those of the "
+"file (administrators only)"
+msgstr ""
+"Ersetzen: alle Einträge der gewählten Art löschen, dann die aus der Datei"
+" hinzufügen (nur Administratoren)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:57
+msgid "Browse..."
+msgstr "Durchsuchen..."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:63
+msgid "No file selected"
+msgstr "Keine Datei ausgewählt"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:69
+msgid "Upload & import"
+msgstr "Hochladen und importieren"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:84
+msgid "Mandatory columns:"
+msgstr "Pflichtspalten:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:87
+msgid "Other columns:"
+msgstr "Weitere Spalten:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:104
 msgid "Version"
 msgstr "Version"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:19
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:109
 msgid "Printer setup"
 msgstr "Drucker-Einrichtung"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:22
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:112
 msgid "Display"
 msgstr "Anzeige"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:25
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:115
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:840
 msgid "Alerts"
 msgstr "Alarme"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:31
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:122
+msgid "Export / Import"
+msgstr "Export / Import"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:125
 msgid "Storage"
 msgstr "Speicher"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:34
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:128
 msgid "Info"
 msgstr "Info"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:46
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:140
 msgid "Connection:"
 msgstr "Verbindung:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:48
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:142
 msgid "Model:"
 msgstr "Modell:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:49
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:143
 msgid "Printer profile:"
 msgstr "Druckerprofil:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:50
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:186
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:144
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:280
 msgid "Detected:"
 msgstr "Erkannt:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:56
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:150
 msgid "Detect again"
 msgstr "Erneut erkennen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:66
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:160
 msgid "Printer properties"
 msgstr "Druckereigenschaften"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:66
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:160
 msgid ""
 "External chamber heater names the device; Counted chamber heater picks "
 "the heater whose on-time counts, often that same device: on Klipper any "
@@ -2213,7 +2376,7 @@ msgstr ""
 "seiner Heizungen, sonst die vom Drucker gemeldete oder eine in OctoPrint-"
 "PandaBreath eingerichtete Panda Breath."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:67
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:161
 msgid ""
 "Auto takes what the printer or a plugin reports. Tool heads and the "
 "heated bed come from the printer profile (Printer Profiles in the "
@@ -2223,7 +2386,7 @@ msgstr ""
 " Heizbett kommen aus dem Druckerprofil (Druckerprofile in den "
 "Einstellungen)."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:98
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:192
 msgid ""
 "Build plates are parts with the slicer plate types they stand for, "
 "installed at the bed (Maintenance tab, Parts)."
@@ -2231,11 +2394,11 @@ msgstr ""
 "Druckplatten sind Teile mit den Plattentypen des Slicers, für die sie "
 "stehen, eingebaut am Druckbett (Tab Wartung, Teile)."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:101
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:195
 msgid "Detection"
 msgstr "Erkennung"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:101
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:195
 msgid ""
 "At each print start the print file says which plate it was sliced for: "
 "the slicer's plate type wins, the mark mmpp_plate from a custom start "
@@ -2249,15 +2412,15 @@ msgstr ""
 "Typs und ersetzt ihn bei Slicern ohne Plattentypen. Bei automatischem "
 "Tausch zählt der Druck schon für die neue Platte."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:115
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:209
 msgid "Use the plate type of the slicer (OrcaSlicer, Bambu Studio)"
 msgstr "Plattentyp des Slicers verwenden (OrcaSlicer, Bambu Studio)"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:131
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:225
 msgid "Parts and counters"
 msgstr "Bauteile und Zähler"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:132
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:226
 msgid ""
 "A counter that is off does not count and is left out of the navbar, the "
 "Maintenance tab, MQTT and Home Assistant. Its value is kept: switched on "
@@ -2268,7 +2431,7 @@ msgstr ""
 " eingeschaltet, zählt er von dort weiter. Änderungen gelten nach dem "
 "Speichern der Einstellungen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:133
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:227
 msgid ""
 "Air filters count the hours their source runs. They are added, changed "
 "and deleted at once, without saving the settings."
@@ -2276,7 +2439,7 @@ msgstr ""
 "Luftfilter zählen die Stunden, die ihre Quelle läuft. Sie werden sofort "
 "hinzugefügt, geändert und gelöscht, ohne die Einstellungen zu speichern."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:137
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:231
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:298
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:888
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:889
@@ -2285,16 +2448,16 @@ msgstr ""
 msgid "Part"
 msgstr "Bauteil"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:138
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:232
 msgid "Detected by"
 msgstr "Erkannt durch"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:139
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:233
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:26
 msgid "Counters"
 msgstr "Zähler"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:139
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:233
 msgid ""
 "A task on a counter that is off waits on its days only. Part cooling and "
 "hotend fans count from the start, every other fan once switched on here."
@@ -2303,8 +2466,8 @@ msgstr ""
 "Tagen. Bauteil- und Hotend-Lüfter zählen von Anfang an, alle anderen "
 "Lüfter erst, wenn sie hier eingeschaltet sind."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:165
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:166
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:259
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:260
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:243
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:429
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:588
@@ -2312,44 +2475,44 @@ msgstr ""
 msgid "Edit"
 msgstr "Bearbeiten"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:193
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:287
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:218
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:312
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:780
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1222
 msgid "Name"
 msgstr "Name"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:224
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:318
 msgid "e.g. HEPA filter"
 msgstr "z. B. HEPA-Filter"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:230
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:324
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:453
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1300
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1502
 msgid "Place"
 msgstr "Ort"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:236
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:330
 msgid "optional, e.g. in the lid"
 msgstr "optional, z. B. im Deckel"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:242
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:336
 msgid "Runs"
 msgstr "Läuft"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:253
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:347
 msgid "Heater"
 msgstr "Heizung"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:264
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:358
 msgid "Replace after"
 msgstr "Wechsel nach"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:264
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:358
 msgid ""
 "Optional: adds a recurring maintenance task on this filter's run time. "
 "Done on that task means the filter was replaced."
@@ -2357,39 +2520,39 @@ msgstr ""
 "Optional: legt eine wiederkehrende Wartungsaufgabe auf die Laufzeit "
 "dieses Filters an. „Erledigt“ an dieser Aufgabe heißt: Filter gewechselt."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:277
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:371
 msgid "Already ran"
 msgstr "Bereits gelaufen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:277
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:371
 msgid "How long the filter in place has run so far; the task counts it."
 msgstr ""
 "Wie lange der eingesetzte Filter schon gelaufen ist; die Aufgabe zählt "
 "das mit."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:291
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:385
 msgid "Task name"
 msgstr "Name der Aufgabe"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:306
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:400
 msgid "Save air filter"
 msgstr "Luftfilter speichern"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:326
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:420
 msgid "Show the counters in a popup"
 msgstr "Zähler in einem Popup zeigen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:326
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:420
 msgid ""
 "In the lower right corner, in addition to the navbar menu and the "
 "Maintenance tab."
 msgstr "Unten rechts, zusätzlich zum Navbar-Menü und zum Tab Wartung."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:330
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:424
 msgid "Units"
 msgstr "Einheiten"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:331
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:425
 msgid ""
 "The units apply to the navbar menu, the Maintenance tab, the popup and "
 "the maintenance tasks, where intervals are entered in them too. Automatic"
@@ -2401,66 +2564,66 @@ msgstr ""
 "Automatisch nutzen Aufgaben Stunden und Meter. MQTT und Home Assistant "
 "bleiben bei Sekunden und Millimetern."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:333
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:427
 msgid "Distances"
 msgstr "Strecken"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:333
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:427
 msgid "Axes and motors."
 msgstr "Achsen und Motoren."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:337
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:350
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:431
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:444
 msgid "Automatic (mm, m, km)"
 msgstr "Automatisch (mm, m, km)"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:359
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
 msgid "Times"
 msgstr "Zeiten"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:359
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
 msgid "Print time, heaters, fans and air filters."
 msgstr "Druckzeit, Heizungen, Lüfter und Luftfilter."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:363
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:457
 msgid "Automatic (1d 04h 05m 09s)"
 msgstr "Automatisch (1d 04h 05m 09s)"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:364
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:458
 msgid "Automatic (28:05:09)"
 msgstr "Automatisch (28:05:09)"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:371
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:465
 msgid "Schedule and costs"
 msgstr "Zeitplan und Kosten"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:373
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:467
 msgid "Week starts on"
 msgstr "Woche beginnt am"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:373
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:467
 msgid "In the schedule. By language follows the language OctoPrint is shown in."
 msgstr ""
 "Im Zeitplan. „Nach Sprache“ folgt der Sprache, in der OctoPrint angezeigt"
 " wird."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:377
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:471
 msgid "By language"
 msgstr "Nach Sprache"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:378
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
 msgid "Monday"
 msgstr "Montag"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:379
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:473
 msgid "Sunday"
 msgstr "Sonntag"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:384
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:478
 msgid "Currency symbol"
 msgstr "Währungssymbol"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:384
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:478
 msgid ""
 "Shown with part prices and part costs. The maintenance report sends it "
 "along with the costs of a print."
@@ -2468,11 +2631,11 @@ msgstr ""
 "Wird bei Teilepreisen und Teilekosten angezeigt. Der Wartungsbericht "
 "schickt es mit den Kosten eines Drucks mit."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:402
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:496
 msgid "Maintenance alerts"
 msgstr "Wartungsalarme"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:402
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:496
 #, python-format
 msgid ""
 "A notice in the browser and an MQTT message when a task becomes due soon "
@@ -2483,11 +2646,11 @@ msgstr ""
 "fällig (90 %%) oder fällig wird, jeweils einmal. Ein geschlossener "
 "Browser zeigt Verpasstes beim nächsten Öffnen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:411
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:505
 msgid "Warn at print start"
 msgstr "Beim Druckstart warnen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:411
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:505
 msgid ""
 "Asks before a print started in OctoPrint while tasks are due. A print "
 "started elsewhere, on the printer or in another interface, gets a notice "
@@ -2497,7 +2660,7 @@ msgstr ""
 " sind. Ein anderswo gestarteter Druck (am Drucker oder in einer anderen "
 "Oberfläche) bekommt einen Hinweis, sobald er läuft."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:415
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:509
 msgid ""
 "Tasks with alerts turned off in the task dialog raise neither. Due tasks "
 "stay marked in the navbar and the Maintenance tab either way."
@@ -2506,11 +2669,11 @@ msgstr ""
 "aus. Fällige Aufgaben bleiben in der Navbar und im Tab Wartung trotzdem "
 "markiert."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:422
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:516
 msgid "The counters, the task states and the alerts."
 msgstr "Die Zähler, die Aufgabenzustände und die Alarme."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:423
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:517
 msgid ""
 "Only changed values are sent: while printing at most once per interval, "
 "at a pause or the end of a print at once. A task that becomes due soon or"
@@ -2520,7 +2683,7 @@ msgstr ""
 "Intervall, bei einer Pause oder am Druckende sofort. Eine Aufgabe, die "
 "bald fällig oder fällig wird, geht sofort raus."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:424
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:518
 msgid ""
 "with print time, X/Y/Z axis, CoreXY motors, extruders, tool and filament "
 "changes, heater on-times, fan and air filter run times, a switch per air "
@@ -2533,7 +2696,7 @@ msgstr ""
 "Schalter für den Wartungsmodus, Erfassungsbeginn, fälligen Aufgaben, "
 "einem Sensor pro Aufgabe und einem Alarm-Event."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:425
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:519
 msgid ""
 "Only the maintenance mode and air filters switched by hand can be "
 "switched via MQTT: ON or OFF on their set topic. Everything else is read-"
@@ -2543,25 +2706,185 @@ msgstr ""
 "Luftfilter schalten: ON oder OFF auf ihrem set-Topic. Alles andere ist "
 "nur lesbar."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:445
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:528
+msgid "Database in Use:"
+msgstr "Verwendete Datenbank:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:531
+msgid ""
+"Export and import always work on this database. Another one selected in "
+"the Storage tab counts once it is saved and OctoPrint is restarted."
+msgstr ""
+"Export und Import nutzen immer diese Datenbank. Eine andere, im Tab "
+"Speicher ausgewählte, zählt erst nach dem Speichern und einem Neustart "
+"von OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:538
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:658
+msgid "Export"
+msgstr "Export"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:540
+msgid "CSV file"
+msgstr "CSV-Datei"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:540
+msgid ""
+"The tasks, the parts or the task history of this printer, for a "
+"spreadsheet or for the import below."
+msgstr ""
+"Die Aufgaben, die Teile oder der Aufgabenverlauf dieses Druckers, für "
+"eine Tabellenkalkulation oder für den Import unten."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:542
+msgid "Database file (.db)"
+msgstr "Datenbankdatei (.db)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:542
+msgid "A complete copy of the local database."
+msgstr "Eine vollständige Kopie der lokalen Datenbank."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:545
+msgid "SQL dump (.sql)"
+msgstr "SQL-Dump (.sql)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:545
+msgid ""
+"A complete copy of the plugin's tables in the external database, with the"
+" data of all printers."
+msgstr ""
+"Eine vollständige Kopie der Plugin-Tabellen in der externen Datenbank, "
+"mit den Daten aller Drucker."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:551
+msgid "Import"
+msgstr "Import"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:553
+msgid ""
+"Before every import, a backup of the database in use is made and "
+"downloaded. If that fails, nothing is imported."
+msgstr ""
+"Vor jedem Import wird ein Backup der benutzten Datenbank erstellt und "
+"heruntergeladen. Scheitert das, wird nichts importiert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:554
+msgid ""
+"The backup of an external database holds the data of all printers, so it "
+"stays on the server unless you are an administrator."
+msgstr ""
+"Das Backup einer externen Datenbank enthält die Daten aller Drucker, "
+"daher bleibt es auf dem Server, wenn du kein Administrator bist."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:557
+msgid "Import is not possible while the printer is printing or paused."
+msgstr "Solange der Drucker druckt oder pausiert ist, ist kein Import möglich."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:561
+msgid "CSV Import"
+msgstr "CSV-Import"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:562
+msgid ""
+"Takes tasks, parts or the task history of this printer from a CSV file. "
+"Append skips history entries already there."
+msgstr ""
+"Übernimmt Aufgaben, Teile oder den Aufgabenverlauf dieses Druckers aus "
+"einer CSV-Datei. Anhängen überspringt schon vorhandene Einträge im "
+"Verlauf."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:566
+msgid "Database File Restore (.db)"
+msgstr "Datenbankdatei wiederherstellen (.db)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:567
+msgid ""
+"Replaces all data of this printer by that in a copy of the local "
+"database, also one of an older version. The printer setup stays as it is."
+msgstr ""
+"Ersetzt alle Daten dieses Druckers durch die aus einer Kopie der lokalen "
+"Datenbank, auch der einer älteren Version. Die Drucker-Einrichtung bleibt"
+" unverändert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:571
+msgid "SQL Dump Import (.sql)"
+msgstr "SQL-Dump-Import (.sql)"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:572
+msgid ""
+"Replaces all data of this printer by that in an SQL dump of this plugin "
+"with the same database scheme version. The printer setup and the data of "
+"other printers stay as they are."
+msgstr ""
+"Ersetzt alle Daten dieses Druckers durch die aus einem SQL-Dump dieses "
+"Plugins mit derselben Version des Datenbankschemas. Die Drucker-"
+"Einrichtung und die Daten anderer Drucker bleiben unverändert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:575
+msgid "CSV format"
+msgstr "CSV-Format"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:577
+msgid "One header row, then one row per entry. Separator: comma. Encoding: UTF-8."
+msgstr ""
+"Eine Kopfzeile, dann eine Zeile je Eintrag. Trennzeichen: Komma. "
+"Kodierung: UTF-8."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:578
+msgid "The columns may be in any order. Unknown columns are skipped."
+msgstr ""
+"Die Reihenfolge der Spalten ist egal. Unbekannte Spalten werden "
+"übersprungen."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:579
+msgid ""
+"Numbers with a decimal point: 12.5. Dates: 2026-01-31 or 2026-01-31 "
+"14:30:00."
+msgstr "Zahlen mit Dezimalpunkt: 12.5. Datum: 2026-01-31 oder 2026-01-31 14:30:00."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:580
+msgid "An empty cell or a - stands for no value."
+msgstr "Eine leere Zelle oder ein - steht für keinen Wert."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:581
+msgid "If one row has an error, nothing is imported and all errors are listed."
+msgstr ""
+"Hat eine Zeile einen Fehler, wird nichts importiert und alle Fehler "
+"werden aufgelistet."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:582
+msgid ""
+"Counter readings, the guides themselves, air filters, the formatting of "
+"notes and earlier uses of a part are not in a CSV file. The database file"
+" and the SQL dump hold everything."
+msgstr ""
+"Zählerstände, die Anleitungen selbst, Luftfilter, die Formatierung von "
+"Notizen und frühere Einsätze eines Teils stehen nicht in der CSV-Datei. "
+"Datenbankdatei und SQL-Dump enthalten alles."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:591
+msgid "Download example CSV"
+msgstr "Beispiel-CSV herunterladen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:608
 msgid "The database settings changed. They apply after a restart of OctoPrint."
 msgstr ""
 "Die Datenbankeinstellungen wurden geändert. Sie gelten nach einem "
 "Neustart von OctoPrint."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:447
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:610
 msgid "In use:"
 msgstr "In Gebrauch:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:451
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:614
 msgid "Instance Name"
 msgstr "Instanzname"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:616
 msgid "OctoPrint Name"
 msgstr "OctoPrint-Name"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:616
 msgid ""
 "Names this OctoPrint in the database; each instance sharing an external "
 "database needs its own."
@@ -2569,31 +2892,31 @@ msgstr ""
 "Benennt dieses OctoPrint in der Datenbank; jede Instanz, die eine externe"
 " Datenbank teilt, braucht einen eigenen Namen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:459
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:622
 msgid "Renaming starts empty: existing data stays under the old name."
 msgstr ""
 "Unter einem neuen Namen beginnt alles leer: Vorhandene Daten bleiben "
 "unter dem alten Namen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:463
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:626
 msgid "Local SQLite3 Database"
 msgstr "Lokale SQLite3-Datenbank"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:469
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:632
 msgid "Use local SQLite3 database"
 msgstr "Lokale SQLite3-Datenbank verwenden"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:469
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:632
 msgid "Part of OctoPrint's backup. A change applies after a restart of OctoPrint."
 msgstr ""
 "Teil der OctoPrint-Sicherung. Eine Änderung gilt nach einem Neustart von "
 "OctoPrint."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:635
 msgid "Database file location"
 msgstr "Speicherort der Datenbankdatei"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:635
 msgid ""
 "Before a scheme upgrade, the plugin saves a copy of this file in the same"
 " folder, named by scheme version, date and time: "
@@ -2603,15 +2926,15 @@ msgstr ""
 "selben Ordner, benannt nach Schemaversion, Datum und Uhrzeit: "
 "maintenanceManagerProPlus-backup-V22-20200812-0924.db"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:481
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:644
 msgid "External Database"
 msgstr "Externe Datenbank"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:487
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:650
 msgid "Use external database"
 msgstr "Externe Datenbank verwenden"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:487
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:650
 msgid ""
 "MySQL or MariaDB, can be shared by several OctoPrint instances. A change "
 "applies after a restart of OctoPrint."
@@ -2619,33 +2942,33 @@ msgstr ""
 "MySQL oder MariaDB, kann von mehreren OctoPrint-Instanzen geteilt werden."
 " Eine Änderung gilt nach einem Neustart von OctoPrint."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:489
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:652
 msgid ""
 "When using an external database, you will be responsible for performing "
 "your own backups"
 msgstr "Bei einer externen Datenbank bist du selbst für die Backups verantwortlich"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:493
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:656
 msgid "Type"
 msgstr "Typ"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:496
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:659
 msgid "MySQL / MariaDB"
 msgstr "MySQL / MariaDB"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:501
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:664
 msgid "Host"
 msgstr "Host"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:508
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:671
 msgid "Port"
 msgstr "Port"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:515
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:678
 msgid "Database Name"
 msgstr "Datenbankname"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:515
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:678
 msgid ""
 "Must exist on the server. The plugin's tables start with mmpp_, so it may"
 " be shared with other plugins."
@@ -2653,35 +2976,35 @@ msgstr ""
 "Muss auf dem Server existieren. Die Tabellen des Plugins beginnen mit "
 "mmpp_, die Datenbank kann also mit anderen Plugins geteilt werden."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:522
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:685
 msgid "User"
 msgstr "Nutzer"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:530
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:693
 msgid "Password"
 msgstr "Passwort"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:530
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:693
 msgid "Only administrators see and change it."
 msgstr "Nur Administratoren sehen und ändern es."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:547
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:710
 msgid "Test Connection"
 msgstr "Verbindung testen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:551
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:714
 msgid "Delete all data of this instance in the external database"
 msgstr "Alle Daten dieser Instanz in der externen Datenbank löschen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:561
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:724
 msgid "Copy Data from Internal DB"
 msgstr "Daten aus interner DB kopieren"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:565
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:728
 msgid "Download SQL dump"
 msgstr "SQL-Dump herunterladen"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:610
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:773
 msgid ""
 "The local data is copied at the next start with the external database. "
 "Save the settings and restart OctoPrint."
@@ -2689,11 +3012,11 @@ msgstr ""
 "Die lokalen Daten werden beim nächsten Start mit der externen Datenbank "
 "kopiert. Speichere die Einstellungen und starte OctoPrint neu."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:615
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:778
 msgid "Undo"
 msgstr "Rückgängig"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:625
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:788
 msgid ""
 "Save the settings to cancel the copy, or the local data is still copied "
 "at the next start."
@@ -2701,31 +3024,27 @@ msgstr ""
 "Speichere die Einstellungen, um die Kopie abzubrechen, sonst werden die "
 "lokalen Daten beim nächsten Start trotzdem kopiert."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:640
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:803
 msgid "Database scheme"
 msgstr "Datenbankschema"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:640
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:803
 msgid "Tasks and history entries of this instance."
 msgstr "Aufgaben und Verlaufseinträge dieser Instanz."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:647
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:810
 msgid "Scheme version"
 msgstr "Schemaversion"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:648
-msgid "Tasks"
-msgstr "Aufgaben"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:649
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:812
 msgid "History"
 msgstr "Verlauf"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:661
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:824
 msgid "Scheme version required by this plugin version:"
 msgstr "Von dieser Plugin-Version benötigte Schemaversion:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:667
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:830
 msgid ""
 "The database scheme doesn't match the required scheme version. Please "
 "perform an upgrade!"
@@ -2733,11 +3052,11 @@ msgstr ""
 "Das Datenbankschema entspricht nicht der benötigten Version. Bitte führe "
 "ein Upgrade aus!"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:677
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:840
 msgid "Only administrators can upgrade it."
 msgstr "Nur Administratoren können sie aktualisieren."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:678
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:841
 msgid ""
 "The external database is not upgraded on its own, since other instances "
 "share it. Upgrade it here once the plugin is updated everywhere; a backup"
@@ -2747,39 +3066,39 @@ msgstr ""
 "Instanzen sie teilen. Hier aktualisieren, sobald das Plugin überall "
 "aktualisiert ist; vorher wird eine Sicherung heruntergeladen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:704
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:867
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:709
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:872
 msgid "Configuration"
 msgstr "Konfiguration"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:710
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:873
 msgid "what each setting does"
 msgstr "was jede Einstellung bewirkt"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:715
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:878
 msgid "User Guide"
 msgstr "Benutzerhandbuch"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:716
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:879
 msgid "how to use the plugin"
 msgstr "wie das Plugin benutzt wird"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:719
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:882
 msgid "About this fork"
 msgstr "Über diesen Fork"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:720
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:883
 msgid "This plugin builds on the work of its original maintainers:"
 msgstr "Dieses Plugin baut auf der Arbeit der ursprünglichen Maintainer auf:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:723
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:886
 msgid "Forked from"
 msgstr "Fork von"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:728
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:891
 msgid "Original"
 msgstr "Original"
 
@@ -3128,10 +3447,6 @@ msgstr "Bis"
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:655
 msgid "Export the filtered history, all pages"
 msgstr "Gefilterten Verlauf exportieren, alle Seiten"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:658
-msgid "Export"
-msgstr "Export"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:663
 msgid "CSV"
@@ -3580,4 +3895,107 @@ msgstr ""
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1721
 msgid "No guides yet; add them in the Guides tab."
 msgstr "Noch keine Anleitungen; lege sie im Tab Anleitungen an."
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:487
+msgid ""
+"like printTime, axisX or heater:bed; a tracked part as "
+"part:<name>:extrusion, an air filter as filter:<name>"
+msgstr ""
+"wie printTime, axisX oder heater:bed; ein erfasstes Teil als "
+"part:<Name>:extrusion, ein Luftfilter als filter:<Name>"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:490
+msgid "hours for times, metres for distances, else a number"
+msgstr "Stunden bei Zeiten, Meter bei Strecken, sonst eine Anzahl"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:491
+msgid "like 2026-01-31 14:30:00"
+msgstr "wie 2026-01-31 14:30:00"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:492
+msgid "like 2 x Nozzle 0.4 | part number or link; separated by semicolons"
+msgstr "wie 2 x Düse 0.4 | Teilenummer oder Link; durch Semikolon getrennt"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:493
+msgid "titles separated by semicolons; unknown guides are left out"
+msgstr "Titel, durch Semikolon getrennt; unbekannte Anleitungen werden ausgelassen"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:494
+msgid "yes or no, yes if left out"
+msgstr "yes oder no, ohne Angabe yes"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:505
+msgid "since it was last done, in the unit of the interval"
+msgstr "seit der letzten Erledigung, in der Einheit des Intervalls"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:508
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:516
+msgid "whole number"
+msgstr "ganze Zahl"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:513
+msgid "like 2026-01-31 14:30:00, now if left out"
+msgstr "wie 2026-01-31 14:30:00, ohne Angabe jetzt"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:523
+msgid "when a task that is not recurring was done"
+msgstr "wann eine nicht wiederkehrende Aufgabe erledigt wurde"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:528
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:583
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:603
+msgid "plain text"
+msgstr "reiner Text"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:532
+msgid "part number or link"
+msgstr "Teilenummer oder Link"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:537
+msgid "stock, installed or retired; goes by the place if left out"
+msgstr "stock, installed oder retired; ohne Angabe nach dem Ort"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:544
+msgid "of an installed part, like tool0, bed, axisX or printer"
+msgstr "eines eingebauten Teils, wie tool0, bed, axisX oder printer"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:551
+msgid "its use counts from that day on, now if left out"
+msgstr "ab dann zählt die Nutzung, ohne Angabe ab jetzt"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:558
+msgid "whole number, 1 if left out; only a part never installed has more"
+msgstr "ganze Zahl, ohne Angabe 1; mehr nur bei einem nie eingebauten Teil"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:562
+msgid "like 2026-01-31"
+msgstr "wie 2026-01-31"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:563
+msgid "number"
+msgstr "Zahl"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:570
+msgid ""
+"printTime, prints, heaterTime, extrusion, travel, fanTime, toolChanges or"
+" filamentChanges"
+msgstr ""
+"printTime, prints, heaterTime, extrusion, travel, fanTime, toolChanges "
+"oder filamentChanges"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:579
+msgid "slicer names of a build plate, separated by semicolons"
+msgstr "Slicer-Namen einer Druckplatte, durch Semikolon getrennt"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:589
+msgid "yes or no, no if left out"
+msgstr "yes oder no, ohne Angabe no"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:593
+msgid "since it was done before"
+msgstr "seit der vorherigen Erledigung"
+
+#: octoprint_MaintenanceManagerProPlus/utils/csvdata.py:599
+msgid "like tool0 | old part | new part | retired (or stock)"
+msgstr "wie tool0 | altes Teil | neues Teil | retired (oder stock)"
 

@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 
-from octoprint_MaintenanceManagerProPlus.utils import buildplate, slicerplate
+from octoprint_MaintenanceManagerProPlus.utils import buildplate, dbcopy, slicerplate
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
     KNOWN_BED_TYPES,
     MODE_OFF,
@@ -245,6 +245,17 @@ class BuildPlateService:
         self._save()
         self._push()
         return True
+
+    def remap(self, maps):
+        """The parts got other numbers with an import: maps as from
+        utils/dbcopy.copyInstance(). A warning for a plate that is gone is dropped."""
+        with self._lock:
+            state = dbcopy.remapBuildPlate(self._state, maps)
+            mismatch = state["mismatch"]
+            if mismatch is not None and mismatch["expected"]["id"] is None:
+                state["mismatch"] = None
+            self._state = state
+        self._save()
 
     # ~~ reading
 

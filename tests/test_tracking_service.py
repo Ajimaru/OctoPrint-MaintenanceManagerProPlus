@@ -3,6 +3,7 @@
 import logging
 import threading
 from datetime import datetime
+from unittest import mock
 
 import pytest
 
@@ -12,6 +13,7 @@ from octoprint_MaintenanceManagerProPlus.services import (
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
 from octoprint_MaintenanceManagerProPlus.utils import dbcopy
+from octoprint_MaintenanceManagerProPlus.utils.trips import JOB
 
 
 class FakeClock:
@@ -1637,6 +1639,109 @@ def test_a_save_under_way_cannot_bring_the_counters_back(
     timer.join(5)
 
     assert stored(service)["heaterTime"] == {}
+
+
+def import_counters(service, **values):
+    """Puts other counters in the place of the stored ones, as an import does."""
+    delete_counters(service)
+    service.database.saveCounters(
+        {
+            "trackingStarted": datetime(2026, 1, 2),
+            "printTime": 7200,
+            "axisX": 5.0,
+            "axisY": 0.0,
+            "axisZ": 0.0,
+            "extrusion": [3.0, 4.0],
+            "heaterTime": {"bed": 60},
+            "prints": 7,
+            **values,
+        }
+    )
+    return "imported"
+
+
+def test_counting_goes_on_from_imported_counters(make_service, clock, timers):
+    service = make_service()
+    service.setTools(2)
+    service.setCountedHeads(2)
+    count_everything(service, clock)
+
+    result = service.startOver(lambda: import_counters(service), load=True)
+    send(service, "G1 X10")
+    tick(timers)
+
+    assert result == "imported"
+    counters = service.getCounters()
+    assert counters["trackingStarted"] == datetime(2026, 1, 2)
+    assert (counters["printTime"], counters["prints"]) == (7200, 7)
+    assert counters["axisX"] == 15
+    assert counters["extrusion"] == [3.0, 4.0]
+    assert counters["heaterTime"] == {"bed": 60}
+    assert pushed(service, "axisX")[-1] == 15
+    service.shutdown()
+    restarted = make_service()
+    restarted.setTools(2)
+    restarted.setCountedHeads(2)
+    assert restarted.getCounters() == counters
+
+
+def test_the_trips_come_with_imported_counters(make_service, clock):
+    service = make_service()
+    service.startTracking("a.gcode")
+    clock.advance(400)
+    service.stopTracking()
+    trip = service.trips[JOB]
+    startedAt = datetime(2026, 1, 1)
+
+    def replace():
+        import_counters(service)
+        # The print that OctoPrint did not see finish when the file was made.
+        service.database.saveTrip(JOB, {**trip, "startedAt": startedAt, "final": None})
+
+    service.startOver(replace, load=True)
+
+    _, trips = service.getCountersAndTrips()
+    assert trips["job"]["startedAt"] == startedAt
+    assert trips["job"]["running"] is False
+    assert service.database.loadTrips()[JOB]["final"] is not None
+
+
+def test_an_import_without_counters_starts_from_zero(make_service):
+    service = make_service()
+    send(service, "G1 X10")
+
+    service.startOver(lambda: delete_counters(service), load=True)
+
+    assert not service.readOnly
+    assert service.getCounters()["axisX"] == 0
+    assert stored(service)["trackingStarted"] == service.getTrackingSince()
+
+
+def test_imported_counters_that_cannot_be_read_are_never_overwritten(
+    make_service, monkeypatch
+):
+    service = make_service()
+    send(service, "G1 X10")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DatabaseManager, "loadCounters", mock.Mock(side_effect=OSError))
+        service.startOver(lambda: import_counters(service), load=True)
+        assert service.readOnly
+        service.save()
+    assert stored(service)["axisX"] == 5
+
+    assert service.reloadFromDatabase()
+    assert service.getCounters()["axisX"] == 5
+
+
+def test_save_stores_the_counters_at_once(make_service):
+    service = make_service()
+    send(service, "G1 X10")
+    assert stored(service)["axisX"] == 0
+
+    service.save()
+
+    assert stored(service)["axisX"] == 10
 
 
 # ~~ power-on time

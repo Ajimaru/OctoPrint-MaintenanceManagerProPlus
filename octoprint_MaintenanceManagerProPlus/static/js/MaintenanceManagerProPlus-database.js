@@ -385,28 +385,7 @@
         if (!result.success) {
             return errorText(result.error, t) || t("The connection failed.");
         }
-        var parts = [t("Database connection successful") + "."];
-        if (result.serverVersion) {
-            parts.push(fill(t("Server %(version)s."), {version: result.serverVersion}));
-        }
-        if (result.charset && result.charset !== "utf8mb4") {
-            parts.push(
-                fill(
-                    t(
-                        "The database uses %(charset)s; the plugin's tables are switched to utf8mb4."
-                    ),
-                    {charset: result.charset}
-                )
-            );
-        }
-        if (result.scheme === null || result.scheme === undefined) {
-            parts.push(
-                t("No tables of this plugin yet: they are made at the next start.")
-            );
-        } else {
-            parts.push(fill(t("Scheme version %(version)s."), {version: result.scheme}));
-        }
-        return parts.join(" ");
+        return t("Database connection successful");
     }
 
     /** The settings in the dialog a connection test depends on, for one before saving. */
@@ -836,7 +815,12 @@
 
         /** Downloads a dump of the plugin's tables in the external database. */
         self.dump = function () {
-            self.dumpError("");
+            // The test still counts for copying, only its message goes.
+            var test = self.canCopy()
+                ? Object.assign({}, lastTest(), {quiet: true})
+                : null;
+            resetOutcomes();
+            lastTest(test);
             return Promise.resolve(options.downloadDump()).catch(function (error) {
                 self.dumpError(
                     (error && error.message) || t("The dump could not be downloaded.")

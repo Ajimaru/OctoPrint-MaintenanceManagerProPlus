@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-27 11:34+0100\n"
+"POT-Creation-Date: 2026-12-27 11:54+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -226,50 +226,29 @@ msgstr ""
 msgid "Database connection successful"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:390
-#, python-format
-msgid "Server %(version)s."
-msgstr ""
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:395
-#, python-format
-msgid ""
-"The database uses %(charset)s; the plugin's tables are switched to "
-"utf8mb4."
-msgstr ""
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:404
-msgid "No tables of this plugin yet: they are made at the next start."
-msgstr ""
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:407
-#, python-format
-msgid "Scheme version %(version)s."
-msgstr ""
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:524
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:503
 #, python-format
 msgid "Local SQLite file %(file)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:528
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:507
 #, python-format
 msgid "External database %(name)s on %(host)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:665
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:644
 msgid "Could not load the database state."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:690
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:669
 msgid "The test failed."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:706
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:685
 msgid "Delete maintenance data"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:709
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:688
 #, python-format
 msgid ""
 "All maintenance data of %(instance)s in the external database "
@@ -277,34 +256,34 @@ msgid ""
 "same name. Data of other names is kept. This cannot be undone."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:717
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:696
 msgid ""
 "This covers counters, tasks, history, parts, guides and air filters. If "
 "this database is in use, counting starts again at zero."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:721
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:700
 msgid "Do you really want to delete it?"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:722
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:701
 msgid "Keep data"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:723
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:702
 msgid "Delete data"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:733
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:712
 #, python-format
 msgid "Deleted %(count)s rows."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:757
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:736
 msgid "Copy data from internal database"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:760
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:739
 msgid ""
 "The counters in the external database are replaced. Copied rows get new "
 "numbers: Home Assistant entities of parts, air filters and tasks are made"
@@ -312,43 +291,43 @@ msgid ""
 "be changed to the new number."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:764
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:743
 msgid "Copy at the next start"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:790
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:769
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:674
 msgid "Upgrade database scheme"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:791
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:770
 msgid ""
 "This changes the shared database for every instance using it. Instances "
 "with an older version of this plugin can only read it afterwards. A "
 "backup (SQL dump) is downloaded first."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:794
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:773
 msgid "Download backup and upgrade"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:806
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:785
 #, python-format
 msgid ""
 "Database scheme upgraded to version %(version)s. The backup was "
 "downloaded."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:815
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:794
 #, python-format
 msgid "Another one is kept on the server: %(file)s"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:825
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:804
 msgid "Scheme upgrade failed. See octoprint.log for details."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:842
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:826
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3357
 msgid "The dump could not be downloaded."
 msgstr ""

@@ -143,19 +143,17 @@ test("the local summary counts this instance's rows", () => {
     );
 });
 
-test("a connection test result reads as one line", () => {
+test("a connection test tells its result as briefly as the other plugins", () => {
     assert.equal(database.testText({success: false, error: "Denied."}), "Denied.");
-    const text = database.testText({
-        success: true,
-        serverVersion: "11.8",
-        charset: "latin1",
-        scheme: null,
-        instances: ["U1"]
-    });
-    assert.match(text, /^Database connection successful\. Server 11\.8\./);
-    assert.match(text, /switched to utf8mb4/);
-    assert.match(text, /made at the next start/);
-    assert.doesNotMatch(text, /U1/);
+    assert.equal(
+        database.testText({
+            success: true,
+            serverVersion: "11.8",
+            charset: "latin1",
+            scheme: 23
+        }),
+        "Database connection successful"
+    );
 });
 
 test("the test sends the settings in the dialog, the password only if known", async () => {
@@ -510,8 +508,8 @@ test("opening the settings again drops old results", async () => {
         downloadDump: () => Promise.reject(new Error("No dump."))
     });
     await view.refresh();
-    await view.test();
     await view.dump();
+    await view.test();
     assert.notEqual(view.testText(), "");
     assert.notEqual(view.dumpError(), "");
     view.deleteText("Deleted 5 rows.");
@@ -521,6 +519,45 @@ test("opening the settings again drops old results", async () => {
     assert.equal(view.canCopy(), false);
     assert.equal(view.dumpError(), "");
     assert.equal(view.deleteText(), "");
+});
+
+test("a dump drops old results, but copying stays possible", async () => {
+    const {view} = makeCopyView();
+    await view.refresh();
+    await view.test();
+    view.deleteText("Deleted 5 rows.");
+
+    await view.dump();
+
+    assert.equal(view.testText(), "");
+    assert.equal(view.deleteText(), "");
+    assert.equal(view.canCopy(), true);
+});
+
+test("a dump also drops the reason of a test why nothing can be copied", async () => {
+    const {view} = makeDeleteView();
+    await view.refresh();
+    await view.test();
+    assert.notEqual(view.copyProblem(), "");
+
+    await view.dump();
+
+    assert.equal(view.testText(), "");
+    assert.equal(view.copyProblem(), "");
+    assert.equal(view.canCopy(), false);
+});
+
+test("a dump drops the reason of a failed test", async () => {
+    const {view} = makeCopyView(null, {
+        test: () => Promise.resolve({success: false, error: "Denied."})
+    });
+    await view.refresh();
+    await view.test();
+    assert.equal(view.testText(), "Denied.");
+
+    await view.dump();
+
+    assert.equal(view.testText(), "");
 });
 
 test("a test request that fails is reported and can be repeated", async () => {
@@ -554,7 +591,7 @@ test("changed connection settings need a new test", async () => {
     const {settings, view} = makeCopyView();
     await view.refresh();
     await view.test();
-    assert.match(view.testText(), /^Database connection successful\./);
+    assert.equal(view.testText(), "Database connection successful");
 
     settings.databaseHost("other");
     assert.equal(view.testText(), "");
@@ -702,7 +739,7 @@ test("deleted data no longer keeps the local data from being copied", async () =
     assert.equal(view.testText(), "");
 
     await view.test();
-    assert.match(view.testText(), /^Database connection successful\./);
+    assert.equal(view.testText(), "Database connection successful");
     assert.equal(view.deleteText(), "");
 });
 

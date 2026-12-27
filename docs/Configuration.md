@@ -225,7 +225,7 @@ while it runs. Until the restart the tab names the database still in use.
 | Use local SQLite3 database | Default. *Database file location* shows the file. |
 | Use external database | A MySQL or MariaDB server. You are responsible for its backups. |
 | Host, Port, Database Name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
-| Test Connection | Tries the settings as typed, before saving: server version, character set and the plugin's scheme version there. |
+| Test Connection | Tries the settings as typed, before saving, and names the reason if that fails. |
 | Trash icon | Deletes the data of this instance in the external database (administrators), [see below](#deleting-the-data-in-the-external-database). |
 | Copy Data from Internal DB | Available after a successful test, [see below](#copying-the-local-data). |
 | Download icon | Downloads an SQL dump of the external database in use (administrators). |

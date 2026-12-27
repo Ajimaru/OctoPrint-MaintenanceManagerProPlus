@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -199,6 +199,18 @@ SCHEME_LOCK_WAIT = 30
 BACKUP_FOLDER = "backups"
 
 
+def _copySQLiteFile(source, target):
+    """Copies a SQLite file into a new one; the source is only read."""
+    uri = Path(source).resolve().as_uri() + "?mode=ro"
+    with (
+        closing(sqlite3.connect(uri, uri=True)) as original,
+        closing(sqlite3.connect(target)) as copy,
+    ):
+        original.backup(copy)
+        if copy.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            raise ValueError("The local database is damaged")
+
+
 class _NoSuchTask(Exception):
     """Rolls a done task with a part swap back when the task is gone."""
 
@@ -266,6 +278,8 @@ class DatabaseManager:
         self._onReadableTick = onReadableTick
         self._reconnect = False
         self._status = STATUS_CONNECTING
+        # Whether the external database was readable once, so its data may be in memory.
+        self._wasReadable = False
         # User-facing reason why the external database is not usable.
         self._lastError = None
         # Scheme version of the database in use, as last read.
@@ -313,6 +327,7 @@ class DatabaseManager:
     def _setStatus(self, status, error=None):
         before = self._status
         self._status = status
+        self._wasReadable = self._wasReadable or status in READABLE_STATES
         self._lastError = error
         if status != before:
             self._logger.info("Database state: %s (was %s)", status, before)
@@ -378,9 +393,12 @@ class DatabaseManager:
         if self._buildDatabase():
             self._openExternal()
 
-    def _initializeLocal(self):
-        """Opens the SQLite file and creates the scheme; an unreadable file is kept
-        aside."""
+    def _initializeLocal(self, backup=True):
+        """Opens the SQLite file and creates or upgrades the scheme.
+
+        An unreadable file is kept aside. Before an upgrade the file is copied, unless
+        backup is False; without that copy it is not upgraded.
+        """
         if os.path.exists(self.fileLocation) and not self._isReadable():
             self._moveAside()
 
@@ -388,8 +406,10 @@ class DatabaseManager:
         # One database per process, so the models stay bound to it.
         self._database.bind(MODELS)
         with self._database.connection_context():
+            # Before create_tables, so the copy is the file as the older plugin left it.
+            upgradable = not backup or self._backupBeforeUpgrade()
             self._database.create_tables(MODELS)
-            self._checkSchemeVersion()
+            self._checkSchemeVersion(upgradable)
 
         legacy = os.path.join(self.dataFolder, LEGACY_FILE_NAME)
         if os.path.exists(legacy):
@@ -484,12 +504,17 @@ class DatabaseManager:
                 pass
             return self._readSchemeVersion()
 
-    def _readSchemeVersion(self):
-        table = PluginMetaDataModel._meta.table_name
-        if table not in self._database.get_tables():
+    def _readSchemeVersion(self, database=None):
+        database = database or self._database
+        if PluginMetaDataModel._meta.table_name not in database.get_tables():
             return None
-        row = PluginMetaDataModel.get_or_none(
-            PluginMetaDataModel.key == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
+        row = (
+            PluginMetaDataModel.select()
+            .where(
+                PluginMetaDataModel.key == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
+            )
+            .bind(database)
+            .first()
         )
         return int(row.value) if row is not None else None
 
@@ -526,11 +551,32 @@ class DatabaseManager:
         finally:
             self._database.execute_sql("SELECT RELEASE_LOCK(%s)", (name[:64],))
 
-    def _serverNow(self):
+    def _serverNow(self, database=None):
         # The server clock, so instances on different machines compare the same time.
-        if self._isMySQL():
-            return self._database.execute_sql("SELECT NOW(6)").fetchone()[0]
+        database = database or self._database
+        if dbbackend.isMySQL(database):
+            return database.execute_sql("SELECT NOW(6)").fetchone()[0]
         return datetime.now()
+
+    def _nameIsFree(self, now):
+        # Condition on a row of InstanceModel: this instance may take its name.
+        return (
+            (InstanceModel.instanceId == self.instanceId)
+            | InstanceModel.lastSeen.is_null()
+            | (InstanceModel.lastSeen < now - timedelta(seconds=INSTANCE_TIMEOUT))
+        )
+
+    def _isNameTaken(self, database, name):
+        """Whether another running instance has the name in this database."""
+        return (
+            InstanceModel.select()
+            .where(
+                (InstanceModel.instanceName == name)
+                & ~self._nameIsFree(self._serverNow(database))
+            )
+            .bind(database)
+            .exists()
+        )
 
     def _claimInstance(self):
         """Marks the instance name as used by this instance.
@@ -538,7 +584,6 @@ class DatabaseManager:
         Returns None when claimed, else the host of the instance that holds the name.
         """
         now = self._serverNow()
-        stale = now - timedelta(seconds=INSTANCE_TIMEOUT)
         own = InstanceModel.instanceName == self.instanceName
         fields = {
             "instanceId": self.instanceId,
@@ -548,15 +593,10 @@ class DatabaseManager:
             "startedAt": self._startedAt,
             "lastSeen": now,
         }
-        free = (
-            (InstanceModel.instanceId == self.instanceId)
-            | InstanceModel.lastSeen.is_null()
-            | (InstanceModel.lastSeen < stale)
-        )
         # Takes this instance's spelling of the name, which MySQL compares case-blind.
         if (
             InstanceModel.update(instanceName=self.instanceName, **fields)
-            .where(own & free)
+            .where(own & self._nameIsFree(now))
             .execute()
             > 0
         ):
@@ -1736,9 +1776,12 @@ class DatabaseManager:
             "fileLocation": self.fileLocation,
         }
 
-    def localSummary(self):
-        """Scheme and row counts of this instance in the local SQLite file."""
+    def localSummary(self, sourceName=None):
+        """Scheme and row counts of what copyFromLocal() would copy from the local
+        SQLite file: the rows of this instance, or of sourceName.
+        """
         summary = {
+            "instanceName": sourceName or self.instanceName,
             "exists": os.path.exists(self.fileLocation),
             "rows": {},
             "scheme": None,
@@ -1753,19 +1796,10 @@ class DatabaseManager:
         try:
             with local.connection_context():
                 tables = set(local.get_tables())
-                meta = PluginMetaDataModel._meta.table_name
-                if meta in tables:
-                    row = (
-                        PluginMetaDataModel.select()
-                        .where(
-                            PluginMetaDataModel.key
-                            == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
-                        )
-                        .bind(local)
-                        .first()
-                    )
-                    summary["scheme"] = int(row.value) if row is not None else None
-                summary["rows"] = self._countOwnRows(local, tables)
+                summary["scheme"] = self._readSchemeVersion(local)
+                summary["rows"] = self._countOwnRows(
+                    local, tables, dbcopy.COPY_ORDER, sourceName
+                )
         except Exception as error:
             self._logger.warning("Could not read %s: %s", self.fileLocation, error)
             summary["error"] = "The local database could not be read"
@@ -1784,24 +1818,26 @@ class DatabaseManager:
             tables = set(self._database.get_tables())
             return {"rows": self._countOwnRows(self._database, tables)}
 
-    def _countOwnRows(self, database, tables):
-        # Rows of this instance by table; an older scheme may lack some of the tables.
+    def _countOwnRows(self, database, tables, models=dbcopy.USER_MODELS, name=None):
+        # Rows of this instance, or of name, by table; an older scheme may lack some of
+        # the tables.
         return {
             model._meta.table_name: (
                 model.select()
-                .where(model.instanceName == self.instanceName)
+                .where(model.instanceName == (name or self.instanceName))
                 .bind(database)
                 .count()
             )
-            for model in dbcopy.USER_MODELS
+            for model in models
             if model._meta.table_name in tables
         }
 
-    def testConnection(self, settings):
+    def testConnection(self, settings, instanceName=None):
         """Tries the settings with a connection of its own; the database in use stays.
 
-        Returns server version and character set, the scheme version and how many rows
-        this instance has there, or the reason it failed. Other instances sharing the
+        Returns server version and character set, the scheme version, the rows of
+        instanceName (default: the name in use) there by table and whether another running
+        instance has that name, or the reason it failed. Other instances sharing the
         database are not named.
         """
         errors = settings.errors()
@@ -1813,7 +1849,8 @@ class DatabaseManager:
             database = self._buildExternal(settings, pooled=False)
         except Exception as error:
             return {"success": False, "error": dbbackend.classifyConnectionError(error)}
-        result = {"success": True}
+        name = instanceName or self.instanceName
+        result = {"success": True, "instanceName": name, "nameInUse": False}
         try:
             database.connect()
             if dbbackend.isMySQL(database):
@@ -1823,20 +1860,10 @@ class DatabaseManager:
                 result["serverVersion"] = version
                 result["charset"] = charset
             tables = set(database.get_tables())
-            meta = PluginMetaDataModel._meta.table_name
-            result["scheme"] = None
-            if meta in tables:
-                row = (
-                    PluginMetaDataModel.select()
-                    .where(
-                        PluginMetaDataModel.key
-                        == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
-                    )
-                    .bind(database)
-                    .first()
-                )
-                result["scheme"] = int(row.value) if row is not None else None
-            result["ownRows"] = sum(self._countOwnRows(database, tables).values())
+            result["scheme"] = self._readSchemeVersion(database)
+            if InstanceModel._meta.table_name in tables:
+                result["nameInUse"] = self._isNameTaken(database, name)
+            result["rows"] = self._countOwnRows(database, tables, name=name)
         except Exception as error:
             self._logger.warning("Database connection test failed: %s", error)
             return {"success": False, "error": dbbackend.classifyConnectionError(error)}
@@ -1846,6 +1873,106 @@ class DatabaseManager:
             except Exception:
                 pass
         return result
+
+    @contextmanager
+    def _connectionTo(self, settings):
+        """A connection of its own to an external database; the one in use stays."""
+        errors = settings.errors()
+        if errors:
+            raise DatabaseRefused("; ".join(errors))
+        try:
+            database = self._buildExternal(settings, pooled=False)
+            database.connect()
+        except Exception as error:
+            self._logger.warning("Could not connect to the database: %s", error)
+            raise DatabaseRefused(dbbackend.classifyConnectionError(error)) from error
+        try:
+            yield database
+        finally:
+            database.close()
+
+    def _isInUse(self, database):
+        """Whether the open connection leads to the database in use, however its host is
+        written: what is stored over the one shows over the other. The registry cannot
+        tell them apart, as a copy of the database has the same rows.
+
+        Raises DatabaseRefused if the data in use are in memory and their database does
+        not answer: they would be stored again should it be this one.
+        """
+        if not self.external:
+            return False
+        key = "connection:" + uuid.uuid4().hex
+        isKey = PluginMetaDataModel.key == key
+        PluginMetaDataModel.insert(key=key, value=self.instanceName).bind(
+            database
+        ).execute()
+        try:
+            if self._database is None:
+                raise DatabaseUnavailable(STATUS_CONNECTING)
+            with self._database.connection_context():
+                return (
+                    PluginMetaDataModel.select()
+                    .where(isKey)
+                    .bind(self._database)
+                    .exists()
+                )
+        except Exception as error:
+            self._logger.warning("The database in use does not answer: %s", error)
+            if self._wasReadable:
+                raise DatabaseRefused(
+                    "The database in use is not reachable: try again later or restart "
+                    "OctoPrint first"
+                ) from error
+            return False
+        finally:
+            PluginMetaDataModel.delete().where(isKey).bind(database).execute()
+
+    def deleteOwnRows(self, settings, startOver):
+        """Deletes the data of the instance name in use from an external database, all of
+        it or nothing; returns the number of rows.
+
+        What was detected about the printer and the maintenance mode are kept. The
+        services hold the data of the database in use in memory: there startOver(delete)
+        is called, which has to run delete() and to return its result.
+        """
+        # Meanwhile the timer neither claims the name nor loads the services.
+        with self._connectionTo(settings) as database, self._tickLock:
+            version = self._readSchemeVersion(database)
+            if version is None:
+                return 0
+            if version != CURRENT_DATABASE_SCHEME_VERSION:
+                raise DatabaseUnavailable(
+                    STATUS_UPGRADE_NEEDED
+                    if version < CURRENT_DATABASE_SCHEME_VERSION
+                    else STATUS_NEWER
+                )
+            if self._isInUse(database):
+                deleted = startOver(lambda: self._deleteOwnRows(database))
+            else:
+                deleted = self._deleteOwnRows(database)
+        self._logger.info(
+            "Deleted the data of %s in the external database %r: %s rows",
+            self.instanceName,
+            settings,
+            deleted,
+        )
+        return deleted
+
+    def _deleteOwnRows(self, database):
+        with database.atomic():
+            # An UPDATE locks the registry row until commit, as in _session().
+            InstanceModel.update(instanceName=InstanceModel.instanceName).where(
+                InstanceModel.instanceName == self.instanceName
+            ).bind(database).execute()
+            if self._isNameTaken(database, self.instanceName):
+                raise DatabaseUnavailable(STATUS_NAME_IN_USE)
+            return sum(
+                model.delete()
+                .where(model.instanceName == self.instanceName)
+                .bind(database)
+                .execute()
+                for model in dbcopy.DELETED_MODELS
+            )
 
     def dump(self):
         """SQL text of all the plugin's tables in the external database (MySQL only)."""
@@ -1916,19 +2043,9 @@ class DatabaseManager:
         # Upgrade a disposable snapshot. Never replace or modify the source file.
         with tempfile.TemporaryDirectory() as folder:
             local = DatabaseManager(folder, sourceName or self.instanceName, self._logger)
-            with (
-                closing(
-                    sqlite3.connect(
-                        Path(self.fileLocation).resolve().as_uri() + "?mode=ro", uri=True
-                    )
-                ) as source,
-                closing(sqlite3.connect(local.fileLocation)) as snapshot,
-            ):
-                source.backup(snapshot)
-                if snapshot.execute("PRAGMA quick_check").fetchone() != ("ok",):
-                    raise ValueError("The local database is damaged")
+            _copySQLiteFile(self.fileLocation, local.fileLocation)
             try:
-                local._initializeLocal()
+                local._initializeLocal(backup=False)
                 with local._database.connection_context():
                     if local._readSchemeVersion() != CURRENT_DATABASE_SCHEME_VERSION:
                         raise ValueError("The local database could not be upgraded")
@@ -1952,7 +2069,46 @@ class DatabaseManager:
 
     # ~~ scheme
 
-    def _checkSchemeVersion(self):
+    def _backupBeforeUpgrade(self):
+        """Copies a local file with an older scheme; False if that failed."""
+        version = self._readSchemeVersion()
+        if version is None or version >= CURRENT_DATABASE_SCHEME_VERSION:
+            return True
+        try:
+            self._backupLocalFile(version)
+        except Exception:
+            # Tried again on the next start, like a failed upgrade.
+            self._logger.exception(
+                "Could not save a backup of %s, so it is not upgraded from scheme "
+                "version %s",
+                self.fileLocation,
+                version,
+            )
+            return False
+        return True
+
+    def _backupLocalFile(self, version):
+        """Saves a copy of the local file next to it, named by scheme version and
+        time."""
+        path = Path(self.fileLocation)
+        now = datetime.now().strftime("%Y%m%d-%H%M")
+        target = path.with_name(
+            "%s-backup-V%s-%s%s" % (path.stem, version, now, path.suffix)
+        )
+        if target.exists():
+            self._logger.warning("The backup %s exists already and is kept", target)
+            return
+        # Under its name only once it is complete.
+        unfinished = target.with_name(target.name + ".tmp")
+        try:
+            _copySQLiteFile(path, unfinished)
+            os.replace(unfinished, target)
+        finally:
+            with suppress(OSError):
+                os.remove(unfinished)
+        self._logger.info("Saved a backup of the local database to %s", target)
+
+    def _checkSchemeVersion(self, upgradable=True):
         key = PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
         row = PluginMetaDataModel.get_or_none(PluginMetaDataModel.key == key)
         if row is None:
@@ -1969,7 +2125,7 @@ class DatabaseManager:
                 CURRENT_DATABASE_SCHEME_VERSION,
             )
             return
-        if version < CURRENT_DATABASE_SCHEME_VERSION:
+        if version < CURRENT_DATABASE_SCHEME_VERSION and upgradable:
             self._upgradeScheme(version, row)
 
     def _upgradeSteps(self):

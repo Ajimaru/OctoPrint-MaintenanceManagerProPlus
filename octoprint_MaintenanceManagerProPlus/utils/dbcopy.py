@@ -62,6 +62,13 @@ REPLACED_MODELS = (
 )
 # Referenced rows first, so their new ids are known when the references are copied.
 COPY_ORDER = USER_MODELS + REPLACED_MODELS
+# What deleting an instance's data takes. The maintenance mode must not end unnoticed, and
+# the printer stays the same.
+DELETED_MODELS = tuple(
+    model
+    for model in COPY_ORDER
+    if model not in (PrinterSetupModel, MaintenanceModeModel)
+)
 # Which map a model's new ids go to.
 ID_MAPS = {
     GuideModel: GUIDE,

@@ -183,6 +183,16 @@ class JobTravelService:
         """A print failed, was cancelled or the printer went away."""
         self._end("stopped")
 
+    def startOver(self, delete):
+        """Has the counters start over, see TrackingService.startOver(); a print that has
+        ended does not count any more, although its file may still be fetched."""
+        # Held throughout, so no travel is booked in between.
+        with self._lock:
+            result = self._trackingService.startOver(delete)
+            if self._job is not None:
+                self._drop(self._job)
+        return result
+
     # ~~ following
 
     def poll(self):

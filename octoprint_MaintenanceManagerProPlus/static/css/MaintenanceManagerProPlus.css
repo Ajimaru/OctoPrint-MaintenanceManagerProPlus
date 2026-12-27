@@ -1035,7 +1035,7 @@
     white-space: nowrap;
 }
 
-/* Database: navbar icon and menu notice, settings state line. */
+/* Database: navbar icon and menu notice. */
 .mmpp-database-icon {
     margin-left: 4px;
     color: #b94a48;
@@ -1047,15 +1047,4 @@
     padding: 3px 20px;
     white-space: normal;
     color: #b94a48;
-}
-
-.mmpp-database-state {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
-    margin-bottom: 10px;
-}
-
-.mmpp-database-test {
-    margin: 8px 0 0;
 }

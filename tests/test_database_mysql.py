@@ -16,6 +16,7 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     STATUS_OK,
     STATUS_UPGRADE_NEEDED,
     DatabaseManager,
+    DatabaseUnavailable,
     SchemeLocked,
 )
 from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
@@ -23,7 +24,11 @@ from octoprint_MaintenanceManagerProPlus.models.PluginMetaDataModel import (
 )
 from octoprint_MaintenanceManagerProPlus.utils import dbbackend
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
-from tests.test_database_external import make_local_data
+from tests.test_database_external import (
+    delete_rows,
+    make_external_data,
+    make_local_data,
+)
 from tests.test_database_manager import PART, TASK, VALUES
 
 URL = os.environ.get("MMPP_TEST_MYSQL")
@@ -118,7 +123,10 @@ def test_names_differing_in_case_only_are_one_name(tmp_path, settings):
     second = manager(tmp_path, settings, name="k9", instanceId="id-other")
 
     assert second.status == STATUS_NAME_IN_USE
+    assert second.testConnection(settings)["nameInUse"] is True
+    assert first.testConnection(settings, "k9")["nameInUse"] is False
     first.close()
+    assert second.testConnection(settings)["nameInUse"] is False
     second.close()
 
 
@@ -166,6 +174,30 @@ def test_the_local_data_is_copied_into_the_server(tmp_path, settings):
     assert len(k9.loadTasks()) == 2
     assert k9.loadLog()[0]["note"] == "swapped"
     k9.close()
+
+
+def test_deleting_takes_the_data_of_the_own_name_only(tmp_path, settings):
+    k9 = manager(tmp_path, settings)
+    u1 = manager(tmp_path, settings, name="U1", instanceId="id-u1")
+    make_external_data(k9)
+    make_external_data(u1)
+    before = u1.externalSummary()
+    assert all(before["rows"].values())
+    # The server takes this for the name K9, which is running.
+    alike = manager(tmp_path, settings, name="k9", instanceId="id-other")
+    with pytest.raises(DatabaseUnavailable):
+        delete_rows(alike, settings)
+    assert k9.externalSummary() == before
+
+    deleted, inUse = delete_rows(k9, settings)
+
+    assert inUse
+    assert deleted >= sum(before["rows"].values())
+
+    assert not any(k9.externalSummary()["rows"].values())
+    assert u1.externalSummary() == before
+    for each in (k9, u1, alike):
+        each.close()
 
 
 def test_a_dump_holds_every_table(tmp_path, settings):

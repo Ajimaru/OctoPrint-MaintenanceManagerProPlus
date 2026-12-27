@@ -41,6 +41,13 @@ class CountersReadOnly(RuntimeError):
     start."""
 
 
+class PrintRunning(Exception):
+    """The counters cannot start over during a print."""
+
+    def __init__(self):
+        super().__init__("A print is running or paused: finish or cancel it first")
+
+
 class TrackingService:
     """Count printer usage and store the counters in the database."""
 
@@ -230,6 +237,41 @@ class TrackingService:
         self.republish()
         self._logger.info("Counters loaded again from the database")
         return True
+
+    def startOver(self, delete):
+        """Counts from zero once delete() has removed what is stored; returns its result.
+
+        Raises PrintRunning during a print and whatever delete() raises; the counters
+        stay as they are then.
+        """
+        # Both locks, so a save under way does not write the old counters back.
+        with self._saveLock, self._lock:
+            if self.currentTrackingState != self.TRACKING_STATE_STOPPED:
+                raise PrintRunning()
+            result = delete()
+            self._takeValues(
+                {
+                    "trackingStarted": datetime.now(),
+                    "printTime": 0,
+                    "axisX": 0.0,
+                    "axisY": 0.0,
+                    "axisZ": 0.0,
+                    "extrusion": [0.0],
+                    "heaterTime": {},
+                }
+            )
+            self._applyLoadedTotals()
+            self._seedHeads()
+            self.trips = {}
+            # The next print is a new one, although the last may not have printed.
+            self._unprinted = None
+            self._readOnly = False
+            self._lastSavedValues = None
+        self._saveValues(force=True)
+        self._pushPending = True
+        self.republish()
+        self._logger.info("The counters start over from zero")
+        return result
 
     def _applyLoadedTotals(self):
         # The odometer keeps its own totals; it takes the loaded ones over.
@@ -990,7 +1032,10 @@ class TrackingService:
             return
         if values is None:
             return False
+        self._takeValues(values)
+        return True
 
+    def _takeValues(self, values):
         self.trackingStartedDateTime = values["trackingStarted"]
         self.totalDuration = values["printTime"]
         self.powerOnTime = float(values.get("powerOnTime") or 0)
@@ -1007,7 +1052,6 @@ class TrackingService:
         self.heaterTime = HeaterTime(values["heaterTime"])
         self.fanTime = FanTime(values.get("fanTime"))
         self.filterTime = FilterTime(values.get("filterTime"), values.get("filterBases"))
-        return True
 
     def _loadTrips(self):
         if self._readOnly:

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 
 import pytest
@@ -260,6 +261,85 @@ def test_a_failed_upgrade_keeps_the_old_version(tmp_path, monkeypatch, caplog):
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
     ) == [("1",)]
+
+
+# ~~ the copy of the file made before an upgrade
+
+
+def backup_files(folder):
+    return sorted(path for path in folder.iterdir() if "-backup-" in path.name)
+
+
+def read_version(path):
+    with closing(sqlite3.connect(str(path))) as connection:
+        ((version,),) = connection.execute(
+            "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'"
+        )
+    return version
+
+
+def test_the_file_is_copied_as_it_was_before_an_upgrade(tmp_path, monkeypatch, caplog):
+    make_scheme_1_database(tmp_path)
+    FixedDatetime.current = datetime(2026, 12, 27, 9, 5)
+    monkeypatch.setattr(database_module, "datetime", FixedDatetime)
+
+    with caplog.at_level(logging.INFO):
+        open_manager(tmp_path)
+
+    (backup,) = backup_files(tmp_path)
+    assert backup.name == "maintenanceManagerProPlus-backup-V1-20261227-0905.db"
+    assert str(backup) in caplog.text
+    assert read_version(backup) == "1"
+    with closing(sqlite3.connect(str(backup))) as connection:
+        assert connection.execute("SELECT printTime FROM mmpp_countersmodel").fetchall()
+        tables = {
+            name for (name,) in connection.execute("SELECT name FROM sqlite_master")
+        }
+    # Not even the empty tables of the new scheme.
+    assert "mmpp_heatertimemodel" not in tables
+    assert read_version(tmp_path / DATABASE_FILE_NAME) == str(
+        CURRENT_DATABASE_SCHEME_VERSION
+    )
+
+
+def test_a_new_or_current_file_is_not_copied(tmp_path):
+    open_manager(tmp_path).saveCounters(VALUES)
+    open_manager(tmp_path)
+
+    assert backup_files(tmp_path) == []
+
+
+def test_without_a_copy_the_file_is_not_upgraded(tmp_path, monkeypatch, caplog):
+    make_scheme_1_database(tmp_path)
+
+    def full(source, target):
+        target.write_bytes(b"half a copy")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(database_module, "_copySQLiteFile", full)
+    with caplog.at_level(logging.ERROR):
+        open_manager(tmp_path)
+
+    assert "disk full" in caplog.text
+    assert read_version(tmp_path / DATABASE_FILE_NAME) == "1"
+    # Nothing that looks like a usable copy, and nothing that piles up.
+    assert [path.name for path in tmp_path.iterdir()] == [DATABASE_FILE_NAME]
+
+
+def test_a_copy_that_exists_is_kept(tmp_path, monkeypatch):
+    make_scheme_1_database(tmp_path)
+    FixedDatetime.current = datetime(2026, 12, 27, 9, 5)
+    monkeypatch.setattr(database_module, "datetime", FixedDatetime)
+    first = tmp_path / "maintenanceManagerProPlus-backup-V1-20261227-0905.db"
+    first.write_bytes(b"the first one")
+
+    open_manager(tmp_path)
+
+    assert backup_files(tmp_path) == [first]
+    assert first.read_bytes() == b"the first one"
+    assert read_version(tmp_path / DATABASE_FILE_NAME) == str(
+        CURRENT_DATABASE_SCHEME_VERSION
+    )
 
 
 # ~~ maintenance tasks and scheme 3

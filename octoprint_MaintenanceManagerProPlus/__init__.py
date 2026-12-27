@@ -88,6 +88,7 @@ from octoprint_MaintenanceManagerProPlus.utils.jobreport import (
 )
 from octoprint_MaintenanceManagerProPlus.utils.mqttcore import DEFAULT_PREFIX, coerceInt
 from octoprint_MaintenanceManagerProPlus.utils.printersetup import DEFAULT_OVERRIDES
+from octoprint_MaintenanceManagerProPlus.utils.tasks import filterId
 
 # Fired on every switch of the maintenance mode, as
 # plugin_MaintenanceManagerProPlus_maintenance_mode_changed.
@@ -435,6 +436,7 @@ class MaintenanceManagerProPlusPlugin(
         return {
             **manager.info(),
             "restartRequired": self.databaseRestartRequired(),
+            "copyRequested": bool(self._settings.get_boolean(["databaseCopyOnStart"])),
             "copyResult": self._databaseCopyResult,
         }
 
@@ -488,6 +490,36 @@ class MaintenanceManagerProPlusPlugin(
         self.push_parts()
         self.push_guides()
         self.push_tasks(self.taskService.changedStates(force=True))
+
+    def deleteDatabaseRows(self, settings):
+        """Deletes this instance's data from an external database; returns the number of
+        rows. In the database in use everything starts over at once.
+        """
+        return self.databaseManager.deleteOwnRows(settings, self._startOver)
+
+    def _startOver(self, delete):
+        """Runs delete(), which empties the database in use, and goes on without the data
+        in memory; returns its result."""
+        deleted = self.jobTravelService.startOver(delete)
+        self._databaseCopyResult = None
+        self._pendingLoads.update(
+            dict.fromkeys(
+                ("taskService", "partService", "guideService", "airFilterService")
+            )
+        )
+        # Copied data may bring air filters with the numbers of the deleted ones.
+        disabled = self._settings.get(["disabledCounters"]) or []
+        self._settings.set(
+            ["disabledCounters"], [key for key in disabled if filterId(key) is None]
+        )
+        try:
+            self._settings.save()
+        except Exception:
+            self._logger.exception("Could not save the counter switches")
+        self._reloadFromDatabase()
+        self.push_database_status()
+        self._plugin_manager.send_plugin_message(self._identifier, {"dataDeleted": True})
+        return deleted
 
     def _countedHeaters(self):
         if self.setupService is not None:
@@ -816,6 +848,10 @@ class MaintenanceManagerProPlusPlugin(
             trackingService.setMotorModel(setupService.motorModel())
         trackingService.setActiveCounters(active)
 
+    def _deriveInstanceName(self):
+        """The instance name without one in the settings."""
+        return self._settings.global_get(["appearance", "name"]) or socket.gethostname()
+
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
 
@@ -824,9 +860,7 @@ class MaintenanceManagerProPlusPlugin(
         """
         instanceName = self._settings.get(["instanceName"])
         saved = instanceName
-        instanceName = instanceName or (
-            self._settings.global_get(["appearance", "name"]) or socket.gethostname()
-        )
+        instanceName = instanceName or self._deriveInstanceName()
         if self._settings.get_boolean(["databaseUseExternal"]):
             validateInstanceName(instanceName)
         if saved:

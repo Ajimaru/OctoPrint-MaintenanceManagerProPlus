@@ -215,23 +215,30 @@ logged-in user sees the counters, the tasks and the parts.
 
 ![Storage tab of the plugin settings with an external MariaDB](../assets/img/settings-database.png)
 
-Where the counters, tasks, parts, guides and history are kept. Every change on this tab
-applies after a restart of OctoPrint, since the plugin holds its data in memory while it
-runs.
+Where the counters, tasks, parts, guides and history are kept. Every changed setting on
+this tab applies after a restart of OctoPrint, since the plugin holds its data in memory
+while it runs. Until the restart the tab names the database still in use.
 
 | Setting | Meaning |
 | --- | --- |
-| Instance name | Names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
-| Storage | *Local SQLite database* (default) or *External MySQL or MariaDB database*. |
-| Host, Port, Database name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
-| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and whether it already holds data of this instance name. Other instances are not named. |
-| Copy the local data into the external database at the next start | See below. |
-| Database scheme | Scheme version of the local file and of the external database in use, with the tasks and history entries of this instance, and the version this plugin needs. |
+| OctoPrint Name | The instance name: names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
+| Use local SQLite3 database | Default. *Database file location* shows the file. |
+| Use external database | A MySQL or MariaDB server. You are responsible for its backups. |
+| Host, Port, Database Name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
+| Test Connection | Tries the settings as typed, before saving, and names the reason if that fails. |
+| Trash icon | Deletes the data of this instance in the external database (administrators), [see below](#deleting-the-data-in-the-external-database). |
+| Copy Data from Internal DB | Available after a successful test, [see below](#copying-the-local-data). |
+| Download icon | Downloads an SQL dump of the external database in use (administrators). |
+| Database scheme | Scheme version of the local file and of the external database in use or last tested, with the tasks and history entries of this instance, and the version this plugin needs. Offers the [scheme upgrade](#scheme-upgrades) of an older external database. |
 
 ### Local SQLite database
 
 `data/MaintenanceManagerProPlus/maintenanceManagerProPlus.db` inside OctoPrint's base folder
-(`~/.octoprint` on OctoPi). It is part of OctoPrint's backup.
+(`~/.octoprint` on OctoPi). It is part of OctoPrint's backup. Before a
+[scheme upgrade](#scheme-upgrades) the plugin saves a copy of it in the same folder, named by
+scheme version, date and time, like `maintenanceManagerProPlus-backup-V22-20200812-0924.db`.
+To go back to an older plugin version, stop OctoPrint and put that copy in the place of the
+file. The plugin does not delete these copies.
 
 ### External MySQL or MariaDB database
 
@@ -266,18 +273,26 @@ shared with other plugins such as Spool Manager Extended or Print Job History Ex
   state messages*) instead of seeing a reset to zero. Later outages lose nothing: the
   counters stay in memory and are saved once the database answers again.
 - **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
-  server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
-  dump* (administrators).
+  server, or download an SQL dump of the plugin's tables (all instances) with the download
+  icon next to *Copy Data from Internal DB* (administrators).
 
 ### Copying the local data
 
-Tick *Copy the local data into the external database at the next start*, save and restart.
-At the start, before anything is loaded, the plugin copies this instance's rows from the
-local file into the external database and reports the outcome in the settings and as a
-notice. The local file stays as it is.
+Select *Use external database*, press *Test Connection*, then *Copy Data from Internal DB*,
+confirm, save the settings and restart OctoPrint. Until then the tab shows that a copy is
+waiting, and *Undo* takes it back. At the start, before anything is loaded, the plugin
+copies this instance's rows from the local file into the external database and reports the
+outcome in the settings and as a notice. The local file stays as it is.
 
-- It refuses when the external database already holds tasks, history, parts, guides or air
-  filters of this instance name. The counters there are replaced by the local ones.
+- The button stays off, and the tab says why, when the external database already holds
+  tasks, history, parts, guides or air filters of the instance name in the dialog, when
+  another running OctoPrint uses that name there, when the scheme version differs, and when
+  there is no local data. For data in the database in use it does so without a test. The
+  counters in the external database are replaced by the local ones. To copy again,
+  [delete the data](#deleting-the-data-in-the-external-database) there first.
+- To give the instance a new name along the way, for example because another OctoPrint
+  already uses the old one in the external database, enter it before pressing *Test
+  Connection*. The local data is then copied under the new name.
 - The copied rows get new numbers. Every reference is rewritten (task counters, guides,
   part swaps in the history, counter switches, the build plate state), but:
   - Home Assistant entities of parts, air filters and tasks are made anew; their history
@@ -285,18 +300,37 @@ notice. The local file stays as it is.
   - A build plate mark with a part number (`mmpp_plate = #12`) in a slicer profile or a
     print file must be changed to the new number. The notice lists the new part numbers.
 
-External instance names are limited to 191 characters. To copy the data of a longer local
-name, set `databaseCopySourceName` to that name in the plugin settings in `config.yaml`,
-give `instanceName` a shorter one and tick the copy as above. The copied rows get the new
-name; the source name is cleared after the copy.
+The copy takes the local data of the name in use when the button is pressed. If OctoPrint
+was already restarted under a new name, set `databaseCopySourceName` to the old one in the
+plugin settings in `config.yaml` and copy as above. The same way copies the data of a local
+name longer than the 191 characters allowed in an external database: give `instanceName` a
+shorter one. The copied rows get the new name; the source name is cleared after the copy.
+
+### Deleting the data in the external database
+
+The trash icon asks first, then deletes the counters, tasks, history, parts, guides and air
+filters of this instance from the external database described in the dialog, saved or not.
+It cannot be undone; for the database in use the download icon makes a backup first.
+
+- The instance name in use counts, not one typed in the dialog but not used yet. Data of
+  other names stays. Two OctoPrints with the same name are one instance to the database:
+  deleting removes the data of both. It is refused while another running OctoPrint uses
+  the name there.
+- If that database is in use, the plugin starts over at once, without a restart: every
+  counter and trip at zero. This is refused while a print is running or paused.
+- If the database in use stopped answering, nothing is deleted, since the dialog may lead
+  to the same one: try again later, or restart OctoPrint first.
+- The maintenance mode and what was detected about the printer stay as they are.
 
 ### Scheme upgrades
 
-The local file is upgraded on its own when the plugin is updated. An external database is
-not, since other instances share it: after an update the instance shows *Database scheme is
-outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
-*Storage* tab. The browser first downloads an SQL dump as a backup, and the server saves
-one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
+The local file is upgraded on its own when the plugin is updated, after a
+[copy of it](#local-sqlite-database) was saved; without that copy it stays as it is, and the
+next start tries again. An external database is not, since other instances share it: after an
+update the instance shows *Database scheme is outdated* and saves nothing until an
+administrator presses *Upgrade database scheme* on the *Storage* tab. The browser first
+downloads an SQL dump as a backup, and the server saves one to
+`data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
 upgrade); two instances cannot upgrade at the same time. Update the plugin on every
 instance: an instance with an older plugin can only read an upgraded database (*Database
 scheme is newer than this plugin*).

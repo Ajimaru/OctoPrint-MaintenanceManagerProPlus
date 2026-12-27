@@ -560,16 +560,23 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
-`restartRequired`, `copyResult`), `local` (what the local file holds of this instance:
-`exists`, `scheme`, `rows` by table), `external` (`rows` of this instance in the external
-database, `null` without one) and `canAdmin`. Other instances sharing the database are not
-listed. `POST /database/test` (*Settings*) tries the `database*` settings in the
-body (without `databasePassword` the stored one) and answers `success`, `error`,
-`serverVersion`, `charset`, `scheme` and `ownRows`. `POST /database/upgrade`
-(*Admin*) upgrades the external scheme (`from`, `to`; `409` while another instance
-upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the plugin's tables.
-Requests that read or write while the database is not usable answer `503` with `errors`
-and `database` (the status).
+`restartRequired`, `copyRequested`, `copyResult`), `local` (what a copy would take from the
+local file: `instanceName`, the name in use or `databaseCopySourceName`, `exists`, `scheme`,
+`rows` of that name by table, and `error` if it cannot be read), `external` (`rows` of this
+instance in the external database, `null` without one) and `canAdmin`. Other instances
+sharing the database are not listed. `POST /database/test` (*Settings*) tries the `database*`
+settings in the body (without `databasePassword` the stored one) for its `instanceName`
+(without one the name in use) and answers `success`, `error`, `serverVersion`, `charset`,
+`scheme`, `instanceName`, `rows` (of that name, by table) and `nameInUse` (another running
+OctoPrint has that name there). `POST /database/delete` (*Admin*) takes the same settings,
+deletes the data of the instance name in use from that database and answers
+`deletedRowCount`; `400` with the reason if it cannot be reached or the database in use
+stopped answering, `409` for the database in use while a print is running or paused.
+`POST /database/upgrade` (*Admin*) upgrades the external scheme (`from`, `to`; `409` while
+another instance upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the
+plugin's tables. Requests that read or write while the database is not usable answer `503`
+with `errors` and `database` (the status), and so does deleting from a database with another
+scheme or while another running OctoPrint has the name there.
 
 ### Storage design
 
@@ -586,8 +593,17 @@ and `database` (the status).
 - `DatabaseManager` raises `DatabaseUnavailable` for reads while the database is not
   usable and for writes unless its state is `ok`. A timer retries an unusable external
   database every 30 seconds; when it becomes usable, the plugin loads every service again.
-- The copy of the local data runs at the start before the services load
-  (`databaseCopyOnStart`). Real-server tests: set `MMPP_TEST_MYSQL` to an empty test
+- The copy of the local data runs at the start before the services load. The button in the
+  settings only sets `databaseCopyOnStart`, since the services keep their data in memory,
+  and `databaseCopySourceName`, since the name may change with the restart.
+- Deleting the data of the instance uses a connection of its own and one transaction; the
+  timer does nothing meanwhile. Whether the settings lead to the database in use is told by
+  a key stored over that connection and looked for over the one in use, as a copy of the
+  database holds the same registry. If they do, `JobTravelService.startOver` and
+  `TrackingService.startOver` let no old value be counted or saved meanwhile, and afterwards
+  the plugin loads the other services again. If the database in use does not answer, nothing
+  is deleted once its data are in memory, as they would be saved again.
+- Real-server tests: set `MMPP_TEST_MYSQL` to an empty test
   database, for example `mysql://user:password@127.0.0.1:3307/mmpp_test`, and run
   `pytest tests/test_database_mysql.py`.
 
@@ -611,6 +627,7 @@ The server pushes to the browsers with `send_plugin_message`:
 | `buildPlate` | a print file was checked, or a build plate warning was solved or dismissed | as in `GET /buildplate` |
 | `buildPlateSwapped` | the plate a print asked for was installed for it | `in` (`id`, `name`), `out` (the plates taken to stock) |
 | `database` | the database state changed or the settings were saved | as `database` in `GET /database` |
+| `dataDeleted` | the data of this instance was deleted from the database in use: load everything again | `true` |
 
 ## Translations
 

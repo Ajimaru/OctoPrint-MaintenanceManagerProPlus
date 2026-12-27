@@ -2,27 +2,40 @@
 
 import json
 import logging
+import shutil
 import socket
+from datetime import datetime
 from unittest import mock
 
 import flask
+import octoprint.util
 import pytest
+from peewee import OperationalError, SqliteDatabase
 
 from octoprint_MaintenanceManagerProPlus import MaintenanceManagerProPlusPlugin
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
+    STATUS_CONNECTING,
+    STATUS_NAME_IN_USE,
+    STATUS_NEWER,
     STATUS_OK,
     DatabaseManager,
     DatabaseRefused,
     DatabaseUnavailable,
 )
+from octoprint_MaintenanceManagerProPlus.models.InstanceModel import InstanceModel
+from octoprint_MaintenanceManagerProPlus.services import (
+    TrackingService as tracking_module,
+)
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
 from tests.test_database_external import (
     SETTINGS,
     FakeServer,
+    count_rows,
     external_manager,
     make_local_data,
 )
-from tests.test_database_manager import TASK
+from tests.test_database_manager import FILTER, GUIDE, TASK
+from tests.test_job_travel_service import moonraker
 from tests.test_plugin import FakeSettings, call
 
 EXTERNAL = {
@@ -137,6 +150,33 @@ def test_the_local_data_is_copied_at_start_with_settings_and_plate_state(
         assert json.load(source)["lastDetected"]["partId"] == newPart
 
 
+def test_a_renamed_instance_takes_its_local_data_along(tmp_path, server):
+    make_local_data(tmp_path)
+    # What the settings save for a copy after the name was changed.
+    plugin = make_plugin(
+        tmp_path, databaseCopyOnStart=True, databaseCopySourceName="K9", **EXTERNAL
+    )
+    plugin.databaseManager = external_manager(tmp_path, server, name="new")
+    plugin.databaseManager.initialize()
+
+    plugin._copyLocalDataIfAsked()
+
+    assert plugin._databaseCopyResult["success"]
+    rows = plugin.databaseManager.externalSummary()["rows"]
+    assert rows["mmpp_maintenancetaskmodel"] == 2
+    assert plugin._settings.values["databaseCopySourceName"] == ""
+
+
+def test_the_status_tells_a_saved_copy_request(tmp_path):
+    plugin = make_plugin(tmp_path)
+    plugin.databaseManager = DatabaseManager(str(tmp_path), "K9")
+    plugin.databaseManager.initialize()
+    assert plugin.databaseStatusPayload()["copyRequested"] is False
+
+    plugin._settings.values["databaseCopyOnStart"] = True
+    assert plugin.databaseStatusPayload()["copyRequested"] is True
+
+
 def test_a_refused_copy_is_reported_and_not_tried_again(tmp_path, server):
     make_local_data(tmp_path)
     plugin = make_plugin(tmp_path, databaseCopyOnStart=True, **EXTERNAL)
@@ -210,8 +250,29 @@ def test_the_database_state_needs_the_settings_permission(tmp_path, monkeypatch,
     assert body["local"]["exists"] is False
 
 
-def test_a_connection_test_uses_the_stored_password_when_none_is_sent(
-    tmp_path, monkeypatch
+def test_the_local_data_is_counted_under_the_name_it_is_copied_from(
+    tmp_path, monkeypatch, server
+):
+    make_local_data(tmp_path)
+    plugin = make_plugin(tmp_path, databaseCopySourceName="K9", **EXTERNAL)
+    plugin.databaseManager = external_manager(tmp_path, server, name="short")
+    plugin.databaseManager.initialize()
+    permissions(monkeypatch)
+
+    body = call(plugin, "getDatabase").get_json()
+
+    assert body["local"]["rows"]["mmpp_maintenancetaskmodel"] == 2
+    # Shown in the settings while the external database is in use, too.
+    assert body["database"]["fileLocation"] == plugin.databaseManager.fileLocation
+
+
+# The routes that work with the connection in the dialog, and what they call with it.
+DIALOG_ROUTES = [("testDatabase", "testConnection"), ("deleteDatabase", "deleteOwnRows")]
+
+
+@pytest.mark.parametrize("route, action", DIALOG_ROUTES)
+def test_the_stored_password_is_used_when_none_is_sent(
+    tmp_path, monkeypatch, route, action
 ):
     plugin = make_plugin(
         tmp_path,
@@ -221,16 +282,40 @@ def test_a_connection_test_uses_the_stored_password_when_none_is_sent(
         databaseName="maintenancemanager",
         databasePort=3306,
     )
-    manager = mock.Mock()
-    manager.testConnection.return_value = {"success": True}
-    plugin.databaseManager = manager
+    manager = plugin.databaseManager = mock.Mock()
+    run = getattr(manager, action)
+    run.return_value = {}
     permissions(monkeypatch)
 
-    call(plugin, "testDatabase", "POST", {"databaseHost": "h", "databaseUser": "u"})
+    response = call(plugin, route, "POST", {"databaseHost": "h", "databaseUser": "u"})
 
-    settings = manager.testConnection.call_args[0][0]
+    assert response.status_code == 200
+    settings = run.call_args[0][0]
     assert isinstance(settings, DatabaseSettings)
     assert settings.useExternal and settings.password == "stored"
+
+
+@pytest.mark.parametrize(
+    "sent, tested",
+    [
+        ({}, None),
+        ({"instanceName": " U1 "}, "U1"),
+        # The next start would derive a name again.
+        ({"instanceName": " "}, "OctoPrint of mine"),
+    ],
+)
+def test_a_connection_test_takes_the_name_the_next_start_would_use(
+    tmp_path, monkeypatch, sent, tested
+):
+    plugin = make_plugin(tmp_path, instanceName="K9", **EXTERNAL)
+    plugin._settings.globals = {("appearance", "name"): "OctoPrint of mine"}
+    plugin.databaseManager = mock.Mock()
+    plugin.databaseManager.testConnection.return_value = {"success": True}
+    permissions(monkeypatch)
+
+    call(plugin, "testDatabase", "POST", {**EXTERNAL, **sent})
+
+    assert plugin.databaseManager.testConnection.call_args[0][1] == tested
 
 
 def test_upgrade_and_dump_need_the_admin_permission(tmp_path, monkeypatch, server):
@@ -254,6 +339,7 @@ def test_upgrade_and_dump_need_the_admin_permission(tmp_path, monkeypatch, serve
     [
         ("upgradeDatabase", "POST", "upgradeExternalScheme"),
         ("dumpDatabase", "GET", "dump"),
+        ("deleteDatabase", "POST", "deleteOwnRows"),
     ],
 )
 def test_only_the_plugins_own_refusals_reach_the_browser(
@@ -266,17 +352,298 @@ def test_only_the_plugins_own_refusals_reach_the_browser(
     run = getattr(plugin.databaseManager, action)
 
     run.side_effect = DatabaseRefused("Update the plugin instead")
-    response = call(plugin, route, method)
+    response = call(plugin, route, method, EXTERNAL)
     assert response.status_code == 400
     assert response.get_json()["errors"] == ["Update the plugin instead"]
     plugin._logger.exception.assert_not_called()
 
     # Any other error is logged and answered in general terms, a ValueError as well.
     run.side_effect = ValueError("internal detail")
-    response = call(plugin, route, method)
+    response = call(plugin, route, method, EXTERNAL)
     assert response.status_code == 500
     assert "internal detail" not in response.get_data(as_text=True)
     plugin._logger.exception.assert_called_once()
+
+    # The state of the database has an answer of its own.
+    run.side_effect = DatabaseUnavailable(STATUS_NEWER)
+    with pytest.raises(DatabaseUnavailable):
+        call(plugin, route, method, EXTERNAL)
+
+
+def start_plugin(tmp_path, server, monkeypatch, **settings):
+    """A plugin with all its services; its timers never run."""
+    for module in (octoprint.util, tracking_module):
+        monkeypatch.setattr(module, "RepeatedTimer", mock.Mock())
+    plugin = make_plugin(tmp_path, instanceName="K9", **settings)
+    plugin._printer_profile_manager = mock.Mock()
+    plugin._printer_profile_manager.get_current_or_default.return_value = {}
+    plugin._printer = mock.Mock(current_job=None)
+    plugin._printer.is_printing.return_value = False
+    plugin._printer.is_paused.return_value = False
+    plugin._event_bus = mock.Mock()
+    create = plugin._createDatabaseManager
+
+    def createDatabaseManager():
+        manager = create()
+        manager._buildExternal = server.build
+        return manager
+
+    plugin._createDatabaseManager = createDatabaseManager
+    plugin.initialize()
+    return plugin
+
+
+def add_data(plugin):
+    """One of everything the user can make, and some travel."""
+    plugin.airFilterService.create({**FILTER, "source": "manual", "ref": None})
+    plugin.partService.create({"name": "Nozzle", "status": "stock"})
+    plugin.guideService.create(GUIDE)
+    plugin.taskService.create({"name": "Clean", "intervalDays": 7})
+    plugin.trackingService.addTravel(10, 0, 0)
+
+
+def data_in_memory(plugin):
+    """How much of everything the user can make the plugin holds, and the travel."""
+    return (
+        [
+            len(plugin.filterInfo()),
+            len(plugin.partInfo()),
+            len(plugin.guideInfo()),
+            len(plugin.taskService.states()),
+        ],
+        plugin.trackingService.getCounters()["axisX"],
+    )
+
+
+def test_deleting_the_data_in_use_starts_over_at_once(tmp_path, server, monkeypatch):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    plugin.maintenanceModeService.set(True)
+    plugin._settings.values["disabledCounters"] = ["filter:1", "fan:part"]
+    plugin._databaseCopyResult = {"success": True}
+    assert data_in_memory(plugin) == ([1, 1, 1, 1], 10)
+    send = plugin._plugin_manager.send_plugin_message
+    send.reset_mock()
+
+    assert plugin.deleteDatabaseRows(SETTINGS) > 4
+
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+    assert plugin.databaseManager.loadCounters()["axisX"] == 0
+    # The number of a deleted air filter may be one of the local database.
+    assert plugin._settings.values["disabledCounters"] == ["fan:part"]
+    assert plugin.maintenanceModeActive() is True
+    # Every open browser follows.
+    sent = {}
+    for message in send.call_args_list:
+        sent.update(message[0][1])
+    assert (sent["tasks"], sent["parts"], sent["guides"]) == ([], [], [])
+    assert sent["database"]["copyResult"] is None
+    # The history is not pushed, so they load it again.
+    assert sent["dataDeleted"] is True
+
+
+def test_deleting_elsewhere_leaves_the_data_in_use(tmp_path, server, monkeypatch):
+    before = external_manager(tmp_path, server)
+    before.initialize()
+    before.createTask(TASK)
+    before.close()
+    plugin = start_plugin(tmp_path, server, monkeypatch)
+    add_data(plugin)
+    plugin._settings.values["disabledCounters"] = ["filter:1"]
+    # Only the counters in use would go on from zero during a print.
+    plugin.trackingService.startTracking("a.gcode")
+
+    assert plugin.deleteDatabaseRows(SETTINGS) == 1
+
+    assert data_in_memory(plugin) == ([1, 1, 1, 1], 10)
+    assert plugin._settings.values["disabledCounters"] == ["filter:1"]
+
+
+def test_deleting_in_a_copy_of_the_database_leaves_the_data_in_use(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    plugin.trackingService._saveValues(force=True)
+    plugin._settings.values["disabledCounters"] = ["filter:1"]
+    # A dump imported elsewhere holds this start of the instance as well.
+    copy = FakeServer(shutil.copy(server.path, tmp_path / "copy.db"))
+    plugin.databaseManager._buildExternal = copy.build
+
+    assert plugin.deleteDatabaseRows(SETTINGS) > 4
+
+    assert "mmpp_maintenancetaskmodel" not in count_rows(copy, "K9")
+    assert data_in_memory(plugin) == ([1, 1, 1, 1], 10)
+    assert plugin.databaseManager.loadCounters()["axisX"] == 10
+    assert plugin._settings.values["disabledCounters"] == ["filter:1"]
+
+
+def test_deleted_data_do_not_return_with_the_name(tmp_path, server, monkeypatch):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    manager = plugin.databaseManager
+    # Another instance takes the name after a long silence and stops again.
+    with SqliteDatabase(server.path) as database:
+        InstanceModel.update(lastSeen=datetime(2026, 1, 1)).bind(database).execute()
+    other = external_manager(tmp_path, server, instanceId="id-other")
+    other.initialize()
+    manager._lastHeartbeat = None
+    manager.tick()
+    assert manager.status == STATUS_NAME_IN_USE
+    other.close()
+
+    assert plugin.deleteDatabaseRows(SETTINGS) > 4
+    manager._lastAttempt = None
+    manager.tick()
+
+    assert manager.status == STATUS_OK
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+    plugin.trackingService._saveValues(force=True)
+    assert manager.loadCounters()["axisX"] == 0
+
+
+def test_deleted_data_do_not_return_with_the_connection(tmp_path, server, monkeypatch):
+    before = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(before)
+    before.trackingService._saveValues(force=True)
+    before.databaseManager.close()
+    server.up = False
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    manager = plugin.databaseManager
+    assert manager.status == STATUS_CONNECTING
+    server.up = True
+    readVersion = manager._readSchemeVersion
+
+    def tickMeanwhile(database=None):
+        # The timer finds the database again in the middle of the deletion.
+        if database is not None:
+            manager._lastAttempt = None
+            manager.tick()
+        return readVersion(database)
+
+    monkeypatch.setattr(manager, "_readSchemeVersion", tickMeanwhile)
+
+    assert plugin.deleteDatabaseRows(SETTINGS) > 4
+    manager.tick()
+
+    assert manager.status == STATUS_OK
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+    assert manager.loadCounters()["axisX"] == 0
+
+
+def test_the_data_in_use_stay_when_their_database_stopped_answering(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    plugin.trackingService._saveValues(force=True)
+    database = plugin.databaseManager._database
+    failure = OperationalError(1040, "Too many connections")
+    permissions(monkeypatch)
+    with monkeypatch.context() as patch:
+        patch.setattr(database, "connect", mock.Mock(side_effect=failure))
+        response = call(plugin, "deleteDatabase", "POST", EXTERNAL)
+
+    assert response.status_code == 400
+    assert response.get_json()["errors"] == [
+        "The database in use is not reachable: try again later or restart OctoPrint first"
+    ]
+    assert data_in_memory(plugin) == ([1, 1, 1, 1], 10)
+    assert plugin.databaseManager.loadCounters()["axisX"] == 10
+    assert len(plugin.databaseManager.loadTasks()) == 1
+
+
+def test_a_print_whose_file_is_still_fetched_does_not_count_after_deleting(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    plugin._printer.current_connection, _ = moonraker(monkeypatch)
+    travel = plugin.jobTravelService
+    fetches = []
+    travel._spawn = lambda target, *args: fetches.append((target, args))
+    plugin.trackingService.startTracking("print.gcode")
+    travel.jobStarted("print.gcode")
+    travel.jobDone()
+    plugin.trackingService.stopTracking()
+
+    plugin.deleteDatabaseRows(SETTINGS)
+    for target, args in fetches:
+        target(*args)
+
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+
+
+def test_everything_starts_over_although_the_settings_cannot_be_saved(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    plugin._settings.save = mock.Mock(side_effect=OSError("No space left on device"))
+
+    assert plugin.deleteDatabaseRows(SETTINGS) > 4
+
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+
+
+def test_the_data_in_use_stay_during_a_print(tmp_path, server, monkeypatch):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    plugin.trackingService.startTracking("a.gcode")
+
+    with pytest.raises(tracking_module.PrintRunning):
+        plugin.deleteDatabaseRows(SETTINGS)
+
+    assert data_in_memory(plugin) == ([1, 1, 1, 1], 10)
+    assert len(plugin.databaseManager.loadTasks()) == 1
+
+
+def test_deleting_is_for_administrators_and_tells_the_number_of_rows(
+    tmp_path, server, monkeypatch
+):
+    before = external_manager(tmp_path, server)
+    before.initialize()
+    before.createTask(TASK)
+    before.createTask(TASK)
+    before.close()
+    plugin = start_plugin(tmp_path, server, monkeypatch)
+
+    permissions(monkeypatch, settings=True, admin=False)
+    assert call(plugin, "deleteDatabase", "POST", EXTERNAL).status_code == 403
+
+    permissions(monkeypatch)
+    response = call(plugin, "deleteDatabase", "POST", EXTERNAL)
+    assert response.get_json() == {"deletedRowCount": 2}
+
+
+def test_deleting_the_data_in_use_waits_for_the_end_of_a_print(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    plugin.trackingService.startTracking("a.gcode")
+    permissions(monkeypatch)
+
+    response = call(plugin, "deleteDatabase", "POST", EXTERNAL)
+
+    assert response.status_code == 409
+    assert response.get_json()["errors"] == [
+        "A print is running or paused: finish or cancel it first"
+    ]
+
+
+def test_a_service_that_cannot_load_after_deleting_tries_again(
+    tmp_path, server, monkeypatch
+):
+    plugin = start_plugin(tmp_path, server, monkeypatch, **EXTERNAL)
+    add_data(plugin)
+    with monkeypatch.context() as patch:
+        patch.setattr(DatabaseManager, "loadParts", mock.Mock(side_effect=OSError))
+        plugin.deleteDatabaseRows(SETTINGS)
+    assert data_in_memory(plugin) == ([0, 1, 0, 0], 0)
+
+    plugin._retryAt = 0
+    plugin._retryServiceLoads()
+
+    assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
 
 
 def test_an_unusable_database_answers_503(tmp_path):
@@ -289,22 +656,26 @@ def test_an_unusable_database_answers_503(tmp_path):
     assert response.get_json()["database"] == "newer"
 
 
+@pytest.mark.parametrize("route, action", DIALOG_ROUTES)
 @pytest.mark.parametrize(
     "key", ["databaseHost", "databaseName", "databasePort", "databaseUser"]
 )
-def test_a_changed_destination_requires_an_explicit_password(tmp_path, monkeypatch, key):
+def test_a_changed_destination_requires_an_explicit_password(
+    tmp_path, monkeypatch, key, route, action
+):
     plugin = make_plugin(tmp_path, **EXTERNAL)
     permissions(monkeypatch)
     plugin.databaseManager = mock.Mock()
-    plugin.databaseManager.testConnection.return_value = {"success": True}
+    run = getattr(plugin.databaseManager, action)
+    run.return_value = {}
     data = dict(EXTERNAL)
     del data["databasePassword"]
     data[key] = 3307 if key == "databasePort" else "other"
-    assert call(plugin, "testDatabase", "POST", data).status_code == 400
-    plugin.databaseManager.testConnection.assert_not_called()
+    assert call(plugin, route, "POST", data).status_code == 400
+    run.assert_not_called()
     data["databasePassword"] = "explicit"
-    assert call(plugin, "testDatabase", "POST", data).status_code == 200
-    assert plugin.databaseManager.testConnection.call_args[0][0].password == "explicit"
+    assert call(plugin, route, "POST", data).status_code == 200
+    assert run.call_args[0][0].password == "explicit"
 
 
 @pytest.mark.parametrize("saved", [True, False])

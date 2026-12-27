@@ -1,6 +1,7 @@
 """Tests for TrackingService: print-time accounting, storage and MQTT publishing."""
 
 import logging
+import threading
 from datetime import datetime
 
 import pytest
@@ -10,6 +11,7 @@ from octoprint_MaintenanceManagerProPlus.services import (
     TrackingService as tracking_module,
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import TrackingService
+from octoprint_MaintenanceManagerProPlus.utils import dbcopy
 
 
 class FakeClock:
@@ -1460,6 +1462,181 @@ def test_recovery_keeps_running_job_and_rebases_only_stored_totals(
     job = service.stopTracking()
     assert job["baseline"]["printTime"] == (500 if populated else 0)
     assert job["final"]["printTime"] == (510 if populated else 40)
+
+
+# ~~ starting over
+
+
+def delete_counters(service):
+    """Takes what the service stores out of the database, as deleting the data does."""
+    with service.database._database.connection_context():
+        return sum(model.delete().execute() for model in dbcopy.DELETED_MODELS)
+
+
+def count_everything(service, clock):
+    """Every counter of a printer with two heads and CoreXY motors above zero."""
+    service.addFilter("1")
+    service.processConnection(True)
+    service.startTracking("a.gcode")
+    clock.advance(400)
+    service.addTravel(
+        1, 2, 3, extrusion=[4.0, 5.0], toolChanges=[6, 7], motors={"a": 8.0, "b": 9.0}
+    )
+    service.addFilamentChange()
+    service.processConnection(True)
+    service.stopTracking()
+    heat(service, clock, 10, bed=60.0)
+    run_fans(service, clock, 10, fan=1.0)
+    run_filters(service, clock, 10, {"1"})
+    service.resetTrip("a")
+
+
+def test_starting_over_counts_everything_from_zero(make_service, clock, timers):
+    service = make_service()
+    service.setTools(2)
+    service.setMotorModel("corexy")
+    service.setCountedHeads(2)
+    fresh, freshTrips = service.getCountersAndTrips()
+    count_everything(service, clock)
+    counted = service.getCounters()
+    unchanged = [key for key, value in counted.items() if value == fresh[key]]
+    assert unchanged == ["trackingStarted"]
+
+    assert service.startOver(lambda: delete_counters(service)) > 0
+
+    counters, trips = service.getCountersAndTrips()
+    since = counters["trackingStarted"]
+    assert since > counted["trackingStarted"]
+    assert counters == {**fresh, "trackingStarted": since}
+    assert trips["job"] == freshTrips["job"]
+    assert trips["a"]["startedAt"] == since
+    # Neither the next save nor a restart brings them back.
+    clock.advance(TrackingService.SAVE_INTERVAL)
+    tick(timers)
+    restarted = make_service()
+    restarted.setTools(2)
+    restarted.setMotorModel("corexy")
+    restarted.setCountedHeads(2)
+    assert restarted.getCounters() == counters
+
+
+def test_counting_goes_on_after_starting_over(make_service, clock):
+    service = make_service()
+    heat(service, clock, 100, bed=60.0)
+    send(service, "M83", "G1 X10 E5")
+
+    service.startOver(lambda: delete_counters(service))
+    heat(service, clock, 10, bed=60.0)
+    send(service, "G1 X30 E1")
+    service.startTracking("a.gcode")
+    clock.advance(60)
+    service.stopTracking()
+
+    counters = service.getCounters()
+    assert counters["heaterTime"] == {"bed": 10}
+    assert counters["axisX"] == 20
+    assert counters["extrusion"] == [1.0]
+    assert (counters["printTime"], counters["prints"]) == (60, 1)
+
+
+def test_starting_over_reaches_the_browser_and_mqtt_with_the_next_tick(
+    make_service, clock, timers
+):
+    service = make_service()
+    send(service, "G1 X10")
+    tick(timers)
+
+    service.startOver(lambda: delete_counters(service))
+    tick(timers)
+
+    assert pushed(service, "axisX")[-1] == 0
+    assert published(service, "axisX")[-1] == 0
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_print_is_not_started_over(make_service, clock, paused):
+    service = make_service()
+    service.startTracking("a.gcode")
+    clock.advance(60)
+    if paused:
+        service.pauseTracking()
+
+    with pytest.raises(tracking_module.PrintRunning):
+        service.startOver(lambda: pytest.fail("deleted during a print"))
+
+    service.stopTracking()
+    assert service.getCounters()["printTime"] == 60
+
+
+def test_the_counters_stay_when_deleting_fails(make_service, clock, timers):
+    service = make_service()
+    send(service, "G1 X10")
+
+    def fail():
+        raise RuntimeError("denied")
+
+    with pytest.raises(RuntimeError, match="denied"):
+        service.startOver(fail)
+
+    clock.advance(TrackingService.SAVE_INTERVAL)
+    tick(timers)
+    assert service.getCounters()["axisX"] == 10
+    assert stored(service)["axisX"] == 10
+
+
+def test_the_print_after_starting_over_is_a_new_one(make_service, clock):
+    service = make_service()
+    # Ended before it printed: usually the next start of the file goes on with it.
+    service.startTracking("a.gcode")
+    clock.advance(5)
+    service.stopTracking()
+
+    service.startOver(lambda: delete_counters(service))
+    service.startTracking("a.gcode")
+
+    assert service.getCounters()["prints"] == 1
+
+
+def test_starting_over_replaces_counters_that_could_not_be_read(
+    make_service, monkeypatch
+):
+    def fail(self):
+        raise RuntimeError("damaged")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(DatabaseManager, "loadCounters", fail)
+        service = make_service()
+    assert service.readOnly
+
+    service.startOver(lambda: delete_counters(service))
+
+    assert not service.readOnly
+    assert stored(service)["trackingStarted"] == service.getTrackingSince()
+
+
+def test_a_save_under_way_cannot_bring_the_counters_back(
+    make_service, clock, monkeypatch
+):
+    service = make_service()
+    heat(service, clock, 100, bed=60.0)
+    isSaving, mayFinish = threading.Event(), threading.Event()
+    save = DatabaseManager.saveCounters
+
+    def slow(self, values):
+        isSaving.set()
+        mayFinish.wait(5)
+        return save(self, values)
+
+    monkeypatch.setattr(DatabaseManager, "saveCounters", slow)
+    timer = threading.Thread(target=service.shutdown)
+    timer.start()
+    assert isSaving.wait(5)
+    threading.Timer(0.1, mayFinish.set).start()
+
+    service.startOver(lambda: delete_counters(service))
+    timer.join(5)
+
+    assert stored(service)["heaterTime"] == {}
 
 
 # ~~ power-on time

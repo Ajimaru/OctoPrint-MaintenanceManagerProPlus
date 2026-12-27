@@ -43,6 +43,7 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import (
 )
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     CountersReadOnly,
+    PrintRunning,
 )
 from octoprint_MaintenanceManagerProPlus.utils.buildplate import KNOWN_BED_TYPES
 from octoprint_MaintenanceManagerProPlus.utils.dbbackend import DatabaseSettings
@@ -314,7 +315,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         manager = self._databaseManager()
         body = {
             "database": self.databaseStatusPayload(),
-            "local": manager.localSummary(),
+            # Counted under the name it would be copied from.
+            "local": manager.localSummary(self._settings.get(["databaseCopySourceName"])),
             "external": None,
             "canAdmin": Permissions.ADMIN.can(),
         }
@@ -324,6 +326,26 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             self._logger.exception("Could not count the rows in the external database")
         return flask.jsonify(body)
 
+    def _sentConnection(self):
+        """The external database of the request, and the request's data.
+
+        The stored password stands in for a missing one, but goes to its own database
+        only; DatabaseRefused tells what is wrong.
+        """
+        data = flask.request.get_json(silent=True)
+        if not isinstance(data, dict):
+            raise DatabaseRefused("The connection settings must be a JSON object")
+        settings = DatabaseSettings.fromDict(dict(data, databaseUseExternal=True))
+        if not isinstance(data.get("databasePassword"), str):
+            saved = DatabaseSettings.fromDict(self._databaseSettings())
+            if any(
+                getattr(settings, key) != getattr(saved, key)
+                for key in ("host", "port", "name", "user")
+            ):
+                raise DatabaseRefused("Enter the password for this database connection")
+            settings.password = saved.password
+        return settings, data
+
     @octoprint.plugin.BlueprintPlugin.route("/database/test", methods=["POST"])
     def testDatabase(self):
         """Test the given database connection settings; requires the settings
@@ -331,20 +353,39 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         """
         if not Permissions.SETTINGS.can():
             flask.abort(403)
-        data = flask.request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return self._errors(["The connection settings must be a JSON object"])
-        data = dict(data, databaseUseExternal=True)
-        settings = DatabaseSettings.fromDict(data)
-        if not isinstance(data.get("databasePassword"), str):
-            saved = DatabaseSettings.fromDict(self._databaseSettings())
-            if any(
-                getattr(settings, key) != getattr(saved, key)
-                for key in ("host", "port", "name", "user")
-            ):
-                return self._errors(["Enter the password for this database connection"])
-            settings.password = saved.password
-        return flask.jsonify(self._databaseManager().testConnection(settings))
+        try:
+            settings, data = self._sentConnection()
+        except DatabaseRefused as error:
+            return self._errors([str(error)])
+        instanceName = None
+        if isinstance(data.get("instanceName"), str):
+            # The name in the dialog, as it would be after saving and a restart.
+            instanceName = data["instanceName"].strip() or self._deriveInstanceName()
+        return flask.jsonify(
+            self._databaseManager().testConnection(settings, instanceName)
+        )
+
+    @octoprint.plugin.BlueprintPlugin.route("/database/delete", methods=["POST"])
+    def deleteDatabase(self):
+        """Delete this instance's data from the given external database; requires the
+        admin permission.
+        """
+        if not Permissions.ADMIN.can():
+            flask.abort(403)
+        self._databaseManager()
+        try:
+            settings, _ = self._sentConnection()
+            deleted = self.deleteDatabaseRows(settings)
+        except PrintRunning as error:
+            return self._errors([str(error)], 409)
+        except DatabaseUnavailable:
+            raise
+        except DatabaseRefused as error:
+            return self._errors([str(error)])
+        except Exception:
+            self._logger.exception("Deleting the data in the external database failed")
+            return self._errors(["Deleting failed. See octoprint.log for details."], 500)
+        return flask.jsonify({"deletedRowCount": deleted})
 
     @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])
     def upgradeDatabase(self):

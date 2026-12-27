@@ -3007,8 +3007,8 @@ $(function () {
             }
         };
 
-        /** After an OctoPrint restart the counters may have moved on. */
-        self.onServerReconnect = function () {
+        /** Load everything again, the schedule only while it is shown. */
+        self._reloadAll = function () {
             if (self.loginState.loggedIn()) {
                 self._loadAll();
                 if (self._scheduleShown()) {
@@ -3016,6 +3016,9 @@ $(function () {
                 }
             }
         };
+
+        /** After an OctoPrint restart the counters may have moved on. */
+        self.onServerReconnect = self._reloadAll;
 
         /** Reloads the history or the schedule when their sub-tab is shown. */
         self.onAfterTabChange = function () {
@@ -3077,6 +3080,9 @@ $(function () {
             }
             if (data.database !== undefined) {
                 self._applyDatabase(data.database);
+            }
+            if (data.dataDeleted) {
+                self._reloadAll();
             }
             if (data.buildPlate !== undefined && self.loginState.loggedIn()) {
                 self._applyBuildPlate(data.buildPlate);
@@ -3373,6 +3379,19 @@ $(function () {
             });
         };
 
+        /** A paragraph of a question: a text, or one with names, which are shown bold. */
+        var paragraphHtml = function (paragraph) {
+            if (_.isString(paragraph)) {
+                return _.escape(paragraph);
+            }
+            return _.sprintf(
+                _.escape(paragraph.text),
+                _.mapValues(paragraph.names, function (name) {
+                    return "<b>" + _.escape(name) + "</b>";
+                })
+            );
+        };
+
         self.database = MaintenanceManagerProPlusDatabase.createSettings(ko, {
             settings: function () {
                 var settings = self.settingsViewModel.settings;
@@ -3387,17 +3406,23 @@ $(function () {
             test: function (body) {
                 return request(OctoPrint.postJson(blueprint("database/test"), body));
             },
+            deleteData: function (body) {
+                return request(OctoPrint.postJson(blueprint("database/delete"), body));
+            },
             upgrade: function () {
                 return request(OctoPrint.postJson(blueprint("database/upgrade"), {}));
             },
             downloadDump: downloadDump,
             confirm: function (texts, onProceed) {
-                showConfirmationDialog({
-                    title: texts.title,
-                    message: _.escape(texts.message),
-                    proceed: texts.proceed,
-                    onproceed: onProceed
-                });
+                showConfirmationDialog(
+                    _.extend({}, texts, {
+                        // One paragraph, or several.
+                        message: _.map([].concat(texts.message), paragraphHtml).join(
+                            "<br><br>"
+                        ),
+                        onproceed: onProceed
+                    })
+                );
             },
             gettext: gettext
         });
@@ -3409,8 +3434,14 @@ $(function () {
          * @param {Object} data - Message payload.
          */
         self.onDataUpdaterPluginMessage = function (plugin, data) {
-            if (plugin === PLUGIN_ID && data && data.database !== undefined) {
+            if (plugin !== PLUGIN_ID || !data) {
+                return;
+            }
+            if (data.database !== undefined) {
                 self.database.applyStatus(data.database);
+            }
+            if (data.dataDeleted) {
+                self.setup.forgetFilters();
             }
         };
 

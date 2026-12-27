@@ -469,7 +469,7 @@
                     {{ _("Use local SQLite3 database") }}{{ help(_("Part of OctoPrint's backup. A change applies after a restart of OctoPrint.")) }}
                 </label>
                 <div class="control-group">
-                    <label class="control-label">{{ _("Database file location") }}</label>
+                    <label class="control-label">{{ _("Database file location") }}{{ help(_("Before a scheme upgrade, the plugin saves a copy of this file in the same folder, named by scheme version, date and time: maintenanceManagerProPlus-backup-V22-20200812-0924.db")) }}</label>
                     <div class="controls">
                         <input type="text"
                                disabled

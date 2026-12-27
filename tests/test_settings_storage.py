@@ -1,8 +1,14 @@
 """Tests for the "Storage" tab in the settings dialog."""
 
+import re
 from pathlib import Path
 
 import octoprint_MaintenanceManagerProPlus as plugin_module
+from tests.test_database_manager import (
+    backup_files,
+    make_scheme_1_database,
+    open_manager,
+)
 
 PACKAGE_DIR = Path(plugin_module.__file__).parent
 TEMPLATE = PACKAGE_DIR / "templates" / "MaintenanceManagerProPlus_settings.jinja2"
@@ -117,3 +123,21 @@ def test_every_outcome_looks_like_in_the_other_plugins():
     assert "color: red" in boxes["upgradeError"]
     # It ends with the path of a backup, which would run out of the box.
     assert "overflow-wrap: break-word" in boxes["upgradeText"]
+
+
+def read_file_help():
+    """The "?" text at the location of the local database file."""
+    label = '{{ _("Database file location") }}{{ help(_("'
+    return read_storage_tab().split(label)[1].split('")) }}')[0]
+
+
+def test_the_backup_example_is_named_like_a_real_backup(tmp_path):
+    make_scheme_1_database(tmp_path)
+    open_manager(tmp_path)
+    (backup,) = backup_files(tmp_path)
+
+    text = read_file_help()
+    assert text.startswith("Before a scheme upgrade,")
+    # Same name but for the scheme version and the time.
+    pattern = re.compile(r"V[^-]+-\d{8}-\d{4}")
+    assert pattern.sub("*", text.split()[-1]) == pattern.sub("*", backup.name)

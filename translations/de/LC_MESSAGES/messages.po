@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OctoPrint-MaintenanceManagerProPlus 1.0.0.dev23\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-27 12:11+0100\n"
+"POT-Creation-Date: 2026-12-27 14:26+0100\n"
 "PO-Revision-Date: 2026-12-04 16:09+0100\n"
 "Last-Translator: Ajimaru\n"
 "Language: de\n"
@@ -2592,6 +2592,16 @@ msgstr ""
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
 msgid "Database file location"
 msgstr "Speicherort der Datenbankdatei"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
+msgid ""
+"Before a scheme upgrade, the plugin saves a copy of this file in the same"
+" folder, named by scheme version, date and time: "
+"maintenanceManagerProPlus-backup-V22-20200812-0924.db"
+msgstr ""
+"Vor einem Schema-Upgrade speichert das Plugin eine Kopie dieser Datei im "
+"selben Ordner, benannt nach Schemaversion, Datum und Uhrzeit: "
+"maintenanceManagerProPlus-backup-V22-20200812-0924.db"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:481
 msgid "External Database"

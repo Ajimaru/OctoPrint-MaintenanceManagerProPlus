@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import logging
 import os
 import shutil
 from datetime import datetime, timedelta
@@ -828,6 +829,22 @@ def test_long_sqlite_identity_can_be_mapped_explicitly(tmp_path, server):
     target.copyFromLocal(name)
     assert target.loadCounters()["printTime"] == VALUES["printTime"]
     assert len(target.loadTasks()) == 1
+
+
+def test_copying_an_older_local_file_saves_no_copy_of_it(tmp_path, server, caplog):
+    # Only a disposable snapshot is upgraded, the file itself stays as it is.
+    make_local_data(tmp_path)
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    with SqliteDatabase(manager.fileLocation) as local:
+        PluginMetaDataModel.update(value="22").bind(local).execute()
+
+    with caplog.at_level(logging.INFO):
+        manager.copyFromLocal()
+
+    assert len(manager.loadTasks()) == 2
+    assert "-backup-V" not in caplog.text
+    assert not [name for name in os.listdir(manager.dataFolder) if "-backup-V" in name]
 
 
 def test_failed_source_upgrade_does_not_touch_target(tmp_path, server, monkeypatch):

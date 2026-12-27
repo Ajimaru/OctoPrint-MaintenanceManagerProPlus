@@ -234,7 +234,11 @@ while it runs. Until the restart the tab names the database still in use.
 ### Local SQLite database
 
 `data/MaintenanceManagerProPlus/maintenanceManagerProPlus.db` inside OctoPrint's base folder
-(`~/.octoprint` on OctoPi). It is part of OctoPrint's backup.
+(`~/.octoprint` on OctoPi). It is part of OctoPrint's backup. Before a
+[scheme upgrade](#scheme-upgrades) the plugin saves a copy of it in the same folder, named by
+scheme version, date and time, like `maintenanceManagerProPlus-backup-V22-20200812-0924.db`.
+To go back to an older plugin version, stop OctoPrint and put that copy in the place of the
+file. The plugin does not delete these copies.
 
 ### External MySQL or MariaDB database
 
@@ -320,11 +324,13 @@ It cannot be undone; for the database in use the download icon makes a backup fi
 
 ### Scheme upgrades
 
-The local file is upgraded on its own when the plugin is updated. An external database is
-not, since other instances share it: after an update the instance shows *Database scheme is
-outdated* and saves nothing until an administrator presses *Upgrade database scheme* on the
-*Storage* tab. The browser first downloads an SQL dump as a backup, and the server saves
-one to `data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
+The local file is upgraded on its own when the plugin is updated, after a
+[copy of it](#local-sqlite-database) was saved; without that copy it stays as it is, and the
+next start tries again. An external database is not, since other instances share it: after an
+update the instance shows *Database scheme is outdated* and saves nothing until an
+administrator presses *Upgrade database scheme* on the *Storage* tab. The browser first
+downloads an SQL dump as a backup, and the server saves one to
+`data/MaintenanceManagerProPlus/backups/` before it changes anything (no backup, no
 upgrade); two instances cannot upgrade at the same time. Update the plugin on every
 instance: an instance with an older plugin can only read an upgraded database (*Database
 scheme is newer than this plugin*).

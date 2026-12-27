@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -199,6 +199,18 @@ SCHEME_LOCK_WAIT = 30
 BACKUP_FOLDER = "backups"
 
 
+def _copySQLiteFile(source, target):
+    """Copies a SQLite file into a new one; the source is only read."""
+    uri = Path(source).resolve().as_uri() + "?mode=ro"
+    with (
+        closing(sqlite3.connect(uri, uri=True)) as original,
+        closing(sqlite3.connect(target)) as copy,
+    ):
+        original.backup(copy)
+        if copy.execute("PRAGMA quick_check").fetchone() != ("ok",):
+            raise ValueError("The local database is damaged")
+
+
 class _NoSuchTask(Exception):
     """Rolls a done task with a part swap back when the task is gone."""
 
@@ -381,9 +393,12 @@ class DatabaseManager:
         if self._buildDatabase():
             self._openExternal()
 
-    def _initializeLocal(self):
-        """Opens the SQLite file and creates the scheme; an unreadable file is kept
-        aside."""
+    def _initializeLocal(self, backup=True):
+        """Opens the SQLite file and creates or upgrades the scheme.
+
+        An unreadable file is kept aside. Before an upgrade the file is copied, unless
+        backup is False; without that copy it is not upgraded.
+        """
         if os.path.exists(self.fileLocation) and not self._isReadable():
             self._moveAside()
 
@@ -391,8 +406,10 @@ class DatabaseManager:
         # One database per process, so the models stay bound to it.
         self._database.bind(MODELS)
         with self._database.connection_context():
+            # Before create_tables, so the copy is the file as the older plugin left it.
+            upgradable = not backup or self._backupBeforeUpgrade()
             self._database.create_tables(MODELS)
-            self._checkSchemeVersion()
+            self._checkSchemeVersion(upgradable)
 
         legacy = os.path.join(self.dataFolder, LEGACY_FILE_NAME)
         if os.path.exists(legacy):
@@ -2026,19 +2043,9 @@ class DatabaseManager:
         # Upgrade a disposable snapshot. Never replace or modify the source file.
         with tempfile.TemporaryDirectory() as folder:
             local = DatabaseManager(folder, sourceName or self.instanceName, self._logger)
-            with (
-                closing(
-                    sqlite3.connect(
-                        Path(self.fileLocation).resolve().as_uri() + "?mode=ro", uri=True
-                    )
-                ) as source,
-                closing(sqlite3.connect(local.fileLocation)) as snapshot,
-            ):
-                source.backup(snapshot)
-                if snapshot.execute("PRAGMA quick_check").fetchone() != ("ok",):
-                    raise ValueError("The local database is damaged")
+            _copySQLiteFile(self.fileLocation, local.fileLocation)
             try:
-                local._initializeLocal()
+                local._initializeLocal(backup=False)
                 with local._database.connection_context():
                     if local._readSchemeVersion() != CURRENT_DATABASE_SCHEME_VERSION:
                         raise ValueError("The local database could not be upgraded")
@@ -2062,7 +2069,46 @@ class DatabaseManager:
 
     # ~~ scheme
 
-    def _checkSchemeVersion(self):
+    def _backupBeforeUpgrade(self):
+        """Copies a local file with an older scheme; False if that failed."""
+        version = self._readSchemeVersion()
+        if version is None or version >= CURRENT_DATABASE_SCHEME_VERSION:
+            return True
+        try:
+            self._backupLocalFile(version)
+        except Exception:
+            # Tried again on the next start, like a failed upgrade.
+            self._logger.exception(
+                "Could not save a backup of %s, so it is not upgraded from scheme "
+                "version %s",
+                self.fileLocation,
+                version,
+            )
+            return False
+        return True
+
+    def _backupLocalFile(self, version):
+        """Saves a copy of the local file next to it, named by scheme version and
+        time."""
+        path = Path(self.fileLocation)
+        now = datetime.now().strftime("%Y%m%d-%H%M")
+        target = path.with_name(
+            "%s-backup-V%s-%s%s" % (path.stem, version, now, path.suffix)
+        )
+        if target.exists():
+            self._logger.warning("The backup %s exists already and is kept", target)
+            return
+        # Under its name only once it is complete.
+        unfinished = target.with_name(target.name + ".tmp")
+        try:
+            _copySQLiteFile(path, unfinished)
+            os.replace(unfinished, target)
+        finally:
+            with suppress(OSError):
+                os.remove(unfinished)
+        self._logger.info("Saved a backup of the local database to %s", target)
+
+    def _checkSchemeVersion(self, upgradable=True):
         key = PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
         row = PluginMetaDataModel.get_or_none(PluginMetaDataModel.key == key)
         if row is None:
@@ -2079,7 +2125,7 @@ class DatabaseManager:
                 CURRENT_DATABASE_SCHEME_VERSION,
             )
             return
-        if version < CURRENT_DATABASE_SCHEME_VERSION:
+        if version < CURRENT_DATABASE_SCHEME_VERSION and upgradable:
             self._upgradeScheme(version, row)
 
     def _upgradeSteps(self):

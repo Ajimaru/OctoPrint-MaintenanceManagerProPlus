@@ -93,7 +93,25 @@
             ),
             "The local database could not be read": t(
                 "The local database could not be read"
-            )
+            ),
+            "Another running OctoPrint uses this instance name in the external database":
+                t(
+                    "Another running OctoPrint uses this instance name in the external database"
+                ),
+            "The external database scheme is outdated; upgrade it in the settings": t(
+                "The external database scheme is outdated; upgrade it in the settings"
+            ),
+            "The external database scheme is newer than this plugin; update the plugin":
+                t(
+                    "The external database scheme is newer than this plugin; update the plugin"
+                ),
+            "A print is running or paused: finish or cancel it first": t(
+                "A print is running or paused: finish or cancel it first"
+            ),
+            "The database in use is not reachable: try again later or restart OctoPrint first":
+                t(
+                    "The database in use is not reachable: try again later or restart OctoPrint first"
+                )
         };
         if (!error) {
             return "";
@@ -349,6 +367,15 @@
         return text;
     }
 
+    /** Why the data was not deleted. */
+    function deleteProblem(error, t) {
+        var logged = "Deleting failed. See octoprint.log for details.";
+        var reason = (error && error.message) || logged;
+        return reason === logged
+            ? t("Deleting failed. See octoprint.log for details.")
+            : fill(t("Deleting failed: %(error)s"), {error: errorText(reason, t)});
+    }
+
     /** The outcome of a connection test. */
     function testText(result, t) {
         t = t || identity;
@@ -448,9 +475,12 @@
         self.loading = ko.observable(false);
         self.error = ko.observable("");
         self.testing = ko.observable(false);
-        // The last test and the connection settings it was made with.
+        // The last test, the connection settings it was made with and whether it was quiet.
         var lastTest = ko.observable(null);
         self.dumpError = ko.observable("");
+        self.deleting = ko.observable(false);
+        self.deleteText = ko.observable("");
+        self.deleteFailed = ko.observable(false);
         self.upgrading = ko.observable(false);
         self.upgradeText = ko.observable("");
         self.upgradeError = ko.observable("");
@@ -464,7 +494,10 @@
         });
 
         self.externalBusy = ko.pureComputed(function () {
-            return (self.loading() || self.testing()) && self.useExternal();
+            return (
+                (self.loading() || self.testing() || self.deleting()) &&
+                self.useExternal()
+            );
         });
 
         self.database = ko.pureComputed(function () {
@@ -554,7 +587,9 @@
         });
 
         self.testText = ko.pureComputed(function () {
-            return testText(self.testResult(), t);
+            return self.testOk() && lastTest().quiet
+                ? ""
+                : testText(self.testResult(), t);
         });
 
         self.testOk = ko.pureComputed(function () {
@@ -601,13 +636,24 @@
             self.data(Object.assign({}, self.data(), {database: database}));
         };
 
-        /** Loads the state of the database and what it holds of this instance. */
+        /** Drops the outcomes shown so far. */
+        function resetOutcomes() {
+            self.dumpError("");
+            self.deleteText("");
+            lastTest(null);
+        }
+
+        /** Opens the settings anew: without old outcomes and with the current state. */
         self.refresh = function () {
+            resetOutcomes();
+            return load();
+        };
+
+        /** Loads the state of the database and what it holds of this instance. */
+        function load() {
             var revision = statusRevision;
             self.loading(true);
             self.error("");
-            self.dumpError("");
-            lastTest(null);
             return Promise.resolve(options.fetch())
                 .then(function (data) {
                     if (revision !== statusRevision) {
@@ -621,10 +667,21 @@
                 .then(function () {
                     self.loading(false);
                 });
-        };
+        }
 
         /** Tries the connection settings in the dialog, saved or not. */
         self.test = function () {
+            self.deleteText("");
+            return runTest(false);
+        };
+
+        /**
+         * Try the connection settings in the dialog.
+         *
+         * @param {boolean} quiet - Take over the numbers, but do not tell that it worked.
+         * @returns {Promise} Settled when the result is shown.
+         */
+        function runTest(quiet) {
             var connection = dialogConnection();
             self.testing(true);
             lastTest(null);
@@ -633,9 +690,63 @@
                     return {success: false, error: t("The test failed.")};
                 })
                 .then(function (result) {
-                    lastTest({connection: JSON.stringify(connection), result: result});
+                    lastTest({
+                        connection: JSON.stringify(connection),
+                        result: result,
+                        quiet: quiet
+                    });
                     self.testing(false);
                 });
+        }
+
+        /** Asks, then deletes the data of this instance in the external database. */
+        self.deleteData = function () {
+            options.confirm(
+                {
+                    title: t("Delete maintenance data"),
+                    message: [
+                        {
+                            text: t(
+                                "All maintenance data of %(instance)s in the external database %(database)s will be deleted, also that of another OctoPrint with the same name. Data of other names is kept. This cannot be undone."
+                            ),
+                            names: {
+                                instance: self.database().instanceName,
+                                database: value("name")
+                            }
+                        },
+                        t(
+                            "This covers counters, tasks, history, parts, guides and air filters. If this database is in use, counting starts again at zero."
+                        )
+                    ],
+                    question: t("Do you really want to delete it?"),
+                    cancel: t("Keep data"),
+                    proceed: t("Delete data"),
+                    proceedClass: "danger"
+                },
+                function () {
+                    resetOutcomes();
+                    self.deleting(true);
+                    return Promise.resolve(options.deleteData(dialogConnection()))
+                        .then(function (result) {
+                            self.deleteFailed(false);
+                            self.deleteText(
+                                fill(t("Deleted %(count)s rows."), {
+                                    count: result.deletedRowCount
+                                })
+                            );
+                            return load().then(function () {
+                                return runTest(true);
+                            });
+                        })
+                        .catch(function (error) {
+                            self.deleteFailed(true);
+                            self.deleteText(deleteProblem(error, t));
+                        })
+                        .then(function () {
+                            self.deleting(false);
+                        });
+                }
+            );
         };
 
         /** Asks, then marks the local data to be copied at the next start. */

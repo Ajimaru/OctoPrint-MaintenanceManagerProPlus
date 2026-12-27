@@ -57,6 +57,30 @@ def test_the_buttons_have_the_icons_of_the_other_plugins():
     assert "css: {'fa-spin': testing}" in test
     assert 'class="fas fa-copy"' in read_button('{{ _("Copy Data from Internal DB") }}')
     assert 'class="icon-download"' in read_button("{{ _('Download SQL dump') }}")
+    assert 'class="icon-trash"' in read_button("click: deleteData")
+
+
+def test_the_buttons_come_in_the_order_of_the_other_plugins():
+    assert_order(
+        "click: test,",
+        "click: deleteData",
+        '{{ _("Copy Data from Internal DB") }}',
+        "click: dump,",
+    )
+
+
+def test_administrators_can_delete_the_data_of_this_instance():
+    button = read_button("click: deleteData")
+    assert "{{ _('Delete all data of this instance in the external database') }}" in (
+        button
+    )
+    assert 'class="btn btn-danger"' in button
+    assert "visible: canAdmin" in button
+
+
+def test_nothing_else_is_started_while_deleting():
+    for binding in ("click: test,", "click: deleteData"):
+        assert "enable: !testing() && !deleting()" in read_button(binding)
 
 
 def test_the_copy_is_a_button_that_can_be_undone():
@@ -74,13 +98,20 @@ def test_every_outcome_looks_like_in_the_other_plugins():
     boxes = {
         binding: part.split("</div>")[0]
         for part in parts
-        for binding in ("testText", "copyText", "upgradeText", "upgradeError")
+        for binding in (
+            "testText",
+            "deleteText",
+            "copyText",
+            "upgradeText",
+            "upgradeError",
+        )
         if f"text: {binding}" in part.split("</div>")[0]
     }
 
-    assert sorted(boxes) == ["copyText", "testText", "upgradeError", "upgradeText"]
+    assert len(boxes) == 5
     for binding, box in boxes.items():
         assert f'data-bind="text: {binding}' in box.split("<b ")[1]
+    assert "color: deleteFailed() ? 'red' : 'green'" in boxes["deleteText"]
     assert boxes["upgradeText"].startswith(" alert-success")
     assert "color: green" in boxes["upgradeText"]
     assert "color: red" in boxes["upgradeError"]

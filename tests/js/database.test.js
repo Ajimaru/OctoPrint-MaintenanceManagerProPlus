@@ -249,10 +249,13 @@ test("a finished upgrade is reported and the state reloaded", async () => {
 
 test("known server reasons are translated, others shown as they are", () => {
     const t = (text) => "DE:" + text;
-    assert.equal(
-        database.errorText("The database server did not answer in time.", t),
-        "DE:The database server did not answer in time."
-    );
+    for (const reason of [
+        "The database server did not answer in time.",
+        "A print is running or paused: finish or cancel it first",
+        "The database in use is not reachable: try again later or restart OctoPrint first"
+    ]) {
+        assert.equal(database.errorText(reason, t), "DE:" + reason);
+    }
     assert.equal(database.errorText("Something new", t), "Something new");
     assert.equal(database.errorText(null, t), "");
     assert.match(
@@ -511,11 +514,13 @@ test("opening the settings again drops old results", async () => {
     await view.dump();
     assert.notEqual(view.testText(), "");
     assert.notEqual(view.dumpError(), "");
+    view.deleteText("Deleted 5 rows.");
 
     await view.refresh();
     assert.equal(view.testText(), "");
     assert.equal(view.canCopy(), false);
     assert.equal(view.dumpError(), "");
+    assert.equal(view.deleteText(), "");
 });
 
 test("a test request that fails is reported and can be repeated", async () => {
@@ -618,3 +623,128 @@ test("a failed dump does not look like a failed upgrade", async () => {
     assert.equal(view.dumpError(), "No dump.");
     assert.equal(view.upgradeError(), "");
 });
+
+// The external database holds data of this instance until it is deleted.
+function makeDeleteView(options) {
+    const state = {rows: 4, fetched: 0, tested: 0, sent: null, texts: null, done: null};
+    const {settings, view} = makeCopyView(
+        {canAdmin: true},
+        Object.assign(
+            {
+                test: () => {
+                    state.tested += 1;
+                    return Promise.resolve({
+                        success: true,
+                        instanceName: "K9",
+                        scheme: 23,
+                        rows: {mmpp_maintenancetaskmodel: state.rows}
+                    });
+                },
+                deleteData: (connection) => {
+                    const count = state.rows;
+                    state.sent = connection;
+                    state.rows = 0;
+                    return Promise.resolve({deletedRowCount: count});
+                },
+                confirm: (texts, proceed) => {
+                    state.texts = texts;
+                    state.proceed = () => {
+                        state.done = proceed();
+                        return state.done;
+                    };
+                }
+            },
+            options
+        )
+    );
+    return {settings, view, state};
+}
+
+test("deleting is asked for with what goes and what stays", async () => {
+    const {settings, view, state} = makeDeleteView();
+    await view.refresh();
+    // Only the data of the name in use is deleted, not that of one typed in.
+    settings.instanceName("U1");
+
+    view.deleteData();
+
+    const [scope, content] = state.texts.message;
+    assert.match(scope.text, /data of %\(instance\)s .* database %\(database\)s will be/);
+    assert.match(scope.text, /another OctoPrint with the same name/);
+    assert.deepEqual(scope.names, {instance: "K9", database: "mmpp"});
+    assert.match(content, /counters, tasks, history, parts, guides and air filters/);
+    assert.equal(state.sent, null);
+    assert.equal(view.deleting(), false);
+});
+
+test("deleted data no longer keeps the local data from being copied", async () => {
+    const {view, state} = makeDeleteView();
+    await view.refresh();
+    await view.test();
+    assert.match(view.copyProblem(), /already holds data of K9/);
+    assert.equal(view.schemeRows()[1].tasks, 4);
+
+    view.deleteData();
+    const pending = state.proceed();
+    assert.equal(view.deleting(), true);
+    assert.equal(view.externalBusy(), true);
+    assert.equal(view.testText(), "");
+    await pending;
+
+    assert.equal(state.sent.databaseName, "mmpp");
+    assert.equal(view.deleting(), false);
+    assert.equal(view.deleteFailed(), false);
+    assert.equal(view.deleteText(), "Deleted 4 rows.");
+    assert.equal(view.copyProblem(), "");
+    assert.equal(view.canCopy(), true);
+    assert.equal(view.schemeRows()[1].tasks, 0);
+    // Tested for the numbers only: nobody asked whether the connection works.
+    assert.equal(view.testText(), "");
+
+    await view.test();
+    assert.match(view.testText(), /^Database connection successful\./);
+    assert.equal(view.deleteText(), "");
+});
+
+test("deleting loads the state of the database in use again", async () => {
+    let fetched = 0;
+    const {view, state} = makeDeleteView({
+        fetch: () => {
+            fetched += 1;
+            return Promise.resolve({
+                canAdmin: true,
+                database: {external: true, databaseScheme: 23, instanceName: "K9"},
+                external: {rows: {mmpp_maintenancetaskmodel: 5 - fetched}}
+            });
+        },
+        test: () => Promise.reject(new Error("500"))
+    });
+    await view.refresh();
+    assert.equal(view.schemeRows()[1].tasks, 4);
+
+    view.deleteData();
+    await state.proceed();
+
+    assert.equal(view.schemeRows()[1].tasks, 3);
+});
+
+const LOGGED = "Deleting failed. See octoprint.log for details.";
+for (const [error, text] of [
+    [new Error("Denied."), "Deleting failed: Denied."],
+    // What the server only logs.
+    [new Error(LOGGED), LOGGED],
+    [undefined, LOGGED]
+]) {
+    test("deleting fails with " + (error && error.message), async () => {
+        const {view, state} = makeDeleteView({deleteData: () => Promise.reject(error)});
+        await view.refresh();
+
+        view.deleteData();
+        await state.proceed();
+
+        assert.equal(view.deleting(), false);
+        assert.equal(view.deleteFailed(), true);
+        assert.equal(view.deleteText(), text);
+        assert.equal(state.tested, 0);
+    });
+}

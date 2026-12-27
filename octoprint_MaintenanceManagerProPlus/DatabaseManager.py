@@ -266,6 +266,8 @@ class DatabaseManager:
         self._onReadableTick = onReadableTick
         self._reconnect = False
         self._status = STATUS_CONNECTING
+        # Whether the external database was readable once, so its data may be in memory.
+        self._wasReadable = False
         # User-facing reason why the external database is not usable.
         self._lastError = None
         # Scheme version of the database in use, as last read.
@@ -313,6 +315,7 @@ class DatabaseManager:
     def _setStatus(self, status, error=None):
         before = self._status
         self._status = status
+        self._wasReadable = self._wasReadable or status in READABLE_STATES
         self._lastError = error
         if status != before:
             self._logger.info("Database state: %s (was %s)", status, before)
@@ -484,12 +487,17 @@ class DatabaseManager:
                 pass
             return self._readSchemeVersion()
 
-    def _readSchemeVersion(self):
-        table = PluginMetaDataModel._meta.table_name
-        if table not in self._database.get_tables():
+    def _readSchemeVersion(self, database=None):
+        database = database or self._database
+        if PluginMetaDataModel._meta.table_name not in database.get_tables():
             return None
-        row = PluginMetaDataModel.get_or_none(
-            PluginMetaDataModel.key == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
+        row = (
+            PluginMetaDataModel.select()
+            .where(
+                PluginMetaDataModel.key == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
+            )
+            .bind(database)
+            .first()
         )
         return int(row.value) if row is not None else None
 
@@ -539,6 +547,18 @@ class DatabaseManager:
             (InstanceModel.instanceId == self.instanceId)
             | InstanceModel.lastSeen.is_null()
             | (InstanceModel.lastSeen < now - timedelta(seconds=INSTANCE_TIMEOUT))
+        )
+
+    def _isNameTaken(self, database, name):
+        """Whether another running instance has the name in this database."""
+        return (
+            InstanceModel.select()
+            .where(
+                (InstanceModel.instanceName == name)
+                & ~self._nameIsFree(self._serverNow(database))
+            )
+            .bind(database)
+            .exists()
         )
 
     def _claimInstance(self):
@@ -1759,18 +1779,7 @@ class DatabaseManager:
         try:
             with local.connection_context():
                 tables = set(local.get_tables())
-                meta = PluginMetaDataModel._meta.table_name
-                if meta in tables:
-                    row = (
-                        PluginMetaDataModel.select()
-                        .where(
-                            PluginMetaDataModel.key
-                            == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
-                        )
-                        .bind(local)
-                        .first()
-                    )
-                    summary["scheme"] = int(row.value) if row is not None else None
+                summary["scheme"] = self._readSchemeVersion(local)
                 summary["rows"] = self._countOwnRows(
                     local, tables, dbcopy.COPY_ORDER, sourceName
                 )
@@ -1834,29 +1843,9 @@ class DatabaseManager:
                 result["serverVersion"] = version
                 result["charset"] = charset
             tables = set(database.get_tables())
-            meta = PluginMetaDataModel._meta.table_name
-            result["scheme"] = None
-            if meta in tables:
-                row = (
-                    PluginMetaDataModel.select()
-                    .where(
-                        PluginMetaDataModel.key
-                        == PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION
-                    )
-                    .bind(database)
-                    .first()
-                )
-                result["scheme"] = int(row.value) if row is not None else None
+            result["scheme"] = self._readSchemeVersion(database)
             if InstanceModel._meta.table_name in tables:
-                result["nameInUse"] = (
-                    InstanceModel.select()
-                    .where(
-                        (InstanceModel.instanceName == name)
-                        & ~self._nameIsFree(self._serverNow(database))
-                    )
-                    .bind(database)
-                    .exists()
-                )
+                result["nameInUse"] = self._isNameTaken(database, name)
             result["rows"] = self._countOwnRows(database, tables, name=name)
         except Exception as error:
             self._logger.warning("Database connection test failed: %s", error)
@@ -1867,6 +1856,106 @@ class DatabaseManager:
             except Exception:
                 pass
         return result
+
+    @contextmanager
+    def _connectionTo(self, settings):
+        """A connection of its own to an external database; the one in use stays."""
+        errors = settings.errors()
+        if errors:
+            raise DatabaseRefused("; ".join(errors))
+        try:
+            database = self._buildExternal(settings, pooled=False)
+            database.connect()
+        except Exception as error:
+            self._logger.warning("Could not connect to the database: %s", error)
+            raise DatabaseRefused(dbbackend.classifyConnectionError(error)) from error
+        try:
+            yield database
+        finally:
+            database.close()
+
+    def _isInUse(self, database):
+        """Whether the open connection leads to the database in use, however its host is
+        written: what is stored over the one shows over the other. The registry cannot
+        tell them apart, as a copy of the database has the same rows.
+
+        Raises DatabaseRefused if the data in use are in memory and their database does
+        not answer: they would be stored again should it be this one.
+        """
+        if not self.external:
+            return False
+        key = "connection:" + uuid.uuid4().hex
+        isKey = PluginMetaDataModel.key == key
+        PluginMetaDataModel.insert(key=key, value=self.instanceName).bind(
+            database
+        ).execute()
+        try:
+            if self._database is None:
+                raise DatabaseUnavailable(STATUS_CONNECTING)
+            with self._database.connection_context():
+                return (
+                    PluginMetaDataModel.select()
+                    .where(isKey)
+                    .bind(self._database)
+                    .exists()
+                )
+        except Exception as error:
+            self._logger.warning("The database in use does not answer: %s", error)
+            if self._wasReadable:
+                raise DatabaseRefused(
+                    "The database in use is not reachable: try again later or restart "
+                    "OctoPrint first"
+                ) from error
+            return False
+        finally:
+            PluginMetaDataModel.delete().where(isKey).bind(database).execute()
+
+    def deleteOwnRows(self, settings, startOver):
+        """Deletes the data of the instance name in use from an external database, all of
+        it or nothing; returns the number of rows.
+
+        What was detected about the printer and the maintenance mode are kept. The
+        services hold the data of the database in use in memory: there startOver(delete)
+        is called, which has to run delete() and to return its result.
+        """
+        # Meanwhile the timer neither claims the name nor loads the services.
+        with self._connectionTo(settings) as database, self._tickLock:
+            version = self._readSchemeVersion(database)
+            if version is None:
+                return 0
+            if version != CURRENT_DATABASE_SCHEME_VERSION:
+                raise DatabaseUnavailable(
+                    STATUS_UPGRADE_NEEDED
+                    if version < CURRENT_DATABASE_SCHEME_VERSION
+                    else STATUS_NEWER
+                )
+            if self._isInUse(database):
+                deleted = startOver(lambda: self._deleteOwnRows(database))
+            else:
+                deleted = self._deleteOwnRows(database)
+        self._logger.info(
+            "Deleted the data of %s in the external database %r: %s rows",
+            self.instanceName,
+            settings,
+            deleted,
+        )
+        return deleted
+
+    def _deleteOwnRows(self, database):
+        with database.atomic():
+            # An UPDATE locks the registry row until commit, as in _session().
+            InstanceModel.update(instanceName=InstanceModel.instanceName).where(
+                InstanceModel.instanceName == self.instanceName
+            ).bind(database).execute()
+            if self._isNameTaken(database, self.instanceName):
+                raise DatabaseUnavailable(STATUS_NAME_IN_USE)
+            return sum(
+                model.delete()
+                .where(model.instanceName == self.instanceName)
+                .bind(database)
+                .execute()
+                for model in dbcopy.DELETED_MODELS
+            )
 
     def dump(self):
         """SQL text of all the plugin's tables in the external database (MySQL only)."""

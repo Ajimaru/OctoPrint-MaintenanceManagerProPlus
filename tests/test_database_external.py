@@ -3,10 +3,12 @@
 import importlib
 import json
 import os
+import shutil
 from datetime import datetime, timedelta
+from unittest import mock
 
 import pytest
-from peewee import OperationalError, SqliteDatabase
+from peewee import DatabaseError, OperationalError, SqliteDatabase
 
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     CURRENT_DATABASE_SCHEME_VERSION,
@@ -503,6 +505,251 @@ def test_the_upgrade_by_hand_is_for_the_external_database_only(tmp_path):
     with pytest.raises(DatabaseRefused):
         manager.upgradeExternalScheme()
     assert json.loads(json.dumps(manager.info()))["external"] is False
+
+
+def make_external_data(manager):
+    """One row or more in every table that holds rows of an instance."""
+    airFilter = manager.createFilter(FILTER)
+    manager.createGuide(GUIDE)
+    # A deleted part keeps its row.
+    manager.deletePart(manager.createPart(PART)["id"])
+    manager.createPart(PART)
+    task = manager.createTask(TASK)
+    manager.saveCounters({**VALUES, "filterTime": {airFilter["id"]: 50}})
+    manager.markTaskDone(task["id"], {}, entry(), {})
+    manager.saveTrip(
+        "a",
+        {"startedAt": datetime.now(), "endedAt": None, "baseline": {}, "final": None},
+    )
+    manager.savePrinterSetup({"tools": 1}, datetime.now())
+    manager.saveMaintenanceMode(True, datetime.now(), "me")
+
+
+def count_rows(server, name):
+    """The rows of an instance in the external database, by table; none are left out."""
+    database = SqliteDatabase(server.path)
+    with database.connection_context():
+        counts = {
+            model._meta.table_name: model.select()
+            .where(model.instanceName == name)
+            .bind(database)
+            .count()
+            for model in (*dbcopy.COPY_ORDER, InstanceModel)
+        }
+    return {table: count for table, count in counts.items() if count}
+
+
+def delete_rows(manager, settings=SETTINGS):
+    """Deletes the data of the instance; returns the number of rows and whether it was
+    the data in use."""
+    inUse = []
+
+    def startOver(delete):
+        inUse.append(True)
+        return delete()
+
+    return manager.deleteOwnRows(settings, startOver), bool(inUse)
+
+
+def test_deleting_takes_the_data_of_this_instance_only(tmp_path, server):
+    k9 = external_manager(tmp_path, server)
+    k9.initialize()
+    make_external_data(k9)
+    u1 = external_manager(tmp_path, server, name="U1", instanceId="id-u1")
+    u1.initialize()
+    make_external_data(u1)
+    before = count_rows(server, "U1")
+    assert len(before) == len(dbcopy.COPY_ORDER) + 1
+    # What was detected about the printer and the maintenance mode are no such data.
+    kept = {
+        "mmpp_instancemodel": 1,
+        "mmpp_maintenancemodemodel": 1,
+        "mmpp_printersetupmodel": 1,
+    }
+
+    deleted, _ = delete_rows(k9)
+
+    assert deleted == sum(count_rows(server, "U1").values()) - len(kept)
+    assert count_rows(server, "K9") == kept
+    assert count_rows(server, "U1") == before
+
+
+def test_deleting_works_on_a_database_that_is_not_in_use(tmp_path, server):
+    before = external_manager(tmp_path, server)
+    before.initialize()
+    before.createTask(TASK)
+    before.close()
+    local = DatabaseManager(str(tmp_path / "data-id-k9"), "K9")
+    local._buildExternal = server.build
+    local.initialize()
+    local.createTask(TASK)
+
+    assert delete_rows(local) == (1, False)
+
+    assert "mmpp_maintenancetaskmodel" not in count_rows(server, "K9")
+    assert len(local.loadTasks()) == 1
+
+
+def test_deleting_makes_no_tables(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+
+    assert delete_rows(manager) == (0, False)
+
+    database = SqliteDatabase(server.path)
+    with database.connection_context():
+        assert database.get_tables() == []
+
+
+def test_data_of_another_running_instance_with_the_name_stay(tmp_path, server):
+    other = external_manager(tmp_path, server, instanceId="id-other")
+    other.initialize()
+    other.createTask(TASK)
+    manager = external_manager(tmp_path, server)
+
+    with pytest.raises(DatabaseUnavailable) as raised:
+        delete_rows(manager)
+    assert raised.value.status == STATUS_NAME_IN_USE
+    assert len(other.loadTasks()) == 1
+
+    # Signed off: only its data is left there.
+    other.close()
+    assert delete_rows(manager) == (1, False)
+
+
+@pytest.mark.parametrize(
+    "difference, status", [(-1, STATUS_UPGRADE_NEEDED), (1, STATUS_NEWER)]
+)
+def test_nothing_is_deleted_in_another_scheme(tmp_path, server, difference, status):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.createTask(TASK)
+    set_scheme_version(server, CURRENT_DATABASE_SCHEME_VERSION + difference)
+
+    with pytest.raises(DatabaseUnavailable) as raised:
+        delete_rows(manager)
+
+    assert raised.value.status == status
+    assert count_rows(server, "K9")["mmpp_maintenancetaskmodel"] == 1
+
+
+def test_deleting_names_missing_settings_and_a_failed_connection(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+
+    with pytest.raises(DatabaseRefused, match="^The database host is missing$"):
+        delete_rows(manager, DatabaseSettings(True, "", 3306, "mmpp", "user", ""))
+    server.up = False
+    with pytest.raises(DatabaseRefused, match="^Could not reach the database server"):
+        delete_rows(manager)
+
+
+def test_deleting_takes_everything_or_nothing(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    make_external_data(manager)
+    before = count_rows(server, "K9")
+    with SqliteDatabase(server.path) as database:
+        database.execute_sql(
+            "CREATE TRIGGER locked BEFORE DELETE ON mmpp_tripmodel"
+            " BEGIN SELECT RAISE(ABORT, 'denied'); END"
+        )
+
+    with pytest.raises(DatabaseError, match="denied"):
+        delete_rows(manager)
+
+    assert count_rows(server, "K9") == before
+
+
+def test_the_database_in_use_is_known_whatever_its_host_is_called(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.createTask(TASK)
+    alias = DatabaseSettings(True, "127.0.0.1", 3306, "mmpp", "admin", "other")
+
+    assert delete_rows(manager, alias) == (1, True)
+
+
+def test_a_copy_of_the_database_is_not_the_one_in_use(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.createTask(TASK)
+    copy = FakeServer(shutil.copy(server.path, tmp_path / "copy.db"))
+    manager._buildExternal = copy.build
+
+    assert delete_rows(manager) == (1, False)
+    assert len(manager.loadTasks()) == 1
+
+
+def test_data_can_be_deleted_while_the_database_in_use_is_down(tmp_path, server, caplog):
+    before = external_manager(tmp_path, server)
+    before.initialize()
+    before.createTask(TASK)
+    before.close()
+    manager = external_manager(tmp_path, FakeServer(str(tmp_path / "gone" / "a.db")))
+    manager.initialize()
+    assert manager.status == STATUS_CONNECTING
+    manager._buildExternal = server.build
+
+    assert delete_rows(manager) == (1, False)
+    assert "The database in use does not answer" in caplog.text
+
+
+@pytest.mark.parametrize("noticed", [True, False])
+def test_nothing_is_deleted_when_the_database_in_use_stopped_answering(
+    tmp_path, server, noticed
+):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.createTask(TASK)
+    failure = OperationalError(2003, "Can't connect to MySQL server on 'db.local'")
+    if noticed:
+        manager._connectionLost(failure)
+        manager._lastAttempt = None
+        server.up = False
+        manager.tick()
+        assert manager.status == STATUS_CONNECTING
+        server.up = True
+    else:
+        manager._database.connect = mock.Mock(side_effect=failure)
+    before = count_rows(server, "K9")
+
+    # The connection in the dialog works and may lead to the very same database, whose
+    # data are in memory and would be stored again.
+    with pytest.raises(DatabaseRefused, match="^The database in use is not reachable: "):
+        delete_rows(manager)
+
+    assert count_rows(server, "K9") == before
+
+
+def test_the_timer_waits_while_data_is_deleted(tmp_path, server):
+    ticks = []
+    manager = external_manager(
+        tmp_path, server, onReadableTick=lambda: ticks.append("services loaded")
+    )
+    manager.initialize()
+
+    def startOver(delete):
+        manager.tick()
+        return delete()
+
+    manager.deleteOwnRows(SETTINGS, startOver)
+
+    assert ticks == []
+    manager.tick()
+    assert ticks == ["services loaded"]
+
+
+def test_telling_the_databases_apart_leaves_nothing_behind(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    copy = FakeServer(shutil.copy(server.path, tmp_path / "copy.db"))
+
+    for each, inUse in ((server, True), (copy, False)):
+        manager._buildExternal = each.build
+        assert delete_rows(manager) == (0, inUse)
+        database = SqliteDatabase(each.path)
+        with database.connection_context():
+            keys = [row.key for row in PluginMetaDataModel.select().bind(database)]
+        assert keys == [PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION]
 
 
 def test_takeover_fences_old_counter_writes(tmp_path, server):

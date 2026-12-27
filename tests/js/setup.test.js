@@ -860,6 +860,29 @@ test("the switches write the plugin settings", async () => {
     assert.equal(tab.overrides().filamentChanger, "auto");
 });
 
+test("the open dialog forgets the air filters with the deleted data", async () => {
+    const disabled = ko.observable(["filter:1", "axisZ", "filter:12"]);
+    let loads = 0;
+    const tab = setup.createSettings(ko, {
+        settings: () => ({disabledCounters: disabled}),
+        fetch: () => {
+            loads += 1;
+            return Promise.resolve(U1);
+        },
+        gettext: t
+    });
+
+    // Not opened yet, so there is nothing to load again.
+    tab.forgetFilters();
+    assert.deepEqual(disabled(), ["axisZ"]);
+    assert.equal(loads, 0);
+
+    tab.refresh();
+    await new Promise((resolve) => setImmediate(resolve));
+    tab.forgetFilters();
+    assert.equal(loads, 2);
+});
+
 test("the heated bed row comes from the profile, the printer may confirm it", () => {
     assert.equal(setup.heatedBedRow(null, t), null);
     const serial = setup.heatedBedRow({profile: {heatedBed: true}}, t);

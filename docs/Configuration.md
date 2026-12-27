@@ -215,9 +215,9 @@ logged-in user sees the counters, the tasks and the parts.
 
 ![Storage tab of the plugin settings with an external MariaDB](../assets/img/settings-database.png)
 
-Where the counters, tasks, parts, guides and history are kept. Every change on this tab
-applies after a restart of OctoPrint, since the plugin holds its data in memory while it
-runs. Until the restart the tab names the database still in use.
+Where the counters, tasks, parts, guides and history are kept. Every changed setting on
+this tab applies after a restart of OctoPrint, since the plugin holds its data in memory
+while it runs. Until the restart the tab names the database still in use.
 
 | Setting | Meaning |
 | --- | --- |
@@ -226,6 +226,7 @@ runs. Until the restart the tab names the database still in use.
 | Use external database | A MySQL or MariaDB server. You are responsible for its backups. |
 | Host, Port, Database Name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
 | Test Connection | Tries the settings as typed, before saving: server version, character set and the plugin's scheme version there. |
+| Trash icon | Deletes the data of this instance in the external database (administrators), [see below](#deleting-the-data-in-the-external-database). |
 | Copy Data from Internal DB | Available after a successful test, [see below](#copying-the-local-data). |
 | Download icon | Downloads an SQL dump of the external database in use (administrators). |
 | Database scheme | Scheme version of the local file and of the external database in use or last tested, with the tasks and history entries of this instance, and the version this plugin needs. Offers the [scheme upgrade](#scheme-upgrades) of an older external database. |
@@ -269,7 +270,7 @@ shared with other plugins such as Spool Manager Extended or Print Job History Ex
   counters stay in memory and are saved once the database answers again.
 - **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
   server, or download an SQL dump of the plugin's tables (all instances) with the download
-  icon next to *Test Connection* (administrators).
+  icon next to *Copy Data from Internal DB* (administrators).
 
 ### Copying the local data
 
@@ -283,7 +284,8 @@ outcome in the settings and as a notice. The local file stays as it is.
   tasks, history, parts, guides or air filters of the instance name in the dialog, when
   another running OctoPrint uses that name there, when the scheme version differs, and when
   there is no local data. The counters in the external database are replaced by the local
-  ones.
+  ones. To copy again, [delete the data](#deleting-the-data-in-the-external-database)
+  there first.
 - To give the instance a new name along the way, for example because another OctoPrint
   already uses the old one in the external database, enter it before pressing *Test
   Connection*. The local data is then copied under the new name.
@@ -299,6 +301,22 @@ was already restarted under a new name, set `databaseCopySourceName` to the old 
 plugin settings in `config.yaml` and copy as above. The same way copies the data of a local
 name longer than the 191 characters allowed in an external database: give `instanceName` a
 shorter one. The copied rows get the new name; the source name is cleared after the copy.
+
+### Deleting the data in the external database
+
+The trash icon asks first, then deletes the counters, tasks, history, parts, guides and air
+filters of this instance from the external database described in the dialog, saved or not.
+It cannot be undone; for the database in use the download icon makes a backup first.
+
+- The instance name in use counts, not one typed in the dialog but not used yet. Data of
+  other names stays. Two OctoPrints with the same name are one instance to the database:
+  deleting removes the data of both. It is refused while another running OctoPrint uses
+  the name there.
+- If that database is in use, the plugin starts over at once, without a restart: every
+  counter and trip at zero. This is refused while a print is running or paused.
+- If the database in use stopped answering, nothing is deleted, since the dialog may lead
+  to the same one: try again later, or restart OctoPrint first.
+- The maintenance mode and what was detected about the printer stay as they are.
 
 ### Scheme upgrades
 

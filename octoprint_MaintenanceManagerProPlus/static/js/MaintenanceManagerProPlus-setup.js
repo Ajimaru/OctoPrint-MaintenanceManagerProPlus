@@ -1423,6 +1423,32 @@
         };
 
         /**
+         * Drop switches the server dropped from the dialog's copy as well.
+         *
+         * @param {Function} isDropped - Tells whether the switch of a counter key goes.
+         */
+        function dropSwitches(isDropped) {
+            var observable = setting("disabledCounters");
+            if (typeof observable === "function") {
+                observable(
+                    self.disabled().filter(function (key) {
+                        return !isDropped(key);
+                    })
+                );
+            }
+        }
+
+        /** The data were deleted on the server, and the air filters with them. */
+        self.forgetFilters = function () {
+            dropSwitches(function (key) {
+                return key.indexOf("filter:") === 0;
+            });
+            if (self.data()) {
+                self.refresh();
+            }
+        };
+
+        /**
          * Asks, then deletes a filter with its run time.
          *
          * @param {Object} counter - Counter row with its filter.
@@ -1439,15 +1465,9 @@
                         if (response) {
                             self.data(response);
                         }
-                        // The server dropped its switch; so does the dialog's copy.
-                        var observable = setting("disabledCounters");
-                        if (typeof observable === "function") {
-                            observable(
-                                self.disabled().filter(function (key) {
-                                    return key !== counter.key;
-                                })
-                            );
-                        }
+                        dropSwitches(function (key) {
+                            return key === counter.key;
+                        });
                         if (editor.id() === filter.id) {
                             editor.open(false);
                         }

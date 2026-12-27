@@ -540,11 +540,18 @@
                         <div class="controls">
                             <button type="button"
                                     class="btn btn-info"
-                                    data-bind="click: test, enable: !testing()"
+                                    data-bind="click: test, enable: !testing() && !deleting()"
                                     style="margin-right: 5px">
                                 <i class="fas fa-plug"
                                    data-bind="css: {'fa-spin': testing}"
                                    aria-hidden="true"></i> {{ _("Test Connection") }}
+                            </button>
+                            <button type="button"
+                                    class="btn btn-danger"
+                                    title="{{ _('Delete all data of this instance in the external database') }}"
+                                    data-bind="click: deleteData, visible: canAdmin, enable: !testing() && !deleting()"
+                                    style="margin-right: 5px">
+                                <i class="icon-trash"></i>
                             </button>
                             <button type="button"
                                     class="btn btn-primary"
@@ -567,6 +574,15 @@
                             <div class="help-block" role="status">
                                 <div class="alert">
                                     <b data-bind="text: testText, style: {color: testOk() ? 'green' : 'red'}"></b>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="control-group" data-bind="visible: deleteText">
+                        <div class="controls">
+                            <div class="help-block" role="status">
+                                <div class="alert">
+                                    <b data-bind="text: deleteText, style: {color: deleteFailed() ? 'red' : 'green'}"></b>
                                 </div>
                             </div>
                         </div>

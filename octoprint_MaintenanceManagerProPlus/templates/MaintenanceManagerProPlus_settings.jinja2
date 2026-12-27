@@ -665,12 +665,20 @@
                 <div class="control-group"
                      data-bind="visible: upgradeText() || upgradeError()">
                     <div class="controls">
-                        <div class="alert alert-success"
-                             role="status"
-                             data-bind="visible: upgradeText, text: upgradeText"></div>
-                        <div class="alert alert-error"
-                             role="alert"
-                             data-bind="visible: upgradeError, text: upgradeError"></div>
+                        <div class="help-block">
+                            <div class="alert alert-success"
+                                 role="status"
+                                 data-bind="visible: upgradeText">
+                                <b style="color: green;
+                                          overflow-wrap: break-word"
+                                   data-bind="text: upgradeText"></b>
+                            </div>
+                            <div class="alert"
+                                 role="alert"
+                                 data-bind="visible: upgradeError">
+                                <b style="color: red" data-bind="text: upgradeError"></b>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </form>

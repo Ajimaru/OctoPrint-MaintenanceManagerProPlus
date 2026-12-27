@@ -66,3 +66,23 @@ def test_the_copy_is_a_button_that_can_be_undone():
     )
     assert "click: undoCopy" in read_button('{{ _("Undo") }}')
     assert_order("click: undoCopy", '"visible: undoUnsaved"')
+
+
+def test_every_outcome_looks_like_in_the_other_plugins():
+    # Bold text in a box, green when it worked and red when not.
+    parts = read_storage_tab().split('<div class="alert')[1:]
+    boxes = {
+        binding: part.split("</div>")[0]
+        for part in parts
+        for binding in ("testText", "copyText", "upgradeText", "upgradeError")
+        if f"text: {binding}" in part.split("</div>")[0]
+    }
+
+    assert sorted(boxes) == ["copyText", "testText", "upgradeError", "upgradeText"]
+    for binding, box in boxes.items():
+        assert f'data-bind="text: {binding}' in box.split("<b ")[1]
+    assert boxes["upgradeText"].startswith(" alert-success")
+    assert "color: green" in boxes["upgradeText"]
+    assert "color: red" in boxes["upgradeError"]
+    # It ends with the path of a backup, which would run out of the box.
+    assert "overflow-wrap: break-word" in boxes["upgradeText"]

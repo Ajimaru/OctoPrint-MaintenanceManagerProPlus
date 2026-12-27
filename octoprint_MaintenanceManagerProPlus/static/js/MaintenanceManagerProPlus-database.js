@@ -328,13 +328,9 @@
             return "";
         }
         if (!result.success) {
-            return fill(t("The local data was not copied: %(reason)s"), {
-                reason: result.error || ""
-            });
+            return fill(t("Copying failed: %(reason)s"), {reason: result.error || ""});
         }
-        var text = fill(t("The local data was copied: %(count)s rows."), {
-            count: sumRows(result.counts)
-        });
+        var text = fill(t("Copied %(count)s rows."), {count: sumRows(result.counts)});
         var parts = result.parts || {};
         var changed = Object.keys(parts).filter(function (old) {
             return String(parts[old]) !== String(old);
@@ -362,7 +358,7 @@
         if (!result.success) {
             return errorText(result.error, t) || t("The connection failed.");
         }
-        var parts = [t("Connected.")];
+        var parts = [t("Database connection successful") + "."];
         if (result.serverVersion) {
             parts.push(fill(t("Server %(version)s."), {version: result.serverVersion}));
         }
@@ -696,22 +692,28 @@
                         })
                         .then(function (result) {
                             var text = fill(
-                                t("Upgraded from scheme version %(from)s to %(to)s."),
-                                {from: result.from, to: result.to}
+                                t(
+                                    "Database scheme upgraded to version %(version)s. The backup was downloaded."
+                                ),
+                                {version: result.to}
                             );
                             if (result.backup) {
                                 text +=
                                     " " +
-                                    fill(t("A backup is kept on the server: %(file)s"), {
-                                        file: result.backup
-                                    });
+                                    fill(
+                                        t("Another one is kept on the server: %(file)s"),
+                                        {file: result.backup}
+                                    );
                             }
                             self.upgradeText(text);
                             return self.refresh();
                         })
                         .catch(function (error) {
                             self.upgradeError(
-                                (error && error.message) || t("The upgrade failed.")
+                                (error && error.message) ||
+                                    t(
+                                        "Scheme upgrade failed. See octoprint.log for details."
+                                    )
                             );
                         })
                         .then(function () {

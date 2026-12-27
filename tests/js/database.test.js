@@ -120,7 +120,7 @@ test("the copy result names the rows and the new part numbers", () => {
     assert.equal(database.copyText(null), "");
     assert.equal(
         database.copyText({success: false, error: "Already there"}),
-        "The local data was not copied: Already there"
+        "Copying failed: Already there"
     );
     assert.equal(
         database.copyText({
@@ -128,7 +128,7 @@ test("the copy result names the rows and the new part numbers", () => {
             counts: {a: 2, b: 3},
             parts: {4: 9, 5: 5}
         }),
-        "The local data was copied: 5 rows. New part numbers: #4 → #9."
+        "Copied 5 rows. New part numbers: #4 → #9."
     );
 });
 
@@ -152,7 +152,7 @@ test("a connection test result reads as one line", () => {
         scheme: null,
         instances: ["U1"]
     });
-    assert.match(text, /^Connected\. Server 11\.8\./);
+    assert.match(text, /^Database connection successful\. Server 11\.8\./);
     assert.match(text, /switched to utf8mb4/);
     assert.match(text, /made at the next start/);
     assert.doesNotMatch(text, /U1/);
@@ -210,6 +210,17 @@ test("the upgrade downloads the dump first and stops when it fails", async () =>
     assert.equal(view.upgradeError(), "No dump.");
 });
 
+test("an upgrade that fails without a reason points to the log", async () => {
+    const view = make({}, {upgrade: () => Promise.reject(new Error(""))});
+    view.upgrade();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(
+        view.upgradeError(),
+        "Scheme upgrade failed. See octoprint.log for details."
+    );
+    assert.equal(view.upgradeText(), "");
+});
+
 test("a finished upgrade is reported and the state reloaded", async () => {
     let fetched = 0;
     const view = make(
@@ -229,7 +240,7 @@ test("a finished upgrade is reported and the state reloaded", async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(
         view.upgradeText(),
-        "Upgraded from scheme version 19 to 20. A backup is kept on the server: /data/b.sql"
+        "Database scheme upgraded to version 20. The backup was downloaded. Another one is kept on the server: /data/b.sql"
     );
     assert.equal(fetched, 1);
     assert.equal(view.dumpAvailable(), true);
@@ -538,7 +549,7 @@ test("changed connection settings need a new test", async () => {
     const {settings, view} = makeCopyView();
     await view.refresh();
     await view.test();
-    assert.match(view.testText(), /^Connected\./);
+    assert.match(view.testText(), /^Database connection successful\./);
 
     settings.databaseHost("other");
     assert.equal(view.testText(), "");

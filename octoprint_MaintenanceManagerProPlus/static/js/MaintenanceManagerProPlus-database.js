@@ -587,11 +587,29 @@
             return !!(database && database.copyRequested) && !self.copyPending();
         });
 
+        /** What the database in use holds, or null if the dialog describes another one. */
+        function inUseResult() {
+            var data = self.data();
+            var database = self.database();
+            if (!data || !data.external || !database || !database.external) {
+                return null;
+            }
+            var dialog = dialogConnection();
+            return dialog.databaseHost === database.host &&
+                dialog.databaseName === database.name &&
+                dialog.instanceName === database.instanceName
+                ? {rows: data.external.rows, instanceName: database.instanceName}
+                : null;
+        }
+
+        // Data in the database in use are a reason without a test as well.
         self.copyProblem = ko.pureComputed(function () {
-            if (!self.copyPending() && !(self.useExternal() && self.testOk())) {
+            var target = self.testOk() ? self.testResult() : inUseResult();
+            var isKnown = self.testOk() || !!(target && sumRows(target.rows));
+            if (!self.copyPending() && !(self.useExternal() && isKnown)) {
                 return "";
             }
-            return copyProblem(self.data(), self.testResult(), t);
+            return copyProblem(self.data(), target, t);
         });
 
         self.canCopy = ko.pureComputed(function () {
@@ -816,7 +834,7 @@
         /** Downloads a dump of the plugin's tables in the external database. */
         self.dump = function () {
             // The test still counts for copying, only its message goes.
-            var test = self.canCopy()
+            var test = self.testOk()
                 ? Object.assign({}, lastTest(), {quiet: true})
                 : null;
             resetOutcomes();

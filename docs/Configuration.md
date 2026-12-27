@@ -283,9 +283,9 @@ outcome in the settings and as a notice. The local file stays as it is.
 - The button stays off, and the tab says why, when the external database already holds
   tasks, history, parts, guides or air filters of the instance name in the dialog, when
   another running OctoPrint uses that name there, when the scheme version differs, and when
-  there is no local data. The counters in the external database are replaced by the local
-  ones. To copy again, [delete the data](#deleting-the-data-in-the-external-database)
-  there first.
+  there is no local data. For data in the database in use it does so without a test. The
+  counters in the external database are replaced by the local ones. To copy again,
+  [delete the data](#deleting-the-data-in-the-external-database) there first.
 - To give the instance a new name along the way, for example because another OctoPrint
   already uses the old one in the external database, enter it before pressing *Test
   Connection*. The local data is then copied under the new name.

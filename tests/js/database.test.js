@@ -422,6 +422,59 @@ test("an instance using the external database is not sent to another name", asyn
     assert.match(view.copyProblem(), /already holds data of K9, .* into it\.$/);
 });
 
+// This instance uses the external database described in the dialog.
+function makeInUseView(rows, options) {
+    return makeCopyView(
+        {
+            database: {
+                external: true,
+                pluginScheme: 23,
+                instanceName: "K9",
+                host: "db",
+                name: "mmpp"
+            },
+            external: {rows: rows}
+        },
+        options
+    );
+}
+
+test("data in the database in use are a reason without a test", async () => {
+    const {settings, view} = makeInUseView({mmpp_partmodel: 2});
+    await view.refresh();
+    const reason = /already holds data of K9, .* into it\.$/;
+    assert.match(view.copyProblem(), reason);
+    assert.equal(view.canCopy(), false);
+
+    // They say nothing about another database, name or selection.
+    for (const [key, other] of [
+        ["databaseHost", "other"],
+        ["databaseName", "other"],
+        ["instanceName", "U1"],
+        ["databaseUseExternal", false]
+    ]) {
+        const before = settings[key]();
+        settings[key](other);
+        assert.equal(view.copyProblem(), "", key);
+        settings[key](before);
+    }
+    assert.match(view.copyProblem(), reason);
+});
+
+test("an empty database in use gives no reason before a test", async () => {
+    const {view} = makeInUseView({mmpp_partmodel: 0});
+    await view.refresh();
+    assert.equal(view.copyProblem(), "");
+});
+
+test("a test counts more than the numbers loaded before", async () => {
+    const {view} = makeInUseView({mmpp_partmodel: 2});
+    await view.refresh();
+    await view.test();
+    assert.equal(view.copyProblem(), "");
+    assert.equal(view.canCopy(), true);
+});
+
 test("a renamed instance is tested by its new name and takes its data along", async () => {
     const tested = [];
     const {settings, view} = makeCopyView(null, {
@@ -534,16 +587,15 @@ test("a dump drops old results, but copying stays possible", async () => {
     assert.equal(view.canCopy(), true);
 });
 
-test("a dump also drops the reason of a test why nothing can be copied", async () => {
+test("a dump keeps the reason why nothing can be copied", async () => {
     const {view} = makeDeleteView();
     await view.refresh();
     await view.test();
-    assert.notEqual(view.copyProblem(), "");
 
     await view.dump();
 
     assert.equal(view.testText(), "");
-    assert.equal(view.copyProblem(), "");
+    assert.match(view.copyProblem(), /already holds data of K9/);
     assert.equal(view.canCopy(), false);
 });
 

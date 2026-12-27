@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: OctoPrint-MaintenanceManagerProPlus 1.0.0.dev23\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-26 15:27+0100\n"
+"POT-Creation-Date: 2026-12-27 08:45+0100\n"
 "PO-Revision-Date: 2026-12-04 16:09+0100\n"
 "Last-Translator: Ajimaru\n"
 "Language: de\n"
@@ -19,7 +19,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: octoprint_MaintenanceManagerProPlus/__init__.py:1214
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1217
 msgid ""
 "Allows to add, change, delete and complete maintenance tasks, to add, "
 "install and remove tracked parts, to reset the trip counters, to switch "
@@ -30,55 +30,59 @@ msgstr ""
 "Trip-Zähler, das Schalten von Hand geschalteter Luftfilter und das "
 "Schalten des Wartungsmodus"
 
-#: octoprint_MaintenanceManagerProPlus/__init__.py:1326
+#: octoprint_MaintenanceManagerProPlus/__init__.py:1329
 msgid "Maintenance"
 msgstr "Wartung"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:63
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:64
 msgid "Access denied. Check the user name and password."
 msgstr "Zugriff verweigert. Benutzername und Passwort prüfen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:66
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:67
 msgid "The database does not exist on the server. Create it first."
 msgstr "Die Datenbank existiert auf dem Server nicht. Zuerst anlegen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:69
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:70
 msgid "The database host is unknown. Check the host name."
 msgstr "Der Datenbank-Host ist unbekannt. Hostnamen prüfen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:72
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:73
 msgid "Could not reach the database server. Check host and port."
 msgstr "Der Datenbankserver ist nicht erreichbar. Host und Port prüfen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:75
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:76
 msgid "The database server did not answer in time."
 msgstr "Der Datenbankserver hat nicht rechtzeitig geantwortet."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:78
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:79
 msgid "The database server refused the connection."
 msgstr "Der Datenbankserver hat die Verbindung abgelehnt."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:81
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:82
 msgid "The secure connection to the database server failed."
 msgstr "Die sichere Verbindung zum Datenbankserver ist fehlgeschlagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:84
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:85
 msgid "The Python package cryptography is needed for this server."
 msgstr "Für diesen Server wird das Python-Paket cryptography gebraucht."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:87
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:88
 msgid "The MySQL driver (PyMySQL) is not installed."
 msgstr "Der MySQL-Treiber (PyMySQL) ist nicht installiert."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:90
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:91
 msgid "Could not connect to the database. See the OctoPrint log for details."
 msgstr "Keine Verbindung zur Datenbank. Details im OctoPrint-Log."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:113
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:94
+msgid "The local database could not be read"
+msgstr "Die lokale Datenbank konnte nicht gelesen werden"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:117
 msgid "External database not reachable"
 msgstr "Externe Datenbank nicht erreichbar"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:115
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:119
 #, python-format
 msgid ""
 "Nothing is saved until it is reachable; it is tried again every 30 "
@@ -87,11 +91,11 @@ msgstr ""
 "Bis sie erreichbar ist, wird nichts gespeichert; neuer Versuch alle 30 "
 "Sekunden. %(reason)s"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:125
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:129
 msgid "Database scheme is outdated"
 msgstr "Datenbankschema ist veraltet"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:127
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:131
 #, python-format
 msgid ""
 "The external database has scheme version %(database)s, this plugin needs "
@@ -103,11 +107,11 @@ msgstr ""
 "Speicher öffnen und „Datenbankschema aktualisieren“ drücken. Bis dahin "
 "wird nichts gespeichert."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:140
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:144
 msgid "Database scheme is newer than this plugin"
 msgstr "Datenbankschema ist neuer als dieses Plugin"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:142
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:146
 #, python-format
 msgid ""
 "Another instance upgraded the external database to scheme version "
@@ -118,11 +122,11 @@ msgstr ""
 "%(database)s aktualisiert. Maintenance Manager Pro Plus auf dieser "
 "Instanz aktualisieren; bis dahin wird nichts gespeichert."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:152
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:156
 msgid "Instance name in use"
 msgstr "Instanzname belegt"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:154
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:158
 #, python-format
 msgid ""
 "Another running OctoPrint (%(host)s) uses the instance name %(name)s in "
@@ -135,56 +139,95 @@ msgstr ""
 "Maintenance Manager Pro Plus → Speicher einen eigenen Namen geben und neu"
 " starten. Bis dahin wird nichts gespeichert."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:199
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:206
 msgid "Local SQLite"
 msgstr "Lokales SQLite"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:201
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:208
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:213
 msgid "External"
 msgstr "Extern"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:227
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:243
 msgid "There is no local database to copy."
 msgstr "Es gibt keine lokale Datenbank zum Kopieren."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:234
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:250
 #, python-format
 msgid ""
-"Local data of this instance: tasks %(tasks)s, history entries %(log)s, "
-"parts %(parts)s, guides %(guides)s, air filters %(filters)s."
+"Local data of %(name)s: tasks %(tasks)s, history entries %(log)s, parts "
+"%(parts)s, guides %(guides)s, air filters %(filters)s."
 msgstr ""
-"Lokale Daten dieser Instanz: Aufgaben %(tasks)s, Verlaufseinträge "
-"%(log)s, Teile %(parts)s, Anleitungen %(guides)s, Luftfilter %(filters)s."
+"Lokale Daten von %(name)s: Aufgaben %(tasks)s, Verlaufseinträge %(log)s, "
+"Teile %(parts)s, Anleitungen %(guides)s, Luftfilter %(filters)s."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:254
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:282
+#, python-format
+msgid ""
+"Another running OctoPrint uses the name %(name)s in the external "
+"database: enter a different name above and test again."
+msgstr ""
+"Ein anderes laufendes OctoPrint verwendet den Namen %(name)s in der "
+"externen Datenbank: Gib oben einen anderen Namen ein und teste erneut."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:292
+#, python-format
+msgid "There is no local data of %(name)s to copy."
+msgstr "Es gibt keine lokalen Daten von %(name)s zum Kopieren."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:297
+msgid "The local database has a newer scheme than this plugin."
+msgstr "Die lokale Datenbank hat ein neueres Schema als dieses Plugin."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:301
+#, python-format
+msgid ""
+"The external database already holds data of %(name)s, so the local data "
+"cannot be copied into it."
+msgstr ""
+"Die externe Datenbank enthält bereits Daten von %(name)s, daher können "
+"die lokalen Daten nicht hineinkopiert werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:311
+msgid "If that is another OctoPrint, enter a different name above and test again."
+msgstr ""
+"Ist das ein anderes OctoPrint, gib oben einen anderen Namen ein und teste"
+" erneut."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:317
+#, python-format
+msgid "The local data can only be copied into scheme version %(version)s."
+msgstr "Die lokalen Daten können nur in Schemaversion %(version)s kopiert werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:331
 #, python-format
 msgid "The local data was not copied: %(reason)s"
 msgstr "Die lokalen Daten wurden nicht kopiert: %(reason)s"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:258
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:335
 #, python-format
 msgid "The local data was copied: %(count)s rows."
 msgstr "Die lokalen Daten wurden kopiert: %(count)s Zeilen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:268
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:345
 #, python-format
 msgid "New part numbers: %(list)s."
 msgstr "Neue Teilenummern: %(list)s."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:286
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:363
 msgid "The connection failed."
 msgstr "Die Verbindung ist fehlgeschlagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:288
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:365
 msgid "Connected."
 msgstr "Verbunden."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:290
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:367
 #, python-format
 msgid "Server %(version)s."
 msgstr "Server %(version)s."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:295
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:372
 #, python-format
 msgid ""
 "The database uses %(charset)s; the plugin's tables are switched to "
@@ -193,49 +236,62 @@ msgstr ""
 "Die Datenbank nutzt %(charset)s; die Tabellen des Plugins werden auf "
 "utf8mb4 umgestellt."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:304
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:381
 msgid "No tables of this plugin yet: they are made at the next start."
 msgstr ""
 "Noch keine Tabellen dieses Plugins: Sie werden beim nächsten Start "
 "angelegt."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:307
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:384
 #, python-format
 msgid "Scheme version %(version)s."
 msgstr "Schemaversion %(version)s."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:311
-msgid ""
-"It already holds data of this instance name, so the local data cannot be "
-"copied into it."
-msgstr ""
-"Sie enthält schon Daten dieses Instanznamens, daher können die lokalen "
-"Daten nicht hineinkopiert werden."
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:394
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:495
 #, python-format
 msgid "Local SQLite file %(file)s"
 msgstr "Lokale SQLite-Datei %(file)s"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:398
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:499
 #, python-format
 msgid "External database %(name)s on %(host)s"
 msgstr "Externe Datenbank %(name)s auf %(host)s"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:489
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:623
 msgid "Could not load the database state."
 msgstr "Der Datenbankzustand konnte nicht geladen werden."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:513
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:637
 msgid "The test failed."
 msgstr "Der Test ist fehlgeschlagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:524
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:570
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:650
+msgid "Copy data from internal database"
+msgstr "Daten aus der internen Datenbank kopieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:653
+msgid ""
+"The counters in the external database are replaced. Copied rows get new "
+"numbers: Home Assistant entities of parts, air filters and tasks are made"
+" anew, and build plate marks with a part number (mmpp_plate = #12) must "
+"be changed to the new number."
+msgstr ""
+"Die Zähler in der externen Datenbank werden ersetzt. Kopierte Zeilen "
+"bekommen neue Nummern: Home-Assistant-Entitäten von Teilen, Luftfiltern "
+"und Aufgaben werden neu angelegt, und Druckplatten-Markierungen mit "
+"Teilenummer (mmpp_plate = #12) müssen auf die neue Nummer geändert "
+"werden."
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:657
+msgid "Copy at the next start"
+msgstr "Beim nächsten Start kopieren"
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:683
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:658
 msgid "Upgrade database scheme"
 msgstr "Datenbankschema aktualisieren"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:525
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:684
 msgid ""
 "This changes the shared database for every instance using it. Instances "
 "with an older version of this plugin can only read it afterwards. A "
@@ -245,25 +301,25 @@ msgstr ""
 "Instanzen mit einer älteren Version dieses Plugins können sie danach nur "
 "noch lesen. Vorher wird eine Sicherung (SQL-Dump) heruntergeladen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:528
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:687
 msgid "Download backup and upgrade"
 msgstr "Sicherung laden und aktualisieren"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:540
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:699
 #, python-format
 msgid "Upgraded from scheme version %(from)s to %(to)s."
 msgstr "Von Schemaversion %(from)s auf %(to)s aktualisiert."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:546
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:705
 #, python-format
 msgid "A backup is kept on the server: %(file)s"
 msgstr "Eine Sicherung liegt auf dem Server: %(file)s"
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:555
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:714
 msgid "The upgrade failed."
 msgstr "Die Aktualisierung ist fehlgeschlagen."
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:570
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:729
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3351
 msgid "The dump could not be downloaded."
 msgstr "Der Dump konnte nicht heruntergeladen werden."
@@ -1936,7 +1992,6 @@ msgid "Append the instance name"
 msgstr "Instanznamen anhängen"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_mqtt_tab.jinja2:88
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:458
 msgid "Instance name"
 msgstr "Instanzname"
 
@@ -2054,7 +2109,6 @@ msgid "Alerts"
 msgstr "Alarme"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:31
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:469
 msgid "Storage"
 msgstr "Speicher"
 
@@ -2429,124 +2483,187 @@ msgstr ""
 "Luftfilter schalten: ON oder OFF auf ihrem set-Topic. Alles andere ist "
 "nur lesbar."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:434
-msgid "In use:"
-msgstr "In Gebrauch:"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:449
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:445
 msgid "The database settings changed. They apply after a restart of OctoPrint."
 msgstr ""
 "Die Datenbankeinstellungen wurden geändert. Sie gelten nach einem "
 "Neustart von OctoPrint."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:458
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:447
+msgid "In use:"
+msgstr "In Gebrauch:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:451
+msgid "Instance Name"
+msgstr "Instanzname"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
+msgid "OctoPrint Name"
+msgstr "OctoPrint-Name"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:453
 msgid ""
 "Names this OctoPrint in the database; each instance sharing an external "
 "database needs its own."
 msgstr ""
 "Benennt dieses OctoPrint in der Datenbank; jede Instanz, die eine externe"
-" Datenbank teilt, braucht einen eigenen."
+" Datenbank teilt, braucht einen eigenen Namen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:464
-msgid ""
-"Renaming it starts with empty counters, tasks and parts: the data stays "
-"under the old name."
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:459
+msgid "Renaming starts empty: existing data stays under the old name."
 msgstr ""
-"Nach dem Umbenennen beginnen Zähler, Aufgaben und Teile leer: Die Daten "
-"bleiben unter dem alten Namen."
+"Unter einem neuen Namen beginnt alles leer: Vorhandene Daten bleiben "
+"unter dem alten Namen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:475
-msgid "Local SQLite database (part of OctoPrint's backup)"
-msgstr "Lokale SQLite-Datenbank (Teil der OctoPrint-Sicherung)"
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:463
+msgid "Local SQLite3 Database"
+msgstr "Lokale SQLite3-Datenbank"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:469
+msgid "Use local SQLite3 database"
+msgstr "Lokale SQLite3-Datenbank verwenden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:469
+msgid "Part of OctoPrint's backup. A change applies after a restart of OctoPrint."
+msgstr ""
+"Teil der OctoPrint-Sicherung. Eine Änderung gilt nach einem Neustart von "
+"OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:472
+msgid "Database file location"
+msgstr "Speicherort der Datenbankdatei"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:481
-msgid "External MySQL or MariaDB database, shared by several OctoPrint instances"
-msgstr ""
-"Externe MySQL- oder MariaDB-Datenbank, von mehreren OctoPrint-Instanzen "
-"geteilt"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:483
-msgid ""
-"You are responsible for backups of an external database. A change applies"
-" after a restart of OctoPrint."
-msgstr ""
-"Für Sicherungen einer externen Datenbank ist man selbst verantwortlich. "
-"Eine Änderung gilt nach einem Neustart von OctoPrint."
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:488
-msgid "External database"
+msgid "External Database"
 msgstr "Externe Datenbank"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:490
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:487
+msgid "Use external database"
+msgstr "Externe Datenbank verwenden"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:487
+msgid ""
+"MySQL or MariaDB, can be shared by several OctoPrint instances. A change "
+"applies after a restart of OctoPrint."
+msgstr ""
+"MySQL oder MariaDB, kann von mehreren OctoPrint-Instanzen geteilt werden."
+" Eine Änderung gilt nach einem Neustart von OctoPrint."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:489
+msgid ""
+"When using an external database, you will be responsible for performing "
+"your own backups"
+msgstr "Bei einer externen Datenbank bist du selbst für die Backups verantwortlich"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:493
+msgid "Type"
+msgstr "Typ"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:496
+msgid "MySQL / MariaDB"
+msgstr "MySQL / MariaDB"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:501
 msgid "Host"
 msgstr "Host"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:498
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:508
 msgid "Port"
 msgstr "Port"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:508
-msgid "Database name"
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:515
+msgid "Database Name"
 msgstr "Datenbankname"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:508
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:515
 msgid ""
-"The plugin's tables start with mmpp_, so it may be shared with other "
-"plugins."
+"Must exist on the server. The plugin's tables start with mmpp_, so it may"
+" be shared with other plugins."
 msgstr ""
-"Die Tabellen des Plugins beginnen mit mmpp_, die Datenbank kann also mit "
-"anderen Plugins geteilt werden."
+"Muss auf dem Server existieren. Die Tabellen des Plugins beginnen mit "
+"mmpp_, die Datenbank kann also mit anderen Plugins geteilt werden."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:513
-msgid "Must exist on the server."
-msgstr "Muss auf dem Server existieren."
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:517
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:522
 msgid "User"
-msgstr "Benutzer"
+msgstr "Nutzer"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:526
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:530
 msgid "Password"
 msgstr "Passwort"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:526
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:530
 msgid "Only administrators see and change it."
 msgstr "Nur Administratoren sehen und ändern es."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:541
-msgid "Test connection"
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:547
+msgid "Test Connection"
 msgstr "Verbindung testen"
 
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:554
-msgid "Copy the local data into the external database at the next start"
-msgstr "Lokale Daten beim nächsten Start in die externe Datenbank kopieren"
+msgid "Copy Data from Internal DB"
+msgstr "Daten aus interner DB kopieren"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:554
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:558
+msgid "Download SQL dump"
+msgstr "SQL-Dump herunterladen"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:594
 msgid ""
-"Only happens if the external database holds no tasks, history, parts, "
-"guides or air filters of this instance name yet."
+"The local data is copied at the next start with the external database. "
+"Save the settings and restart OctoPrint."
 msgstr ""
-"Geschieht nur, wenn die externe Datenbank noch keine Aufgaben, "
-"Verlaufseinträge, Teile, Anleitungen oder Luftfilter dieses Instanznamens"
-" enthält."
+"Die lokalen Daten werden beim nächsten Start mit der externen Datenbank "
+"kopiert. Speichere die Einstellungen und starte OctoPrint neu."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:557
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:599
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:609
 msgid ""
-"The counters there are replaced. Copied rows get new numbers: Home "
-"Assistant entities of parts, air filters and tasks are made anew, and "
-"build plate marks with a part number (mmpp_plate = #12) must be changed "
-"to the new number."
+"Save the settings to cancel the copy, or the local data is still copied "
+"at the next start."
 msgstr ""
-"Die Zähler dort werden ersetzt. Kopierte Zeilen bekommen neue Nummern: "
-"Home-Assistant-Entitäten von Teilen, Luftfiltern und Aufgaben werden neu "
-"angelegt, und Druckplatten-Markierungen mit Teilenummer (mmpp_plate = "
-"#12) müssen auf die neue Nummer geändert werden."
+"Speichere die Einstellungen, um die Kopie abzubrechen, sonst werden die "
+"lokalen Daten beim nächsten Start trotzdem kopiert."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:564
-msgid "Scheme upgrade and backup"
-msgstr "Schema-Aktualisierung und Sicherung"
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:624
+msgid "Database scheme"
+msgstr "Datenbankschema"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:565
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:624
+msgid "Tasks and history entries of this instance."
+msgstr "Aufgaben und Verlaufseinträge dieser Instanz."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:631
+msgid "Scheme version"
+msgstr "Schemaversion"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:632
+msgid "Tasks"
+msgstr "Aufgaben"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:633
+msgid "History"
+msgstr "Verlauf"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:645
+msgid "Scheme version required by this plugin version:"
+msgstr "Von dieser Plugin-Version benötigte Schemaversion:"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:651
+msgid ""
+"The database scheme doesn't match the required scheme version. Please "
+"perform an upgrade!"
+msgstr ""
+"Das Datenbankschema entspricht nicht der benötigten Version. Bitte führe "
+"ein Upgrade aus!"
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:661
+msgid "Only administrators can upgrade it."
+msgstr "Nur Administratoren können sie aktualisieren."
+
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:662
 msgid ""
 "The external database is not upgraded on its own, since other instances "
 "share it. Upgrade it here once the plugin is updated everywhere; a backup"
@@ -2556,71 +2673,39 @@ msgstr ""
 "Instanzen sie teilen. Hier aktualisieren, sobald das Plugin überall "
 "aktualisiert ist; vorher wird eine Sicherung heruntergeladen."
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:576
-msgid "Download SQL dump"
-msgstr "SQL-Dump herunterladen"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:579
-msgid "Only administrators can upgrade it."
-msgstr "Nur Administratoren können sie aktualisieren."
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:588
-msgid "Database scheme"
-msgstr "Datenbankschema"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:588
-msgid "Tasks and history entries of this instance."
-msgstr "Aufgaben und Verlaufseinträge dieser Instanz."
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:596
-msgid "Scheme version"
-msgstr "Schemaversion"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:597
-msgid "Tasks"
-msgstr "Aufgaben"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:598
-msgid "History"
-msgstr "Verlauf"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:610
-msgid "Scheme version required by this plugin version:"
-msgstr "Von dieser Plugin-Version benötigte Schemaversion:"
-
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:617
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:680
 msgid "Documentation"
 msgstr "Dokumentation"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:622
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:685
 msgid "Configuration"
 msgstr "Konfiguration"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:623
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:686
 msgid "what each setting does"
 msgstr "was jede Einstellung bewirkt"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:628
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:691
 msgid "User Guide"
 msgstr "Benutzerhandbuch"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:629
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:692
 msgid "how to use the plugin"
 msgstr "wie das Plugin benutzt wird"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:632
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:695
 msgid "About this fork"
 msgstr "Über diesen Fork"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:633
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:696
 msgid "This plugin builds on the work of its original maintainers:"
 msgstr "Dieses Plugin baut auf der Arbeit der ursprünglichen Maintainer auf:"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:636
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:699
 msgid "Forked from"
 msgstr "Fork von"
 
-#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:641
+#: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:704
 msgid "Original"
 msgstr "Original"
 

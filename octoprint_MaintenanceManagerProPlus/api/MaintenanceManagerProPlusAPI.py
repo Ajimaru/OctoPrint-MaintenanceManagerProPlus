@@ -314,7 +314,8 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
         manager = self._databaseManager()
         body = {
             "database": self.databaseStatusPayload(),
-            "local": manager.localSummary(),
+            # Counted under the name it would be copied from.
+            "local": manager.localSummary(self._settings.get(["databaseCopySourceName"])),
             "external": None,
             "canAdmin": Permissions.ADMIN.can(),
         }
@@ -344,7 +345,13 @@ class MaintenanceManagerProPlusAPI(octoprint.plugin.BlueprintPlugin):
             ):
                 return self._errors(["Enter the password for this database connection"])
             settings.password = saved.password
-        return flask.jsonify(self._databaseManager().testConnection(settings))
+        instanceName = None
+        if isinstance(data.get("instanceName"), str):
+            # The name in the dialog, as it would be after saving and a restart.
+            instanceName = data["instanceName"].strip() or self._deriveInstanceName()
+        return flask.jsonify(
+            self._databaseManager().testConnection(settings, instanceName)
+        )
 
     @octoprint.plugin.BlueprintPlugin.route("/database/upgrade", methods=["POST"])
     def upgradeDatabase(self):

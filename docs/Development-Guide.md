@@ -560,16 +560,18 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
 `status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
-`restartRequired`, `copyResult`), `local` (what the local file holds of this instance:
-`exists`, `scheme`, `rows` by table), `external` (`rows` of this instance in the external
-database, `null` without one) and `canAdmin`. Other instances sharing the database are not
-listed. `POST /database/test` (*Settings*) tries the `database*` settings in the
-body (without `databasePassword` the stored one) and answers `success`, `error`,
-`serverVersion`, `charset`, `scheme` and `ownRows`. `POST /database/upgrade`
-(*Admin*) upgrades the external scheme (`from`, `to`; `409` while another instance
-upgrades). `GET /database/dump` (*Admin*) downloads an SQL dump of the plugin's tables.
-Requests that read or write while the database is not usable answer `503` with `errors`
-and `database` (the status).
+`restartRequired`, `copyRequested`, `copyResult`), `local` (what a copy would take from the
+local file: `instanceName`, the name in use or `databaseCopySourceName`, `exists`, `scheme`,
+`rows` of that name by table, and `error` if it cannot be read), `external` (`rows` of this
+instance in the external database, `null` without one) and `canAdmin`. Other instances
+sharing the database are not listed. `POST /database/test` (*Settings*) tries the `database*`
+settings in the body (without `databasePassword` the stored one) for its `instanceName`
+(without one the name in use) and answers `success`, `error`, `serverVersion`, `charset`,
+`scheme`, `instanceName`, `rows` (of that name, by table) and `nameInUse` (another running
+OctoPrint has that name there). `POST /database/upgrade` (*Admin*) upgrades the external
+scheme (`from`, `to`; `409` while another instance upgrades). `GET /database/dump` (*Admin*)
+downloads an SQL dump of the plugin's tables. Requests that read or write while the database
+is not usable answer `503` with `errors` and `database` (the status).
 
 ### Storage design
 
@@ -586,8 +588,10 @@ and `database` (the status).
 - `DatabaseManager` raises `DatabaseUnavailable` for reads while the database is not
   usable and for writes unless its state is `ok`. A timer retries an unusable external
   database every 30 seconds; when it becomes usable, the plugin loads every service again.
-- The copy of the local data runs at the start before the services load
-  (`databaseCopyOnStart`). Real-server tests: set `MMPP_TEST_MYSQL` to an empty test
+- The copy of the local data runs at the start before the services load. The button in the
+  settings only sets `databaseCopyOnStart`, since the services keep their data in memory,
+  and `databaseCopySourceName`, since the name may change with the restart.
+  Real-server tests: set `MMPP_TEST_MYSQL` to an empty test
   database, for example `mysql://user:password@127.0.0.1:3307/mmpp_test`, and run
   `pytest tests/test_database_mysql.py`.
 

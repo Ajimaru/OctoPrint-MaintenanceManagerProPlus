@@ -435,6 +435,7 @@ class MaintenanceManagerProPlusPlugin(
         return {
             **manager.info(),
             "restartRequired": self.databaseRestartRequired(),
+            "copyRequested": bool(self._settings.get_boolean(["databaseCopyOnStart"])),
             "copyResult": self._databaseCopyResult,
         }
 
@@ -816,6 +817,10 @@ class MaintenanceManagerProPlusPlugin(
             trackingService.setMotorModel(setupService.motorModel())
         trackingService.setActiveCounters(active)
 
+    def _deriveInstanceName(self):
+        """The instance name without one in the settings."""
+        return self._settings.global_get(["appearance", "name"]) or socket.gethostname()
+
     def _resolveInstanceName(self):
         """Names this OctoPrint instance in the database; derived once, then kept.
 
@@ -824,9 +829,7 @@ class MaintenanceManagerProPlusPlugin(
         """
         instanceName = self._settings.get(["instanceName"])
         saved = instanceName
-        instanceName = instanceName or (
-            self._settings.global_get(["appearance", "name"]) or socket.gethostname()
-        )
+        instanceName = instanceName or self._deriveInstanceName()
         if self._settings.get_boolean(["databaseUseExternal"]):
             validateInstanceName(instanceName)
         if saved:

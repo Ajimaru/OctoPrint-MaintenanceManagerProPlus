@@ -73,34 +73,46 @@ test("each unusable state has its notice", () => {
     );
 });
 
-test("the scheme table lists the local file and the external database in use", () => {
-    assert.deepEqual(database.schemeRows(null), []);
-    const local = {
-        exists: true,
-        scheme: 9,
-        rows: {
-            mmpp_maintenancetaskmodel: 4,
-            mmpp_maintenancelogmodel: 7
-        }
+test("the scheme table lists the local file and the selected external database", () => {
+    const data = {
+        database: {external: true, databaseScheme: 8},
+        local: {
+            exists: true,
+            scheme: 9,
+            rows: {mmpp_maintenancetaskmodel: 4, mmpp_maintenancelogmodel: 7}
+        },
+        external: {rows: {mmpp_maintenancetaskmodel: 1, mmpp_maintenancelogmodel: 2}}
     };
-    assert.deepEqual(
-        database.schemeRows({
+    const local = {title: "Local SQLite", scheme: 9, tasks: 4, log: 7};
+    assert.deepEqual(database.schemeRows(null, true, null), []);
+    assert.deepEqual(database.schemeRows(data, false, null), [local]);
+    assert.deepEqual(database.schemeRows(data, true, null), [
+        local,
+        {title: "External", scheme: 8, tasks: 1, log: 2}
+    ]);
+});
+
+test("the scheme table shows what the connection test found", () => {
+    const unknown = {title: "External", scheme: "-", tasks: "-", log: "-"};
+    /** The external row while the local database is in use. */
+    function external(result) {
+        const data = {
             database: {external: false, databaseScheme: 9},
-            local: local,
+            local: {exists: true, scheme: 9, rows: {}},
             external: null
-        }),
-        [{title: "Local SQLite", scheme: 9, tasks: 4, log: 7}]
-    );
+        };
+        return database.schemeRows(data, true, result)[1];
+    }
+    assert.deepEqual(external(null), unknown);
+    assert.deepEqual(external({success: false, error: "Denied."}), unknown);
+    assert.deepEqual(external({success: true, scheme: null, rows: {}}), unknown);
     assert.deepEqual(
-        database.schemeRows({
-            database: {external: true, databaseScheme: null},
-            local: {exists: false, scheme: null, rows: {}},
-            external: {rows: {}}
+        external({
+            success: true,
+            scheme: 23,
+            rows: {mmpp_maintenancetaskmodel: 3, mmpp_maintenancelogmodel: 5}
         }),
-        [
-            {title: "Local SQLite", scheme: "–", tasks: "–", log: "–"},
-            {title: "External", scheme: "–", tasks: "–", log: "–"}
-        ]
+        {title: "External", scheme: 23, tasks: 3, log: 5}
     );
 });
 
@@ -138,14 +150,12 @@ test("a connection test result reads as one line", () => {
         serverVersion: "11.8",
         charset: "latin1",
         scheme: null,
-        instances: ["U1"],
-        ownRows: 2
+        instances: ["U1"]
     });
     assert.match(text, /^Connected\. Server 11\.8\./);
     assert.match(text, /switched to utf8mb4/);
     assert.match(text, /made at the next start/);
     assert.doesNotMatch(text, /U1/);
-    assert.match(text, /cannot be copied/);
 });
 
 test("the test sends the settings in the dialog, the password only if known", async () => {
@@ -257,4 +267,343 @@ test("an upgrade push updates open settings even during a refresh", async () => 
     await pending;
     assert.equal(view.upgradeAvailable(), true);
     assert.equal(view.canAdmin(), true);
+});
+
+// The dialog of an instance on the local database that is about to switch.
+function makeCopyView(changes, options) {
+    const settings = {
+        databaseUseExternal: ko.observable(true),
+        databaseHost: ko.observable("db"),
+        databasePort: ko.observable(3306),
+        databaseName: ko.observable("mmpp"),
+        databaseUser: ko.observable("octo"),
+        databasePassword: ko.observable("pw"),
+        databaseCopyOnStart: ko.observable(false),
+        databaseCopySourceName: ko.observable(""),
+        instanceName: ko.observable("K9")
+    };
+    const data = Object.assign(
+        {
+            database: {external: false, pluginScheme: 23, instanceName: "K9"},
+            local: {
+                instanceName: "K9",
+                exists: true,
+                scheme: 23,
+                rows: {mmpp_maintenancetaskmodel: 3}
+            }
+        },
+        changes
+    );
+    const view = make(
+        settings,
+        Object.assign(
+            {
+                fetch: () => Promise.resolve(data),
+                test: () => Promise.resolve({success: true, scheme: null, rows: {}})
+            },
+            options
+        )
+    );
+    return {settings, view};
+}
+
+test("the local data can be copied after a successful test", async () => {
+    const {view} = makeCopyView();
+    await view.refresh();
+    assert.equal(view.canCopy(), false);
+    assert.equal(view.copyProblem(), "");
+
+    await view.test();
+    assert.equal(view.canCopy(), true);
+    assert.equal(view.copyProblem(), "");
+});
+
+test("counters alone are copied into a database of the same scheme", async () => {
+    const local = {exists: true, scheme: 23, rows: {mmpp_countersmodel: 1}};
+    const {view} = makeCopyView(
+        {local: local},
+        {test: () => Promise.resolve({success: true, scheme: 23, rows: {}})}
+    );
+    await view.refresh();
+    await view.test();
+    assert.equal(view.canCopy(), true);
+});
+
+test("the scheme table follows the selection and the test", async () => {
+    const rows = {mmpp_maintenancetaskmodel: 5, mmpp_maintenancelogmodel: 6};
+    const {settings, view} = makeCopyView(null, {
+        test: () => Promise.resolve({success: true, scheme: 23, rows: rows})
+    });
+    await view.refresh();
+    assert.equal(view.schemeRows()[1].tasks, "-");
+    await view.test();
+    assert.equal(view.schemeRows()[1].tasks, 5);
+    settings.databaseUseExternal(false);
+    assert.equal(view.schemeRows().length, 1);
+});
+
+test("a failed test offers no copy", async () => {
+    const {view} = makeCopyView(null, {
+        test: () => Promise.resolve({success: false, error: "Denied."})
+    });
+    await view.refresh();
+    await view.test();
+    assert.equal(view.testText(), "Denied.");
+    assert.equal(view.canCopy(), false);
+    assert.equal(view.copyProblem(), "");
+});
+
+// What the start would refuse: the state of the local file, the test result, the reason.
+const REFUSED = [
+    [{exists: false, rows: {}}, {}, /^There is no local database to copy\.$/],
+    [
+        {exists: true, rows: {}, error: "The local database could not be read"},
+        {},
+        /^The local database could not be read$/
+    ],
+    [
+        {instanceName: "K9", exists: true, scheme: 23, rows: {mmpp_partmodel: 0}},
+        {},
+        /no local data of K9/
+    ],
+    [{exists: true, scheme: 24, rows: {mmpp_partmodel: 1}}, {}, /newer scheme/],
+    [
+        null,
+        {instanceName: "K9", rows: {mmpp_partmodel: 2}},
+        /already holds data of K9.*enter a different name/
+    ],
+    [null, {instanceName: "K9", nameInUse: true}, /Another running OctoPrint .* K9/],
+    [null, {scheme: 22}, /only be copied into scheme version 23/],
+    [null, {scheme: 24}, /only be copied into scheme version 23/]
+];
+
+for (const [local, result, reason] of REFUSED) {
+    test("no copy is offered, but the reason: " + reason.source, async () => {
+        const {view} = makeCopyView(local ? {local: local} : null, {
+            test: () =>
+                Promise.resolve(
+                    Object.assign({success: true, scheme: null, rows: {}}, result)
+                )
+        });
+        await view.refresh();
+        await view.test();
+        assert.equal(view.canCopy(), false);
+        assert.match(view.copyProblem(), reason);
+    });
+}
+
+test("an instance using the external database is not sent to another name", async () => {
+    const {view} = makeCopyView(
+        {database: {external: true, pluginScheme: 23, instanceName: "K9"}},
+        {
+            test: () =>
+                Promise.resolve({
+                    success: true,
+                    instanceName: "K9",
+                    scheme: 23,
+                    rows: {mmpp_partmodel: 2}
+                })
+        }
+    );
+    await view.refresh();
+    await view.test();
+    assert.match(view.copyProblem(), /already holds data of K9, .* into it\.$/);
+});
+
+test("a renamed instance is tested by its new name and takes its data along", async () => {
+    const tested = [];
+    const {settings, view} = makeCopyView(null, {
+        confirm: (texts, proceed) => proceed(),
+        test: (body) => {
+            tested.push(body.instanceName);
+            return Promise.resolve({
+                success: true,
+                instanceName: body.instanceName,
+                scheme: 23,
+                rows: {mmpp_partmodel: body.instanceName === "K9" ? 1 : 0}
+            });
+        }
+    });
+    await view.refresh();
+    await view.test();
+    assert.match(view.copyProblem(), /already holds data of K9/);
+
+    settings.instanceName(" U1 ");
+    assert.equal(view.testText(), "");
+    await view.test();
+    assert.deepEqual(tested, ["K9", "U1"]);
+    assert.equal(view.copyProblem(), "");
+
+    view.copy();
+    assert.equal(settings.databaseCopyOnStart(), true);
+    assert.equal(settings.databaseCopySourceName(), "K9");
+    view.undoCopy();
+    assert.equal(settings.databaseCopySourceName(), "");
+});
+
+test("a source name of the user's own stays", async () => {
+    const local = {instanceName: "long", exists: true, scheme: 23, rows: {a: 1}};
+    const {settings, view} = makeCopyView(
+        {local: local},
+        {confirm: (texts, proceed) => proceed()}
+    );
+    settings.databaseCopySourceName("long");
+    await view.refresh();
+    await view.test();
+    view.copy();
+    assert.equal(settings.databaseCopySourceName(), "long");
+    view.undoCopy();
+    assert.equal(settings.databaseCopySourceName(), "long");
+});
+
+test("a saved copy is only taken back by saving", async () => {
+    const {settings, view} = makeCopyView();
+    settings.databaseCopyOnStart(true);
+    await view.refresh();
+    const saved = {external: false, pluginScheme: 23, instanceName: "K9"};
+    view.applyStatus(Object.assign({copyRequested: true}, saved));
+    assert.equal(view.undoUnsaved(), false);
+
+    view.undoCopy();
+    assert.equal(view.copyPending(), false);
+    assert.equal(view.undoUnsaved(), true);
+
+    view.applyStatus(Object.assign({copyRequested: false}, saved));
+    assert.equal(view.undoUnsaved(), false);
+});
+
+test("a copy can be taken back although the state could not be loaded", async () => {
+    const {settings, view} = makeCopyView(null, {
+        fetch: () => Promise.reject(new Error("503"))
+    });
+    settings.databaseCopyOnStart(true);
+    await view.refresh();
+    assert.equal(view.copyPending(), true);
+    view.undoCopy();
+    assert.equal(view.copyPending(), false);
+});
+
+test("no copy is offered before the local data is known", async () => {
+    const {view} = makeCopyView({local: undefined});
+    await view.refresh();
+    await view.test();
+    assert.equal(view.testOk(), true);
+    assert.equal(view.canCopy(), false);
+});
+
+test("opening the settings again drops old results", async () => {
+    const {view} = makeCopyView(null, {
+        downloadDump: () => Promise.reject(new Error("No dump."))
+    });
+    await view.refresh();
+    await view.test();
+    await view.dump();
+    assert.notEqual(view.testText(), "");
+    assert.notEqual(view.dumpError(), "");
+
+    await view.refresh();
+    assert.equal(view.testText(), "");
+    assert.equal(view.canCopy(), false);
+    assert.equal(view.dumpError(), "");
+});
+
+test("a test request that fails is reported and can be repeated", async () => {
+    const {view} = makeCopyView(null, {test: () => Promise.reject(new Error("500"))});
+    await view.refresh();
+    await view.test();
+    assert.equal(view.testing(), false);
+    assert.equal(view.testOk(), false);
+    assert.equal(view.testText(), "The test failed.");
+});
+
+test("a late answer does not count for settings typed meanwhile", async () => {
+    let answer;
+    const {settings, view} = makeCopyView(null, {
+        test: () =>
+            new Promise((resolve) => {
+                answer = resolve;
+            })
+    });
+    await view.refresh();
+    const pending = view.test();
+    settings.databaseName("other");
+    answer({success: true, scheme: null, rows: {}});
+    await pending;
+    assert.equal(view.testing(), false);
+    assert.equal(view.testText(), "");
+    assert.equal(view.canCopy(), false);
+});
+
+test("changed connection settings need a new test", async () => {
+    const {settings, view} = makeCopyView();
+    await view.refresh();
+    await view.test();
+    assert.match(view.testText(), /^Connected\./);
+
+    settings.databaseHost("other");
+    assert.equal(view.testText(), "");
+    assert.equal(view.canCopy(), false);
+
+    settings.databaseHost("db");
+    assert.equal(view.canCopy(), true);
+});
+
+test("the copy is asked for with its numbers and waits for the next start", async () => {
+    let asked = null;
+    const {settings, view} = makeCopyView(null, {
+        confirm: (texts, proceed) => {
+            asked = {texts, proceed};
+        }
+    });
+    await view.refresh();
+    await view.test();
+
+    view.copy();
+    assert.match(asked.texts.message[0], /tasks 3, history entries 0/);
+    assert.match(asked.texts.message[1], /counters in the external .*mmpp_plate/);
+    assert.equal(settings.databaseCopyOnStart(), false);
+    assert.equal(view.copyPending(), false);
+
+    asked.proceed();
+    assert.equal(settings.databaseCopyOnStart(), true);
+    assert.equal(view.copyPending(), true);
+    assert.equal(view.canCopy(), false);
+
+    view.undoCopy();
+    assert.equal(settings.databaseCopyOnStart(), false);
+    assert.equal(view.canCopy(), true);
+});
+
+test("a pending copy names its problem without a test", async () => {
+    const {settings, view} = makeCopyView({local: {exists: false, rows: {}}});
+    await view.refresh();
+    assert.equal(view.copyProblem(), "");
+    settings.databaseCopyOnStart(true);
+    assert.match(view.copyProblem(), /no local database/);
+});
+
+test("the spinner turns at the selected database", async () => {
+    let answer;
+    const {settings, view} = makeCopyView(null, {
+        fetch: () =>
+            new Promise((resolve) => {
+                answer = resolve;
+            })
+    });
+    const pending = view.refresh();
+    assert.equal(view.externalBusy(), true);
+    assert.equal(view.localBusy(), false);
+    settings.databaseUseExternal(false);
+    assert.equal(view.externalBusy(), false);
+    assert.equal(view.localBusy(), true);
+    answer(null);
+    await pending;
+    assert.equal(view.localBusy(), false);
+});
+
+test("a failed dump does not look like a failed upgrade", async () => {
+    const view = make({}, {downloadDump: () => Promise.reject(new Error("No dump."))});
+    await view.dump();
+    assert.equal(view.dumpError(), "No dump.");
+    assert.equal(view.upgradeError(), "");
 });

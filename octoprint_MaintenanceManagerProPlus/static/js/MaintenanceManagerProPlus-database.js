@@ -18,6 +18,7 @@
         user: "databaseUser",
         password: "databasePassword",
         copy: "databaseCopyOnStart",
+        source: "databaseCopySourceName",
         instance: "instanceName"
     };
 
@@ -89,6 +90,9 @@
             ),
             "Could not connect to the database. See the OctoPrint log for details.": t(
                 "Could not connect to the database. See the OctoPrint log for details."
+            ),
+            "The local database could not be read": t(
+                "The local database could not be read"
             )
         };
         if (!error) {
@@ -168,13 +172,16 @@
     }
 
     /**
-     * Rows of the scheme table: the local file and, when in use, the external database.
+     * Rows of the scheme table: the local file and, when selected, the external database
+     * as last tested or else as in use.
      *
      * @param {?Object} data - Answer of `GET /database`.
+     * @param {boolean} external - Whether the external database is selected.
+     * @param {?Object} result - Answer of the connection test, if there is one.
      * @param {Function} [t] - Translation function.
      * @returns {Array} Title, scheme version and row counts of this instance.
      */
-    function schemeRows(data, t) {
+    function schemeRows(data, external, result, t) {
         t = t || identity;
         if (!data || !data.database) {
             return [];
@@ -185,22 +192,31 @@
             var rows = (summary && summary.rows) || {};
             /** Row count of a table. */
             function count(table) {
-                return rows[table] === undefined ? "–" : rows[table];
+                return rows[table] === undefined ? "-" : rows[table];
             }
             return {
                 title: title,
-                scheme: scheme === null || scheme === undefined ? "–" : scheme,
+                scheme: scheme === null || scheme === undefined ? "-" : scheme,
                 tasks: count("mmpp_maintenancetaskmodel"),
                 log: count("mmpp_maintenancelogmodel")
             };
         }
 
         var local = data.local;
-        var result = [row(t("Local SQLite"), local ? local.scheme : null, local)];
-        if (data.database.external) {
-            result.push(row(t("External"), data.database.databaseScheme, data.external));
+        var list = [row(t("Local SQLite"), local ? local.scheme : null, local)];
+        if (external && result && result.success) {
+            list.push(row(t("External"), result.scheme, result));
+        } else if (external) {
+            var inUse = data.database.external;
+            list.push(
+                row(
+                    t("External"),
+                    inUse ? data.database.databaseScheme : null,
+                    data.external
+                )
+            );
         }
-        return result;
+        return list;
     }
 
     /**
@@ -217,7 +233,7 @@
         return total;
     }
 
-    /** What the local file holds of this instance, for the copy offer. */
+    /** What a copy would take from the local file. */
     function localText(local, t) {
         t = t || identity;
         if (!local) {
@@ -227,14 +243,15 @@
             return t("There is no local database to copy.");
         }
         if (local.error) {
-            return local.error;
+            return errorText(local.error, t);
         }
         var rows = local.rows || {};
         return fill(
             t(
-                "Local data of this instance: tasks %(tasks)s, history entries %(log)s, parts %(parts)s, guides %(guides)s, air filters %(filters)s."
+                "Local data of %(name)s: tasks %(tasks)s, history entries %(log)s, parts %(parts)s, guides %(guides)s, air filters %(filters)s."
             ),
             {
+                name: local.instanceName,
                 tasks: rows.mmpp_maintenancetaskmodel || 0,
                 log: rows.mmpp_maintenancelogmodel || 0,
                 parts: rows.mmpp_partmodel || 0,
@@ -242,6 +259,66 @@
                 filters: rows.mmpp_airfiltermodel || 0
             }
         );
+    }
+
+    /**
+     * Why the start would refuse to copy the local data, as far as it is known before.
+     *
+     * @param {?Object} data - Answer of `GET /database`.
+     * @param {?Object} result - Answer of the connection test, if there is one.
+     * @param {Function} [t] - Translation function.
+     * @returns {string} The reason, empty without one.
+     */
+    function copyProblem(data, result, t) {
+        t = t || identity;
+        if (!data || !data.database || !data.local) {
+            return "";
+        }
+        var local = data.local;
+        var pluginScheme = data.database.pluginScheme;
+        var target = result || {};
+        if (target.nameInUse) {
+            return fill(
+                t(
+                    "Another running OctoPrint uses the name %(name)s in the external database: enter a different name above and test again."
+                ),
+                {name: target.instanceName}
+            );
+        }
+        if (!local.exists || local.error) {
+            return localText(local, t);
+        }
+        if (!sumRows(local.rows)) {
+            return fill(t("There is no local data of %(name)s to copy."), {
+                name: local.instanceName
+            });
+        }
+        if (local.scheme > pluginScheme) {
+            return t("The local database has a newer scheme than this plugin.");
+        }
+        if (sumRows(target.rows)) {
+            var text = fill(
+                t(
+                    "The external database already holds data of %(name)s, so the local data cannot be copied into it."
+                ),
+                {name: target.instanceName}
+            );
+            // An instance using the external database finds its own data there.
+            return data.database.external
+                ? text
+                : text +
+                      " " +
+                      t(
+                          "If that is another OctoPrint, enter a different name above and test again."
+                      );
+        }
+        if (typeof target.scheme === "number" && target.scheme !== pluginScheme) {
+            return fill(
+                t("The local data can only be copied into scheme version %(version)s."),
+                {version: pluginScheme}
+            );
+        }
+        return "";
     }
 
     /** The outcome of the copy at the last start. */
@@ -306,17 +383,10 @@
         } else {
             parts.push(fill(t("Scheme version %(version)s."), {version: result.scheme}));
         }
-        if (result.ownRows) {
-            parts.push(
-                t(
-                    "It already holds data of this instance name, so the local data cannot be copied into it."
-                )
-            );
-        }
         return parts.join(" ");
     }
 
-    /** The connection settings in the dialog, for a test before saving. */
+    /** The settings in the dialog a connection test depends on, for one before saving. */
     function connectionBody(values) {
         var body = {
             databaseHost: String(values.host || "").trim(),
@@ -326,6 +396,9 @@
         };
         if (typeof values.password === "string") {
             body.databasePassword = values.password;
+        }
+        if (typeof values.instance === "string") {
+            body.instanceName = values.instance.trim();
         }
         return body;
     }
@@ -362,11 +435,26 @@
             return unwrap(setting(key));
         }
 
+        /** The connection settings in the dialog, saved or not. */
+        function dialogConnection() {
+            var password = setting("password");
+            return connectionBody({
+                host: value("host"),
+                port: value("port"),
+                name: value("name"),
+                user: value("user"),
+                password: password === null ? undefined : unwrap(password),
+                instance: value("instance")
+            });
+        }
+
         self.data = ko.observable(null);
         self.loading = ko.observable(false);
         self.error = ko.observable("");
         self.testing = ko.observable(false);
-        self.testResult = ko.observable(null);
+        // The last test and the connection settings it was made with.
+        var lastTest = ko.observable(null);
+        self.dumpError = ko.observable("");
         self.upgrading = ko.observable(false);
         self.upgradeText = ko.observable("");
         self.upgradeError = ko.observable("");
@@ -375,9 +463,22 @@
             return !!value("external");
         });
 
+        self.localBusy = ko.pureComputed(function () {
+            return self.loading() && !self.useExternal();
+        });
+
+        self.externalBusy = ko.pureComputed(function () {
+            return (self.loading() || self.testing()) && self.useExternal();
+        });
+
         self.database = ko.pureComputed(function () {
             var data = self.data();
             return data ? data.database : null;
+        });
+
+        self.fileLocation = ko.pureComputed(function () {
+            var database = self.database();
+            return database ? database.fileLocation : "";
         });
 
         self.canAdmin = ko.pureComputed(function () {
@@ -430,17 +531,12 @@
         });
 
         self.schemeRows = ko.pureComputed(function () {
-            return schemeRows(self.data(), t);
+            return schemeRows(self.data(), self.useExternal(), self.testResult(), t);
         });
 
         self.pluginScheme = ko.pureComputed(function () {
             var database = self.database();
             return database ? database.pluginScheme : "";
-        });
-
-        self.localText = ko.pureComputed(function () {
-            var data = self.data();
-            return localText(data ? data.local : null, t);
         });
 
         self.copyText = ko.pureComputed(function () {
@@ -453,6 +549,14 @@
             return !!(database && database.copyResult && !database.copyResult.success);
         });
 
+        // Nothing once the settings in the dialog are not the tested ones.
+        self.testResult = ko.pureComputed(function () {
+            var last = lastTest();
+            return last && last.connection === JSON.stringify(dialogConnection())
+                ? last.result
+                : null;
+        });
+
         self.testText = ko.pureComputed(function () {
             return testText(self.testResult(), t);
         });
@@ -460,6 +564,34 @@
         self.testOk = ko.pureComputed(function () {
             var result = self.testResult();
             return !!(result && result.success);
+        });
+
+        // The local data is copied at the next start.
+        self.copyPending = ko.pureComputed(function () {
+            return !!value("copy");
+        });
+
+        // Taken back here only: the server still copies until the settings are saved.
+        self.undoUnsaved = ko.pureComputed(function () {
+            var database = self.database();
+            return !!(database && database.copyRequested) && !self.copyPending();
+        });
+
+        self.copyProblem = ko.pureComputed(function () {
+            if (!self.copyPending() && !(self.useExternal() && self.testOk())) {
+                return "";
+            }
+            return copyProblem(self.data(), self.testResult(), t);
+        });
+
+        self.canCopy = ko.pureComputed(function () {
+            var data = self.data();
+            return (
+                !!(data && data.local) &&
+                self.testOk() &&
+                !self.copyPending() &&
+                !self.copyProblem()
+            );
         });
 
         var statusRevision = 0;
@@ -478,6 +610,8 @@
             var revision = statusRevision;
             self.loading(true);
             self.error("");
+            self.dumpError("");
+            lastTest(null);
             return Promise.resolve(options.fetch())
                 .then(function (data) {
                     if (revision !== statusRevision) {
@@ -495,26 +629,51 @@
 
         /** Tries the connection settings in the dialog, saved or not. */
         self.test = function () {
+            var connection = dialogConnection();
             self.testing(true);
-            self.testResult(null);
-            var password = setting("password");
-            var body = connectionBody({
-                host: value("host"),
-                port: value("port"),
-                name: value("name"),
-                user: value("user"),
-                password: password === null ? undefined : unwrap(password)
-            });
-            return Promise.resolve(options.test(body))
-                .then(function (result) {
-                    self.testResult(result || null);
-                })
+            lastTest(null);
+            return Promise.resolve(options.test(connection))
                 .catch(function () {
-                    self.testResult({success: false, error: t("The test failed.")});
+                    return {success: false, error: t("The test failed.")};
                 })
-                .then(function () {
+                .then(function (result) {
+                    lastTest({connection: JSON.stringify(connection), result: result});
                     self.testing(false);
                 });
+        };
+
+        /** Asks, then marks the local data to be copied at the next start. */
+        self.copy = function () {
+            var local = self.data().local;
+            options.confirm(
+                {
+                    title: t("Copy data from internal database"),
+                    message: [
+                        localText(local, t),
+                        t(
+                            "The counters in the external database are replaced. Copied rows get new numbers: Home Assistant entities of parts, air filters and tasks are made anew, and build plate marks with a part number (mmpp_plate = #12) must be changed to the new number."
+                        )
+                    ],
+                    proceed: t("Copy at the next start")
+                },
+                function () {
+                    // The name the data has now: another one may apply at the next start.
+                    if (!value("source")) {
+                        setting("source")(local.instanceName);
+                    }
+                    setting("copy")(true);
+                }
+            );
+        };
+
+        /** Takes the copy at the next start back. */
+        self.undoCopy = function () {
+            var database = self.database();
+            setting("copy")(false);
+            // A name set by hand in config.yaml stays.
+            if (database && value("source") === database.instanceName) {
+                setting("source")("");
+            }
         };
 
         /** Downloads a dump of the database first, then upgrades its scheme. */
@@ -564,9 +723,9 @@
 
         /** Downloads a dump of the plugin's tables in the external database. */
         self.dump = function () {
-            self.upgradeError("");
+            self.dumpError("");
             return Promise.resolve(options.downloadDump()).catch(function (error) {
-                self.upgradeError(
+                self.dumpError(
                     (error && error.message) || t("The dump could not be downloaded.")
                 );
             });

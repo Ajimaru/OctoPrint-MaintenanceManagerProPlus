@@ -3394,7 +3394,8 @@ $(function () {
             confirm: function (texts, onProceed) {
                 showConfirmationDialog({
                     title: texts.title,
-                    message: _.escape(texts.message),
+                    // One text, or one per paragraph.
+                    message: _.map([].concat(texts.message), _.escape).join("<br><br>"),
                     proceed: texts.proceed,
                     onproceed: onProceed
                 });

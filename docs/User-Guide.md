@@ -698,7 +698,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | No alerts | *Maintenance alerts* is off, or the task has *Alerts* off |
 | Both plugins count | the original MaintenanceManager is still active; disable it |
 | MQTT shows nothing | OctoPrint-MQTT is missing or *Publish via MQTT* is off; see the status line in the MQTT tab |
-| *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test connection* on the *Storage* tab names the reason |
+| *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test Connection* on the *Storage* tab names the reason |
 | *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Storage* tab |
 | *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
 | *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Storage* tab and restart |

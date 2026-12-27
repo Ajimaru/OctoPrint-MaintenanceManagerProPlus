@@ -217,16 +217,18 @@ logged-in user sees the counters, the tasks and the parts.
 
 Where the counters, tasks, parts, guides and history are kept. Every change on this tab
 applies after a restart of OctoPrint, since the plugin holds its data in memory while it
-runs.
+runs. Until the restart the tab names the database still in use.
 
 | Setting | Meaning |
 | --- | --- |
-| Instance name | Names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
-| Storage | *Local SQLite database* (default) or *External MySQL or MariaDB database*. |
-| Host, Port, Database name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
-| Test connection | Tries the settings as typed, before saving: server version, character set, the plugin's scheme version there and whether it already holds data of this instance name. Other instances are not named. |
-| Copy the local data into the external database at the next start | See below. |
-| Database scheme | Scheme version of the local file and of the external database in use, with the tasks and history entries of this instance, and the version this plugin needs. |
+| OctoPrint Name | The instance name: names this OctoPrint in the database (filled on the first start from OctoPrint's name or the host name). Each instance sharing an external database needs its own. Renaming starts with empty counters, tasks and parts: the data stays under the old name. |
+| Use local SQLite3 database | Default. *Database file location* shows the file. |
+| Use external database | A MySQL or MariaDB server. You are responsible for its backups. |
+| Host, Port, Database Name, User, Password | The external database. The database must exist; the user needs the rights to create and alter tables in it. Only administrators see the password. |
+| Test Connection | Tries the settings as typed, before saving: server version, character set and the plugin's scheme version there. |
+| Copy Data from Internal DB | Available after a successful test, [see below](#copying-the-local-data). |
+| Download icon | Downloads an SQL dump of the external database in use (administrators). |
+| Database scheme | Scheme version of the local file and of the external database in use or last tested, with the tasks and history entries of this instance, and the version this plugin needs. Offers the [scheme upgrade](#scheme-upgrades) of an older external database. |
 
 ### Local SQLite database
 
@@ -266,18 +268,25 @@ shared with other plugins such as Spool Manager Extended or Print Job History Ex
   state messages*) instead of seeing a reset to zero. Later outages lose nothing: the
   counters stay in memory and are saved once the database answers again.
 - **Backups**: OctoPrint's backup does not hold an external database. Back it up on the
-  server, or download an SQL dump of the plugin's tables (all instances) with *Download SQL
-  dump* (administrators).
+  server, or download an SQL dump of the plugin's tables (all instances) with the download
+  icon next to *Test Connection* (administrators).
 
 ### Copying the local data
 
-Tick *Copy the local data into the external database at the next start*, save and restart.
-At the start, before anything is loaded, the plugin copies this instance's rows from the
-local file into the external database and reports the outcome in the settings and as a
-notice. The local file stays as it is.
+Select *Use external database*, press *Test Connection*, then *Copy Data from Internal DB*,
+confirm, save the settings and restart OctoPrint. Until then the tab shows that a copy is
+waiting, and *Undo* takes it back. At the start, before anything is loaded, the plugin
+copies this instance's rows from the local file into the external database and reports the
+outcome in the settings and as a notice. The local file stays as it is.
 
-- It refuses when the external database already holds tasks, history, parts, guides or air
-  filters of this instance name. The counters there are replaced by the local ones.
+- The button stays off, and the tab says why, when the external database already holds
+  tasks, history, parts, guides or air filters of the instance name in the dialog, when
+  another running OctoPrint uses that name there, when the scheme version differs, and when
+  there is no local data. The counters in the external database are replaced by the local
+  ones.
+- To give the instance a new name along the way, for example because another OctoPrint
+  already uses the old one in the external database, enter it before pressing *Test
+  Connection*. The local data is then copied under the new name.
 - The copied rows get new numbers. Every reference is rewritten (task counters, guides,
   part swaps in the history, counter switches, the build plate state), but:
   - Home Assistant entities of parts, air filters and tasks are made anew; their history
@@ -285,10 +294,11 @@ notice. The local file stays as it is.
   - A build plate mark with a part number (`mmpp_plate = #12`) in a slicer profile or a
     print file must be changed to the new number. The notice lists the new part numbers.
 
-External instance names are limited to 191 characters. To copy the data of a longer local
-name, set `databaseCopySourceName` to that name in the plugin settings in `config.yaml`,
-give `instanceName` a shorter one and tick the copy as above. The copied rows get the new
-name; the source name is cleared after the copy.
+The copy takes the local data of the name in use when the button is pressed. If OctoPrint
+was already restarted under a new name, set `databaseCopySourceName` to the old one in the
+plugin settings in `config.yaml` and copy as above. The same way copies the data of a local
+name longer than the 191 characters allowed in an external database: give `instanceName` a
+shorter one. The copied rows get the new name; the source name is cleared after the copy.
 
 ### Scheme upgrades
 

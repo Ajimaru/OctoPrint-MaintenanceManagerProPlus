@@ -118,7 +118,10 @@ def test_names_differing_in_case_only_are_one_name(tmp_path, settings):
     second = manager(tmp_path, settings, name="k9", instanceId="id-other")
 
     assert second.status == STATUS_NAME_IN_USE
+    assert second.testConnection(settings)["nameInUse"] is True
+    assert first.testConnection(settings, "k9")["nameInUse"] is False
     first.close()
+    assert second.testConnection(settings)["nameInUse"] is False
     second.close()
 
 

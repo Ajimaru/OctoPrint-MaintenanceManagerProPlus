@@ -526,11 +526,20 @@ class DatabaseManager:
         finally:
             self._database.execute_sql("SELECT RELEASE_LOCK(%s)", (name[:64],))
 
-    def _serverNow(self):
+    def _serverNow(self, database=None):
         # The server clock, so instances on different machines compare the same time.
-        if self._isMySQL():
-            return self._database.execute_sql("SELECT NOW(6)").fetchone()[0]
+        database = database or self._database
+        if dbbackend.isMySQL(database):
+            return database.execute_sql("SELECT NOW(6)").fetchone()[0]
         return datetime.now()
+
+    def _nameIsFree(self, now):
+        # Condition on a row of InstanceModel: this instance may take its name.
+        return (
+            (InstanceModel.instanceId == self.instanceId)
+            | InstanceModel.lastSeen.is_null()
+            | (InstanceModel.lastSeen < now - timedelta(seconds=INSTANCE_TIMEOUT))
+        )
 
     def _claimInstance(self):
         """Marks the instance name as used by this instance.
@@ -538,7 +547,6 @@ class DatabaseManager:
         Returns None when claimed, else the host of the instance that holds the name.
         """
         now = self._serverNow()
-        stale = now - timedelta(seconds=INSTANCE_TIMEOUT)
         own = InstanceModel.instanceName == self.instanceName
         fields = {
             "instanceId": self.instanceId,
@@ -548,15 +556,10 @@ class DatabaseManager:
             "startedAt": self._startedAt,
             "lastSeen": now,
         }
-        free = (
-            (InstanceModel.instanceId == self.instanceId)
-            | InstanceModel.lastSeen.is_null()
-            | (InstanceModel.lastSeen < stale)
-        )
         # Takes this instance's spelling of the name, which MySQL compares case-blind.
         if (
             InstanceModel.update(instanceName=self.instanceName, **fields)
-            .where(own & free)
+            .where(own & self._nameIsFree(now))
             .execute()
             > 0
         ):
@@ -1736,9 +1739,12 @@ class DatabaseManager:
             "fileLocation": self.fileLocation,
         }
 
-    def localSummary(self):
-        """Scheme and row counts of this instance in the local SQLite file."""
+    def localSummary(self, sourceName=None):
+        """Scheme and row counts of what copyFromLocal() would copy from the local
+        SQLite file: the rows of this instance, or of sourceName.
+        """
         summary = {
+            "instanceName": sourceName or self.instanceName,
             "exists": os.path.exists(self.fileLocation),
             "rows": {},
             "scheme": None,
@@ -1765,7 +1771,9 @@ class DatabaseManager:
                         .first()
                     )
                     summary["scheme"] = int(row.value) if row is not None else None
-                summary["rows"] = self._countOwnRows(local, tables)
+                summary["rows"] = self._countOwnRows(
+                    local, tables, dbcopy.COPY_ORDER, sourceName
+                )
         except Exception as error:
             self._logger.warning("Could not read %s: %s", self.fileLocation, error)
             summary["error"] = "The local database could not be read"
@@ -1784,24 +1792,26 @@ class DatabaseManager:
             tables = set(self._database.get_tables())
             return {"rows": self._countOwnRows(self._database, tables)}
 
-    def _countOwnRows(self, database, tables):
-        # Rows of this instance by table; an older scheme may lack some of the tables.
+    def _countOwnRows(self, database, tables, models=dbcopy.USER_MODELS, name=None):
+        # Rows of this instance, or of name, by table; an older scheme may lack some of
+        # the tables.
         return {
             model._meta.table_name: (
                 model.select()
-                .where(model.instanceName == self.instanceName)
+                .where(model.instanceName == (name or self.instanceName))
                 .bind(database)
                 .count()
             )
-            for model in dbcopy.USER_MODELS
+            for model in models
             if model._meta.table_name in tables
         }
 
-    def testConnection(self, settings):
+    def testConnection(self, settings, instanceName=None):
         """Tries the settings with a connection of its own; the database in use stays.
 
-        Returns server version and character set, the scheme version and how many rows
-        this instance has there, or the reason it failed. Other instances sharing the
+        Returns server version and character set, the scheme version, the rows of
+        instanceName (default: the name in use) there by table and whether another running
+        instance has that name, or the reason it failed. Other instances sharing the
         database are not named.
         """
         errors = settings.errors()
@@ -1813,7 +1823,8 @@ class DatabaseManager:
             database = self._buildExternal(settings, pooled=False)
         except Exception as error:
             return {"success": False, "error": dbbackend.classifyConnectionError(error)}
-        result = {"success": True}
+        name = instanceName or self.instanceName
+        result = {"success": True, "instanceName": name, "nameInUse": False}
         try:
             database.connect()
             if dbbackend.isMySQL(database):
@@ -1836,7 +1847,17 @@ class DatabaseManager:
                     .first()
                 )
                 result["scheme"] = int(row.value) if row is not None else None
-            result["ownRows"] = sum(self._countOwnRows(database, tables).values())
+            if InstanceModel._meta.table_name in tables:
+                result["nameInUse"] = (
+                    InstanceModel.select()
+                    .where(
+                        (InstanceModel.instanceName == name)
+                        & ~self._nameIsFree(self._serverNow(database))
+                    )
+                    .bind(database)
+                    .exists()
+                )
+            result["rows"] = self._countOwnRows(database, tables, name=name)
         except Exception as error:
             self._logger.warning("Database connection test failed: %s", error)
             return {"success": False, "error": dbbackend.classifyConnectionError(error)}

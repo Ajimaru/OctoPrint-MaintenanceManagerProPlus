@@ -137,6 +137,33 @@ def test_the_local_data_is_copied_at_start_with_settings_and_plate_state(
         assert json.load(source)["lastDetected"]["partId"] == newPart
 
 
+def test_a_renamed_instance_takes_its_local_data_along(tmp_path, server):
+    make_local_data(tmp_path)
+    # What the settings save for a copy after the name was changed.
+    plugin = make_plugin(
+        tmp_path, databaseCopyOnStart=True, databaseCopySourceName="K9", **EXTERNAL
+    )
+    plugin.databaseManager = external_manager(tmp_path, server, name="new")
+    plugin.databaseManager.initialize()
+
+    plugin._copyLocalDataIfAsked()
+
+    assert plugin._databaseCopyResult["success"]
+    rows = plugin.databaseManager.externalSummary()["rows"]
+    assert rows["mmpp_maintenancetaskmodel"] == 2
+    assert plugin._settings.values["databaseCopySourceName"] == ""
+
+
+def test_the_status_tells_a_saved_copy_request(tmp_path):
+    plugin = make_plugin(tmp_path)
+    plugin.databaseManager = DatabaseManager(str(tmp_path), "K9")
+    plugin.databaseManager.initialize()
+    assert plugin.databaseStatusPayload()["copyRequested"] is False
+
+    plugin._settings.values["databaseCopyOnStart"] = True
+    assert plugin.databaseStatusPayload()["copyRequested"] is True
+
+
 def test_a_refused_copy_is_reported_and_not_tried_again(tmp_path, server):
     make_local_data(tmp_path)
     plugin = make_plugin(tmp_path, databaseCopyOnStart=True, **EXTERNAL)
@@ -210,6 +237,22 @@ def test_the_database_state_needs_the_settings_permission(tmp_path, monkeypatch,
     assert body["local"]["exists"] is False
 
 
+def test_the_local_data_is_counted_under_the_name_it_is_copied_from(
+    tmp_path, monkeypatch, server
+):
+    make_local_data(tmp_path)
+    plugin = make_plugin(tmp_path, databaseCopySourceName="K9", **EXTERNAL)
+    plugin.databaseManager = external_manager(tmp_path, server, name="short")
+    plugin.databaseManager.initialize()
+    permissions(monkeypatch)
+
+    body = call(plugin, "getDatabase").get_json()
+
+    assert body["local"]["rows"]["mmpp_maintenancetaskmodel"] == 2
+    # Shown in the settings while the external database is in use, too.
+    assert body["database"]["fileLocation"] == plugin.databaseManager.fileLocation
+
+
 def test_a_connection_test_uses_the_stored_password_when_none_is_sent(
     tmp_path, monkeypatch
 ):
@@ -231,6 +274,29 @@ def test_a_connection_test_uses_the_stored_password_when_none_is_sent(
     settings = manager.testConnection.call_args[0][0]
     assert isinstance(settings, DatabaseSettings)
     assert settings.useExternal and settings.password == "stored"
+
+
+@pytest.mark.parametrize(
+    "sent, tested",
+    [
+        ({}, None),
+        ({"instanceName": " U1 "}, "U1"),
+        # The next start would derive a name again.
+        ({"instanceName": " "}, "OctoPrint of mine"),
+    ],
+)
+def test_a_connection_test_takes_the_name_the_next_start_would_use(
+    tmp_path, monkeypatch, sent, tested
+):
+    plugin = make_plugin(tmp_path, instanceName="K9", **EXTERNAL)
+    plugin._settings.globals = {("appearance", "name"): "OctoPrint of mine"}
+    plugin.databaseManager = mock.Mock()
+    plugin.databaseManager.testConnection.return_value = {"success": True}
+    permissions(monkeypatch)
+
+    call(plugin, "testDatabase", "POST", {**EXTERNAL, **sent})
+
+    assert plugin.databaseManager.testConnection.call_args[0][1] == tested
 
 
 def test_upgrade_and_dump_need_the_admin_permission(tmp_path, monkeypatch, server):

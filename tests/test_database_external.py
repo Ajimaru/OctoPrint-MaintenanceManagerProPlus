@@ -403,6 +403,20 @@ def test_the_local_summary_counts_this_instances_rows(tmp_path, server):
     assert summary["rows"]["mmpp_guidemodel"] == 2
 
 
+def test_the_local_summary_counts_everything_a_copy_takes(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    local = DatabaseManager(manager.dataFolder, "K9")
+    local.initialize()
+    assert not any(manager.localSummary()["rows"].values())
+
+    # The counters as well, with or without tasks and parts.
+    local.saveCounters(VALUES)
+    assert manager.localSummary()["rows"]["mmpp_countersmodel"] == 1
+    assert manager.localSummary()["instanceName"] == "K9"
+    assert not any(manager.localSummary("U1")["rows"].values())
+    assert manager.localSummary("U1")["instanceName"] == "U1"
+
+
 def test_a_connection_test_reports_scheme_and_own_rows_only(tmp_path, server):
     manager = external_manager(tmp_path, server)
     manager.initialize()
@@ -412,11 +426,47 @@ def test_a_connection_test_reports_scheme_and_own_rows_only(tmp_path, server):
 
     result = manager.testConnection(SETTINGS)
 
+    rows = result.pop("rows")
     assert result == {
         "success": True,
+        "instanceName": "K9",
+        "nameInUse": False,
         "scheme": CURRENT_DATABASE_SCHEME_VERSION,
-        "ownRows": 1,
     }
+    assert rows.pop("mmpp_maintenancetaskmodel") == 1
+    assert not any(rows.values())
+
+
+def test_a_connection_test_looks_for_the_given_instance_name(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    manager.initialize()
+    manager.createTask(TASK)
+
+    result = manager.testConnection(SETTINGS, "new")
+
+    assert result["instanceName"] == "new"
+    assert not any(result["rows"].values())
+    assert result["nameInUse"] is False
+
+
+def test_a_connection_test_tells_a_name_another_running_instance_has(tmp_path, server):
+    manager = external_manager(tmp_path, server)
+    assert manager.testConnection(SETTINGS)["nameInUse"] is False
+    other = external_manager(tmp_path, server, instanceId="id-other")
+    other.initialize()
+    assert manager.testConnection(SETTINGS)["nameInUse"] is True
+    assert other.testConnection(SETTINGS)["nameInUse"] is False
+
+    # Silent for too long, or signed off: the start could take the name.
+    with other._database.connection_context():
+        InstanceModel.update(
+            lastSeen=datetime.now() - timedelta(seconds=INSTANCE_TIMEOUT + 5)
+        ).execute()
+    assert manager.testConnection(SETTINGS)["nameInUse"] is False
+    other._heartbeat()
+    assert manager.testConnection(SETTINGS)["nameInUse"] is True
+    other.close()
+    assert manager.testConnection(SETTINGS)["nameInUse"] is False
 
 
 def test_a_connection_test_names_missing_settings_and_failures(tmp_path, server):

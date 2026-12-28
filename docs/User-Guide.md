@@ -705,5 +705,5 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Storage* tab |
 | *Database scheme could not be upgraded* | the upgrade of the local database, or the backup before it, failed after an update of the plugin, for example on a full disk: fix what `octoprint.log` names and restart OctoPrint |
 | *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
-| *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Storage* tab and restart |
+| *Instance name in use* | another running OctoPrint has the same instance name, `octoprint.log` names its host and folder: give this one its own on the *Storage* tab and restart |
 | Empty counters and tasks after switching the database | If you switched from local SQLite to an external database, [copy the local data](Configuration.md#copying-the-local-data) at the next start. If you switched from another external database, reconnect to the original one. The copy reads only local SQLite data. |

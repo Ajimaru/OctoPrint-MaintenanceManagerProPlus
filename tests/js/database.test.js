@@ -287,11 +287,17 @@ test("known server reasons are translated, others shown as they are", () => {
     }
     assert.equal(database.errorText("Something new", t), "Something new");
     assert.equal(database.errorText(null, t), "");
-    assert.match(
-        database.statusNotice({status: "nameInUse", instanceName: "K9", error: "pi:/k7"})
-            .text,
-        /OctoPrint \(pi:\/k7\) uses the instance name K9/
-    );
+});
+
+test("the notice about a name in use does not name the other instance", () => {
+    const notice = database.statusNotice({
+        status: "nameInUse",
+        instanceName: "K9",
+        error: "pi:/k7"
+    });
+    assert.match(notice.text, /^Another running OctoPrint uses the instance name K9 in/);
+    assert.match(notice.text, /the OctoPrint log names it\./);
+    assert.doesNotMatch(notice.text, /pi:|\(/);
 });
 
 test("an upgrade push updates open settings even during a refresh", async () => {

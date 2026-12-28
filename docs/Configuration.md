@@ -332,8 +332,9 @@ shared with other plugins such as Spool Manager Extended or Print Job History Ex
   first start makes the tables.
 - **Instance names**: a second running instance with the same name (names differing only
   in case count as the same) does not use the database. It shows *Instance name in use*
-  until the other one stops or it gets a name of its own. A stopped instance frees its name
-  at once; one that was cut off frees it after three minutes.
+  until the other one stops or it gets a name of its own; `octoprint.log` names the host and
+  the folder of the other one. A stopped instance frees its name at once; one that was cut
+  off frees it after three minutes.
 - **Not reachable**: when the database cannot be reached at the start (for example a
   MariaDB on the same Raspberry Pi that starts later), the plugin tries again every
   30 seconds and loads its data once it can. What was counted meanwhile is dropped; it is

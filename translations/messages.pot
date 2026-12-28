@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-28 12:17+0100\n"
+"POT-Creation-Date: 2026-12-28 12:18+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -161,10 +161,10 @@ msgstr ""
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:199
 #, python-format
 msgid ""
-"Another running OctoPrint (%(host)s) uses the instance name %(name)s in "
-"the external database. Give this instance its own name under Settings → "
-"Maintenance Manager Pro Plus → Storage and restart. Nothing is saved "
-"until then."
+"Another running OctoPrint uses the instance name %(name)s in the external"
+" database; the OctoPrint log names it. Give this instance its own name "
+"under Settings → Maintenance Manager Pro Plus → Storage and restart. "
+"Nothing is saved until then."
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:247

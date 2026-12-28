@@ -197,9 +197,9 @@
                 title: t("Instance name in use"),
                 text: fill(
                     t(
-                        "Another running OctoPrint (%(host)s) uses the instance name %(name)s in the external database. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Storage and restart. Nothing is saved until then."
+                        "Another running OctoPrint uses the instance name %(name)s in the external database; the OctoPrint log names it. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Storage and restart. Nothing is saved until then."
                     ),
-                    {name: database.instanceName, host: database.error || "?"}
+                    {name: database.instanceName}
                 )
             };
         }

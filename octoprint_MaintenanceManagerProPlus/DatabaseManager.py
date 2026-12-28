@@ -391,6 +391,13 @@ class DatabaseManager:
                         .execute()
                     )
                     if not owned:
+                        # None after this instance has signed off itself.
+                        holder = InstanceModel.get_or_none(
+                            (InstanceModel.instanceName == self.instanceName)
+                            & (InstanceModel.instanceId != self.instanceId)
+                        )
+                        if holder is not None:
+                            self._logNameTaken(holder.host)
                         self._setStatus(STATUS_NAME_IN_USE)
                         raise DatabaseUnavailable(self._status)
                     yield
@@ -398,6 +405,14 @@ class DatabaseManager:
             if self.external and dbbackend.isConnectionError(error):
                 self._connectionLost(error)
             raise
+
+    def _logNameTaken(self, host):
+        # Only the log names the other instance: the state goes to every user.
+        self._logger.error(
+            "The instance name %s was taken by %s",
+            self.instanceName,
+            host or "another OctoPrint",
+        )
 
     def _connectionLost(self, error):
         self._lastAttempt = time.monotonic()
@@ -494,8 +509,7 @@ class DatabaseManager:
                     holder = self._claimInstance()
                     if holder is not None:
                         status = STATUS_NAME_IN_USE
-                        # The notice names the holder; its text comes from the browser.
-                        error = holder
+                        # Only the log names the holder: the state goes to every user.
                         self._logger.error(
                             "The instance name %s is in use by %s; this instance does not"
                             " use the external database until that one stops or the name"
@@ -707,10 +721,8 @@ class DatabaseManager:
                         self._setStatus(STATUS_NEWER)
                 holder = self._claimInstance()
                 if holder is not None:
-                    self._logger.error(
-                        "The instance name %s was taken by %s", self.instanceName, holder
-                    )
-                    self._setStatus(STATUS_NAME_IN_USE, holder)
+                    self._logNameTaken(holder)
+                    self._setStatus(STATUS_NAME_IN_USE)
         except Exception as error:
             self._connectionLost(error)
             self._logger.warning("The database heartbeat failed: %s", error)

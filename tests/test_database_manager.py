@@ -14,7 +14,12 @@ from peewee import OperationalError
 from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     CURRENT_DATABASE_SCHEME_VERSION,
     DATABASE_FILE_NAME,
+    STATUS_OK,
+    STATUS_UPGRADE_FAILED,
+    UPGRADE_BACKUP_FAILED,
+    UPGRADE_FAILED,
     DatabaseManager,
+    DatabaseUnavailable,
 )
 
 # The package exports the class under the module's name, so the module comes from here.
@@ -181,9 +186,11 @@ def test_a_newer_scheme_version_is_reported(tmp_path, caplog):
     connection.close()
 
     with caplog.at_level(logging.WARNING):
-        open_manager(tmp_path)
+        manager = open_manager(tmp_path)
 
     assert "scheme version 99" in caplog.text
+    assert manager.status == STATUS_OK
+    assert manager.info()["databaseScheme"] == 99
 
 
 # ~~ heater on-time and scheme 2
@@ -246,21 +253,49 @@ def test_a_scheme_1_database_is_upgraded_and_keeps_its_counters(tmp_path, caplog
     assert manager.loadCounters() == VALUES
 
 
+def assert_kept_and_read_only(manager, reason):
+    """The database tells that it is still on scheme 1 and takes nothing new."""
+    assert manager.status == STATUS_UPGRADE_FAILED
+    assert manager.readable and not manager.writable
+    info = manager.info()
+    assert info["status"] == STATUS_UPGRADE_FAILED
+    assert info["error"] == reason
+    assert info["databaseScheme"] == 1
+    assert info["pluginScheme"] == CURRENT_DATABASE_SCHEME_VERSION
+    # What can be read is, but a task done now would start from counters not loaded.
+    assert manager.loadCounters()["printTime"] == VALUES["printTime"]
+    with pytest.raises(DatabaseUnavailable, match="could not be upgraded"):
+        manager.createTask(TASK)
+    with pytest.raises(DatabaseUnavailable):
+        manager.saveCounters(VALUES)
+
+
+def assert_upgraded(manager):
+    """The next start did what the last one could not."""
+    assert manager.status == STATUS_OK
+    assert manager.lastError is None
+    assert manager.info()["databaseScheme"] == CURRENT_DATABASE_SCHEME_VERSION
+    assert manager.loadCounters() == {**VALUES, "heaterTime": {}}
+    manager.createTask(TASK)
+
+
 def test_a_failed_upgrade_keeps_the_old_version(tmp_path, monkeypatch, caplog):
     make_scheme_1_database(tmp_path)
 
     def broken(self):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(DatabaseManager, "_upgradeFrom1To2", broken)
-    with caplog.at_level(logging.ERROR):
-        open_manager(tmp_path)
+    with monkeypatch.context() as patch, caplog.at_level(logging.ERROR):
+        patch.setattr(DatabaseManager, "_upgradeFrom1To2", broken)
+        manager = open_manager(tmp_path)
 
     assert "from scheme version 1 failed" in caplog.text
     assert query(
         tmp_path,
         "SELECT value FROM mmpp_pluginmetadatamodel WHERE key='databaseSchemeVersion'",
     ) == [("1",)]
+    assert_kept_and_read_only(manager, UPGRADE_FAILED)
+    assert_upgraded(open_manager(tmp_path))
 
 
 # ~~ the copy of the file made before an upgrade
@@ -316,14 +351,16 @@ def test_without_a_copy_the_file_is_not_upgraded(tmp_path, monkeypatch, caplog):
         target.write_bytes(b"half a copy")
         raise OSError("disk full")
 
-    monkeypatch.setattr(database_module, "_copySQLiteFile", full)
-    with caplog.at_level(logging.ERROR):
-        open_manager(tmp_path)
+    with monkeypatch.context() as patch, caplog.at_level(logging.ERROR):
+        patch.setattr(database_module, "_copySQLiteFile", full)
+        manager = open_manager(tmp_path)
 
     assert "disk full" in caplog.text
     assert read_version(tmp_path / DATABASE_FILE_NAME) == "1"
     # Nothing that looks like a usable copy, and nothing that piles up.
     assert [path.name for path in tmp_path.iterdir()] == [DATABASE_FILE_NAME]
+    assert_kept_and_read_only(manager, UPGRADE_BACKUP_FAILED)
+    assert_upgraded(open_manager(tmp_path))
 
 
 def test_a_copy_that_exists_is_kept(tmp_path, monkeypatch):

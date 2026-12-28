@@ -188,7 +188,15 @@ STATUS_UPGRADE_NEEDED = "upgradeNeeded"
 STATUS_NEWER = "newer"
 # Another running instance uses the same instance name in the external database.
 STATUS_NAME_IN_USE = "nameInUse"
-READABLE_STATES = (STATUS_OK, STATUS_NEWER)
+# Local file still on an older scheme, as its upgrade or the backup before it failed: read
+# only until a start upgrades it. Readable, since an unknown maintenance mode would block
+# every print start.
+STATUS_UPGRADE_FAILED = "upgradeFailed"
+READABLE_STATES = (STATUS_OK, STATUS_NEWER, STATUS_UPGRADE_FAILED)
+
+# Why the local file was not upgraded; the browser translates it.
+UPGRADE_BACKUP_FAILED = "The backup before the scheme upgrade failed."
+UPGRADE_FAILED = "The scheme upgrade failed."
 
 # Seconds between tries while the external database is not usable.
 RETRY_INTERVAL = 30
@@ -242,6 +250,8 @@ class DatabaseUnavailable(Exception):
         "the plugin",
         STATUS_NAME_IN_USE: "Another running OctoPrint uses this instance name in the "
         "external database",
+        STATUS_UPGRADE_FAILED: "The local database scheme could not be upgraded; see "
+        "the OctoPrint log",
     }
 
     def __init__(self, status):
@@ -296,7 +306,7 @@ class DatabaseManager:
         self._status = STATUS_CONNECTING
         # Whether the external database was readable once, so its data may be in memory.
         self._wasReadable = False
-        # User-facing reason why the external database is not usable.
+        # User-facing reason why the database in use is not usable.
         self._lastError = None
         # Scheme version of the database in use, as last read.
         self._schemeVersion = None
@@ -400,8 +410,8 @@ class DatabaseManager:
         """Opens the database in use; an external one that fails is tried again later."""
         if not self.external:
             self._initializeLocal()
-            self._schemeVersion = CURRENT_DATABASE_SCHEME_VERSION
-            self._status = STATUS_OK
+            isUpgraded = self._schemeVersion >= CURRENT_DATABASE_SCHEME_VERSION
+            self._status = STATUS_OK if isUpgraded else STATUS_UPGRADE_FAILED
             return
         dbbackend.validateInstanceName(self.instanceName)
         self._startedAt = datetime.now()
@@ -413,7 +423,8 @@ class DatabaseManager:
         """Opens the SQLite file and creates or upgrades the scheme.
 
         An unreadable file is kept aside. Before an upgrade the file is copied, unless
-        backup is False; without that copy it is not upgraded.
+        backup is False; without that copy it is not upgraded. If it stays on an older
+        scheme, schemeVersion and lastError tell so.
         """
         if os.path.exists(self.fileLocation) and not self._isReadable():
             self._moveAside()
@@ -426,6 +437,9 @@ class DatabaseManager:
             upgradable = not backup or self._backupBeforeUpgrade()
             self._database.create_tables(MODELS)
             self._checkSchemeVersion(upgradable)
+            self._schemeVersion = self._readSchemeVersion()
+        if self._schemeVersion < CURRENT_DATABASE_SCHEME_VERSION:
+            self._lastError = UPGRADE_FAILED if upgradable else UPGRADE_BACKUP_FAILED
 
         legacy = os.path.join(self.dataFolder, LEGACY_FILE_NAME)
         if os.path.exists(legacy):

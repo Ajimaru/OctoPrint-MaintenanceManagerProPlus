@@ -668,7 +668,8 @@ last minute, and up to five minutes of an idle printer's power-on time. An unrea
 The data can also be kept in an external MySQL or MariaDB database that several OctoPrint
 instances share, see [Configuration](Configuration.md#storage). While that database is
 not usable, the Maintenance tab and the navbar menu show why (not reachable, scheme
-outdated or newer, instance name in use), and a notice pops up once.
+outdated or newer, instance name in use), and a notice pops up once. The same goes for a
+local database whose [scheme upgrade](Configuration.md#scheme-upgrades) failed.
 
 ## Migrating from MaintenanceManager
 
@@ -702,6 +703,7 @@ Reports and per-part tracking, planned in the original project, are not implemen
 | MQTT shows nothing | OctoPrint-MQTT is missing or *Publish via MQTT* is off; see the status line in the MQTT tab |
 | *External database not reachable* | host, port, user or password are wrong, or the server is down; *Test Connection* on the *Storage* tab names the reason |
 | *Database scheme is outdated* | the plugin was updated: an administrator presses *Upgrade database scheme* on the *Storage* tab |
+| *Database scheme could not be upgraded* | the upgrade of the local database, or the backup before it, failed after an update of the plugin, for example on a full disk: fix what `octoprint.log` names and restart OctoPrint |
 | *Database scheme is newer than this plugin* | another instance upgraded the shared database: update the plugin on this one |
 | *Instance name in use* | another running OctoPrint has the same instance name: give this one its own on the *Storage* tab and restart |
 | Empty counters and tasks after switching the database | If you switched from local SQLite to an external database, [copy the local data](Configuration.md#copying-the-local-data) at the next start. If you switched from another external database, reconnect to the original one. The copy reads only local SQLite data. |

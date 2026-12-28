@@ -18,6 +18,8 @@ from octoprint_MaintenanceManagerProPlus.DatabaseManager import (
     STATUS_NAME_IN_USE,
     STATUS_NEWER,
     STATUS_OK,
+    STATUS_UPGRADE_FAILED,
+    UPGRADE_FAILED,
     DatabaseManager,
     DatabaseRefused,
     DatabaseUnavailable,
@@ -34,7 +36,7 @@ from tests.test_database_external import (
     external_manager,
     make_local_data,
 )
-from tests.test_database_manager import FILTER, GUIDE, TASK
+from tests.test_database_manager import FILTER, GUIDE, TASK, make_scheme_1_database
 from tests.test_job_travel_service import moonraker
 from tests.test_plugin import FakeSettings, call
 
@@ -644,6 +646,30 @@ def test_a_service_that_cannot_load_after_deleting_tries_again(
     plugin._retryServiceLoads()
 
     assert data_in_memory(plugin) == ([0, 0, 0, 0], 0)
+
+
+def test_a_failed_local_upgrade_is_told_and_blocks_no_print(
+    tmp_path, server, monkeypatch
+):
+    folder = tmp_path / "data-id-k9"
+    folder.mkdir()
+    make_scheme_1_database(folder)
+
+    def broken(self):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(DatabaseManager, "_upgradeFrom1To2", broken)
+    plugin = start_plugin(tmp_path, server, monkeypatch)
+
+    status = plugin.databaseStatusPayload()
+    assert status["external"] is False
+    assert status["status"] == STATUS_UPGRADE_FAILED
+    assert status["error"] == UPGRADE_FAILED
+    with pytest.raises(DatabaseUnavailable):
+        plugin.taskService.create({"name": "Clean", "intervalDays": 7})
+    # An unknown maintenance mode would block every print start.
+    assert plugin.maintenanceModeActive() is False
+    assert plugin._jobBlocked() is False
 
 
 def test_an_unusable_database_answers_503(tmp_path):

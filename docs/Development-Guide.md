@@ -559,7 +559,8 @@ running print. While the mode is on, print starts through OctoPrint's API answer
 `{"error": "Maintenance mode is on: loading files is blocked"}`.
 
 Database: `GET /database` (*Settings*) answers `database` (as in `GET /counters`: `external`,
-`status` — `ok`, `connecting`, `upgradeNeeded`, `newer` or `nameInUse` —, `error`,
+`status` — `ok`, `connecting`, `upgradeNeeded`, `newer`, `nameInUse` or, for the local
+database, `upgradeFailed` —, `error` (why it is not reachable or was not upgraded),
 `pluginScheme`, `databaseScheme`, `instanceName`, `host`, `name`, `fileLocation`,
 `restartRequired`, `copyRequested`, `copyResult`), `own` (number of `tasks`, `parts` and `history`
 entries of this instance in the database in use, `null` if it cannot be read), `local` (what a
@@ -603,6 +604,10 @@ downloads it. `POST /import/csv` (form fields `file`, `kind` and `mode`: `append
   newer scheme anyway.
 - `mmpp_instancemodel` holds one row per instance name with a heartbeat (server time) every
   60 seconds; a name is free when its instance signed off or was silent for 180 seconds.
+- The local file is upgraded at the start, in one transaction and after a copy of it. If
+  either fails, its state is `upgradeFailed` until the next start: readable, as an unknown
+  maintenance mode blocks every print start, but not writable, as a task marked as done
+  would start from counters that could not be loaded.
 - `DatabaseManager` raises `DatabaseUnavailable` for reads while the database is not
   usable and for writes unless its state is `ok`. A timer retries an unusable external
   database every 30 seconds; when it becomes usable, the plugin loads every service again.

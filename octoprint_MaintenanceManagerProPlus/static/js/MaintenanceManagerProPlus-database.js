@@ -94,6 +94,13 @@
             "The local database could not be read": t(
                 "The local database could not be read"
             ),
+            "The local database scheme could not be upgraded; see the OctoPrint log": t(
+                "The local database scheme could not be upgraded; see the OctoPrint log"
+            ),
+            "The backup before the scheme upgrade failed.": t(
+                "The backup before the scheme upgrade failed."
+            ),
+            "The scheme upgrade failed.": t("The scheme upgrade failed."),
             "Another running OctoPrint uses this instance name in the external database":
                 t(
                     "Another running OctoPrint uses this instance name in the external database"
@@ -156,6 +163,22 @@
                 )
             };
         }
+        if (status === "upgradeFailed") {
+            return {
+                level: "error",
+                title: t("Database scheme could not be upgraded"),
+                text: fill(
+                    t(
+                        "%(reason)s The local database still has scheme version %(database)s, this plugin needs %(plugin)s. Nothing is saved until the upgrade works, and counters may show zero; the stored data is kept. The OctoPrint log tells the cause; a restart of OctoPrint tries again."
+                    ),
+                    {
+                        reason: errorText(database.error, t),
+                        database: database.databaseScheme,
+                        plugin: database.pluginScheme
+                    }
+                ).trim()
+            };
+        }
         if (status === "newer") {
             return {
                 level: "warning",
@@ -174,9 +197,9 @@
                 title: t("Instance name in use"),
                 text: fill(
                     t(
-                        "Another running OctoPrint (%(host)s) uses the instance name %(name)s in the external database. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Storage and restart. Nothing is saved until then."
+                        "Another running OctoPrint uses the instance name %(name)s in the external database; the OctoPrint log names it. Give this instance its own name under Settings → Maintenance Manager Pro Plus → Storage and restart. Nothing is saved until then."
                     ),
-                    {name: database.instanceName, host: database.error || "?"}
+                    {name: database.instanceName}
                 )
             };
         }

@@ -245,10 +245,41 @@ test("a finished upgrade is reported and the state reloaded", async () => {
     assert.equal(view.upgradeAvailable(), false);
 });
 
+test("a failed upgrade of the local database tells what went wrong", () => {
+    const state = {
+        external: false,
+        status: "upgradeFailed",
+        databaseScheme: 22,
+        pluginScheme: 23
+    };
+    const t = (text) => "DE:" + text;
+    for (const reason of [
+        "The backup before the scheme upgrade failed.",
+        "The scheme upgrade failed."
+    ]) {
+        const failed = Object.assign({error: reason}, state);
+        const notice = database.statusNotice(failed);
+        assert.equal(notice.level, "error");
+        assert.equal(notice.title, "Database scheme could not be upgraded");
+        assert.ok(notice.text.startsWith(reason + " The local database still has"));
+        assert.match(notice.text, /scheme version 22, this plugin needs 23\./);
+        assert.equal(database.errorText(reason, t), "DE:" + reason);
+    }
+    assert.equal(database.noticeKey(state), "upgradeFailed:22");
+    assert.ok(database.statusNotice(state).text.startsWith("The local database still"));
+
+    // Only an external database is upgraded by hand.
+    const view = make({}, {});
+    view.applyStatus(state);
+    assert.equal(view.upgradeAvailable(), false);
+    assert.equal(view.notice().title, "Database scheme could not be upgraded");
+});
+
 test("known server reasons are translated, others shown as they are", () => {
     const t = (text) => "DE:" + text;
     for (const reason of [
         "The database server did not answer in time.",
+        "The local database scheme could not be upgraded; see the OctoPrint log",
         "A print is running or paused: finish or cancel it first",
         "The database in use is not reachable: try again later or restart OctoPrint first"
     ]) {
@@ -256,11 +287,17 @@ test("known server reasons are translated, others shown as they are", () => {
     }
     assert.equal(database.errorText("Something new", t), "Something new");
     assert.equal(database.errorText(null, t), "");
-    assert.match(
-        database.statusNotice({status: "nameInUse", instanceName: "K9", error: "pi:/k7"})
-            .text,
-        /OctoPrint \(pi:\/k7\) uses the instance name K9/
-    );
+});
+
+test("the notice about a name in use does not name the other instance", () => {
+    const notice = database.statusNotice({
+        status: "nameInUse",
+        instanceName: "K9",
+        error: "pi:/k7"
+    });
+    assert.match(notice.text, /^Another running OctoPrint uses the instance name K9 in/);
+    assert.match(notice.text, /the OctoPrint log names it\./);
+    assert.doesNotMatch(notice.text, /pi:|\(/);
 });
 
 test("an upgrade push updates open settings even during a refresh", async () => {

@@ -332,8 +332,9 @@ shared with other plugins such as Spool Manager Extended or Print Job History Ex
   first start makes the tables.
 - **Instance names**: a second running instance with the same name (names differing only
   in case count as the same) does not use the database. It shows *Instance name in use*
-  until the other one stops or it gets a name of its own. A stopped instance frees its name
-  at once; one that was cut off frees it after three minutes.
+  until the other one stops or it gets a name of its own; `octoprint.log` names the host and
+  the folder of the other one. A stopped instance frees its name at once; one that was cut
+  off frees it after three minutes.
 - **Not reachable**: when the database cannot be reached at the start (for example a
   MariaDB on the same Raspberry Pi that starts later), the plugin tries again every
   30 seconds and loads its data once it can. What was counted meanwhile is dropped; it is
@@ -394,8 +395,13 @@ It cannot be undone; for the database in use the download icon makes a backup fi
 ### Scheme upgrades
 
 The local file is upgraded on its own when the plugin is updated, after a
-[copy of it](#local-sqlite-database) was saved; without that copy it stays as it is, and the
-next start tries again. An external database is not, since other instances share it: after an
+[copy of it](#local-sqlite-database) was saved; without that copy it is not upgraded. If the
+copy or the upgrade fails, the instance shows *Database scheme could not be upgraded* and
+which of the two it was. The stored data is kept, but the plugin only reads it: nothing is
+saved, counters may show zero, and a maintenance mode that is on stays on. The OctoPrint log
+tells the cause, for example a full disk; a restart of OctoPrint tries again.
+
+An external database is not upgraded on its own, since other instances share it: after an
 update the instance shows *Database scheme is outdated* and saves nothing until an
 administrator presses *Upgrade database scheme* on the *Storage* tab. The browser first
 downloads an SQL dump as a backup, and the server saves one to

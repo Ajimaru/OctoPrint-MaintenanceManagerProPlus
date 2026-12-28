@@ -135,14 +135,17 @@ def test_the_external_summary_needs_a_connected_external_database(tmp_path, serv
     assert local.externalSummary() is None
 
 
-def test_a_running_instance_keeps_its_name_from_another_one(tmp_path, server):
+def test_a_running_instance_keeps_its_name_from_another_one(tmp_path, server, caplog):
     first = external_manager(tmp_path, server)
     first.initialize()
     second = external_manager(tmp_path, server, instanceId="id-other")
     second.initialize()
 
     assert second.status == STATUS_NAME_IN_USE
-    assert "host-id-k9" in second.lastError
+    # Only the log names the other instance; the state goes to every user.
+    assert "in use by host-id-k9" in caplog.text
+    assert "host-id-k9" not in str(second.info())
+    assert second.lastError is None
     with pytest.raises(DatabaseUnavailable):
         second.loadCounters()
     with pytest.raises(DatabaseUnavailable):
@@ -753,7 +756,7 @@ def test_telling_the_databases_apart_leaves_nothing_behind(tmp_path, server):
         assert keys == [PluginMetaDataModel.KEY_DATABASE_SCHEME_VERSION]
 
 
-def test_takeover_fences_old_counter_writes(tmp_path, server):
+def test_takeover_fences_old_counter_writes(tmp_path, server, caplog):
     first = external_manager(tmp_path, server)
     first.initialize()
     with first._database.connection_context():
@@ -764,10 +767,12 @@ def test_takeover_fences_old_counter_writes(tmp_path, server):
     with pytest.raises(DatabaseUnavailable):
         first.saveCounters({**VALUES, "printTime": 0})
     assert first.status == STATUS_NAME_IN_USE
+    assert "was taken by host-other" in caplog.text
+    assert first.lastError is None
     assert second.loadCounters()["printTime"] == VALUES["printTime"]
 
 
-def test_newer_heartbeat_renews_and_detects_takeover(tmp_path, server):
+def test_newer_heartbeat_renews_and_detects_takeover(tmp_path, server, caplog):
     first = external_manager(tmp_path, server)
     first.initialize()
     set_scheme_version(server, CURRENT_DATABASE_SCHEME_VERSION + 1)
@@ -782,6 +787,8 @@ def test_newer_heartbeat_renews_and_detects_takeover(tmp_path, server):
         InstanceModel.update(instanceId="other").execute()
     first._heartbeat()
     assert first.status == STATUS_NAME_IN_USE
+    assert "was taken by host-" in caplog.text
+    assert first.lastError is None
 
 
 @pytest.mark.parametrize("heartbeat", [True, False])

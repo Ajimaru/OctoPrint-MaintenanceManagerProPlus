@@ -1309,6 +1309,11 @@ class MaintenanceManagerProPlusPlugin(
     # eval g-code (comm.sending_thread)
     def sentGCodeHook(self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs):
         """G-code sent hook: count travel from the command and track fan commands."""
+        if kwargs.get("tags", ()) is None:
+            # The printer asked for this line again, and it was counted when it was sent
+            # first. Only such a line has no tags, any other one has at least an empty
+            # set.
+            return
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
         if self.fanService is not None:
             self.fanService.noteGCode(cmd)

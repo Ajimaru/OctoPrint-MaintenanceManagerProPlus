@@ -136,6 +136,10 @@ flowchart LR
   after the start may be a real one, so only a start within a minute after it goes on with
   that print. `CANCELLING` stops the clock, since the Moonraker connector reports the
   end only once the printer rests.
+- **Lines sent again:** when a serial printer asks for a line again, OctoPrint calls the
+  G-code sent hook for it once more. Such a line is told by its `tags` only: they are `None`,
+  while every other line has at least an empty set. It is skipped, as it was counted the
+  first time. Counted twice, a relative move would double and an arc would add a full circle.
 - **`G90`/`G91` and the extruder:** whether they switch it between absolute and relative as
   well depends on a serial printer's firmware and is OctoPrint's own setting
   (`feature.g90InfluencesExtruder`). It is read at the start and after every change of the

@@ -11,7 +11,7 @@ git clone https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus.git
 cd OctoPrint-MaintenanceManagerProPlus
 python -m venv .venv && source .venv/bin/activate
 pip install "OctoPrint>=2,<3" pytest pre-commit
-pip install --no-build-isolation -e .   # setup.py needs OctoPrint's setuptools
+pip install -e .
 pre-commit install               # lint and format hooks, the same ones CI runs
 
 pytest -q                        # Python unit tests
@@ -672,7 +672,7 @@ English and German are included; the interface follows OctoPrint's language sett
 
 ## Releases
 
-The version lives in `setup.py` (`plugin_version`). Pushing a tag `vX.Y.Z` that matches it
+The version lives only in `pyproject.toml`. Pushing a tag `vX.Y.Z` that matches it
 runs `release.yaml`, which builds wheel, sdist and the plugin zip and creates a draft
 release; publish it by hand. Tags with `a`, `b`, `rc` or `dev` become pre-releases.
 

@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "OctoPrint-MaintenanceManagerProPlus"
+version = "0.1.0b1"
+description = 'OctoPrint-Plugin that tracks print-time (total & on parts), axis-movements and has the ability to create "Maintenance Reports".'
+authors = [
+    {name = "Ajimaru", email = "ajimaru_gdr@pm.me"}
+]
+readme = {file = "README.md", content-type = "text/markdown"}
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+
+requires-python = ">=3.9,<3.16"
+
+# Any additional requirements besides OctoPrint should be listed here.
+# OctoPrint itself is left out on purpose: pip would upgrade a 1.x core to 2.x instead of
+# refusing the install. __plugin_check__ declines to load the plugin on 1.x.
+# reportlab 5.1.0 claims Python 3.9 but refuses to import there.
+dependencies = [
+    "peewee>=3.17,<5",
+    "openpyxl>=3.1,<4",
+    "reportlab>=4,!=5.1.0,<6",
+    # External MySQL/MariaDB database; pure Python, so no compiler on a Raspberry Pi.
+    "pymysql>=1.2.4",
+    # Needed by PyMySQL for the default authentication of MySQL 8.
+    "cryptography>=44",
+]
+
+[project.entry-points."octoprint.plugin"]
+MaintenanceManagerProPlus = "octoprint_MaintenanceManagerProPlus"
+
+[project.urls]
+Homepage = "https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = [
+    "octoprint_MaintenanceManagerProPlus",
+    "octoprint_MaintenanceManagerProPlus.*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Import the plugin from the repository, not from an installed copy.
+pythonpath = ["."]

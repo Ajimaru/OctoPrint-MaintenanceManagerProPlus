@@ -15,7 +15,7 @@ $(function () {
      *     printerStateViewModel and filesViewModel.
      */
     function MaintenanceManagerProPlusViewModel(parameters) {
-        var PLUGIN_ID = "MaintenanceManagerProPlus"; // from setup.py plugin_identifier
+        var PLUGIN_ID = "MaintenanceManagerProPlus"; // the entry point name in pyproject.toml
         var TAB_ID = "#tab_plugin_" + PLUGIN_ID;
         // Sub-tabs of the Maintenance tab.
         var SCHEDULE_TAB = "#mmpp_tab_schedule";

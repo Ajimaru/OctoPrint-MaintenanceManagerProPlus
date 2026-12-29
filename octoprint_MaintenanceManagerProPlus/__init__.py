@@ -1512,11 +1512,13 @@ class MaintenanceManagerProPlusPlugin(
 
 
 # If you want your plugin to be registered within OctoPrint under a different name than
-# what you defined in setup.py ("OctoPrint-PluginSkeleton"), you may define that here.
-# Same goes for the other metadata derived from setup.py that can be overwritten via
+# what you defined in pyproject.toml, you may define that here. Same goes for the other
+# metadata derived from pyproject.toml that can be overwritten via
 # __plugin_xyz__ control properties. See the documentation for that.
 __plugin_name__ = "MaintenanceManagerProPlus"
 
+# OctoPrint only reads the package metadata's "Author", which pyproject.toml does not set.
+__plugin_author__ = "Ajimaru, based on work of OllisGit and viktak"
 __plugin_pythoncompat__ = ">=3.9,<3.16"
 
 # OctoPrint only gates the Python version on its own. __plugin_check__ runs before the

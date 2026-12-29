@@ -77,11 +77,12 @@ In OctoPrint, open **Settings → Plugin Manager → Get More…**, paste this U
 under **… from URL**, click **Install** and restart OctoPrint:
 
 ```text
-https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases/latest/download/OctoPrint-MaintenanceManagerProPlus-latest.zip
+https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/archive/refs/heads/master.zip
 ```
 
-The link always installs the newest stable release; updates then arrive through
-OctoPrint's Software Update. Pre-releases and older versions are on the
+The link installs the newest release from the `master` branch, for now a beta. Updates
+arrive through OctoPrint's Software Update; to be offered further betas, select its
+**Pre-release** channel there. All versions are on the
 [releases page](https://github.com/Ajimaru/OctoPrint-MaintenanceManagerProPlus/releases).
 
 ## Documentation

@@ -40,6 +40,9 @@ Counted from the plugin's first start, kept across restarts and never reset auto
 | Filament changes | how often a filament changer (AMS, MMU) switched the filament on a single nozzle; on a Bambu printer without one, how often it unloaded filament |
 | Tracking start | when counting began |
 
+The travel of a serial printer is counted from the G-code OctoPrint sends to it; a line the
+printer asks for again counts once.
+
 Heaters are those of the printer profile (*Heated bed*, the number of extruders, one for a
 shared nozzle) and the chamber heater picked in the printer setup. The Bambu connector
 reports only the active nozzle and the Moonraker connector only the first extruder; with

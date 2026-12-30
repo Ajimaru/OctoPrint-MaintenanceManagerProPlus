@@ -1306,9 +1306,20 @@ class MaintenanceManagerProPlusPlugin(
         if setupService is not None:
             setupService.noteCapabilities(capabilities)
 
+    # OctoPrint's tag on the commands that start a print, ahead of the file's own lines.
+    PRINT_START_TAG = "trigger:comm.start_print"
+
     # eval g-code (comm.sending_thread)
     def sentGCodeHook(self, comm_instance, phase, cmd, cmd_type, gcode, *args, **kwargs):
         """G-code sent hook: count travel from the command and track fan commands."""
+        tags = kwargs.get("tags", ())
+        if tags is None:
+            # The printer asked for this line again, and it was counted when it was sent
+            # first. Only such a line has no tags, any other one has at least an empty
+            # set.
+            return
+        if self.PRINT_START_TAG in tags:
+            self.trackingService.notePrintBegins()
         self.trackingService.processGCodeLine(cmd)  # cmd = M110 N0, gcode = M110
         if self.fanService is not None:
             self.fanService.noteGCode(cmd)

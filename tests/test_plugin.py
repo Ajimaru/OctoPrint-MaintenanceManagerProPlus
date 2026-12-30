@@ -558,6 +558,88 @@ def test_a_trip_is_reset_and_returned(tmp_path):
     assert trips["job"] is None
 
 
+def send(plugin, *lines, tags=frozenset({"source:file"})):
+    for line in lines:
+        plugin.sentGCodeHook(None, "sent", line, None, None, subcode=None, tags=tags)
+
+
+def travel(plugin):
+    axes = plugin.trackingService.getAxisTraveling()
+    return (
+        [round(axis, 3) for axis in (axes.x, axes.y, axes.z)],
+        [round(mm, 3) for mm in plugin.trackingService.getExtrusionTraveling()],
+    )
+
+
+@pytest.mark.parametrize(
+    "start, repeated",
+    [
+        pytest.param(["M83"], ["G1 X10 E5"], id="relative extrusion"),
+        pytest.param(["G91"], ["G1 X10 Y5"], id="relative move"),
+        # from its own end it is a full circle
+        pytest.param(["G1 X10"], ["G3 X0 Y10 I-10 J0"], id="arc"),
+        pytest.param(["G90", "M82"], ["G1 X100 E9", "G1 X0 E18"], id="two lines"),
+        pytest.param(["M82"], ["G1 E100", "G92 E0"], id="reset of E"),
+    ],
+)
+def test_lines_the_printer_asks_for_again_count_once(tmp_path, start, repeated):
+    plugin = make_trip_plugin(tmp_path)
+    send(plugin, *start, *repeated)
+    counted = travel(plugin)
+
+    # OctoPrint calls the hook once more, and what tells such a line is that it has no
+    # tags, not even an empty set.
+    send(plugin, *repeated, tags=None)
+
+    assert travel(plugin) == counted
+
+
+def test_a_line_that_is_not_from_a_file_counts(tmp_path):
+    # typed into the terminal, or a move from the Control tab
+    plugin = make_trip_plugin(tmp_path)
+
+    send(plugin, "G91", "G1 X10", tags=set())
+    # no word about tags is no line without tags
+    plugin.sentGCodeHook(None, "sent", "G1 X5", None, None)
+
+    assert travel(plugin) == ([15.0, 0.0, 0.0], [0.0])
+
+
+@pytest.mark.parametrize(
+    "isReportedFirst",
+    [pytest.param(False, id="first line first"), pytest.param(True, id="event first")],
+)
+def test_the_first_tool_of_a_print_is_no_change(tmp_path, isReportedFirst):
+    plugin = make_trip_plugin(tmp_path)
+    tracking = plugin.trackingService
+    tracking.setTools(2)
+    send(plugin, "T0", "T1")
+    assert tracking.getCounters()["toolChanges"] == [0, 1]
+
+    # Usually OctoPrint has sent the first lines of the file by the time the event about
+    # the start arrives.
+    if isReportedFirst:
+        tracking.startTracking("part.gcode")
+    send(plugin, "M110 N0", tags={"trigger:comm.start_print"})
+    send(plugin, "T0")
+    if not isReportedFirst:
+        tracking.startTracking("part.gcode")
+    send(plugin, "T1", "T0", "T1")
+
+    assert tracking.getCounters()["toolChanges"] == [1, 3]
+
+
+def test_a_fan_follows_a_line_when_it_is_sent_first(tmp_path):
+    plugin = make_trip_plugin(tmp_path)
+    plugin.fanService = mock.Mock()
+
+    send(plugin, "M106 S255", "M107")
+    send(plugin, "M106 S255", "M107", tags=None)
+
+    noted = [note.args[0] for note in plugin.fanService.noteGCode.call_args_list]
+    assert noted == ["M106 S255", "M107"]
+
+
 def test_resetting_a_trip_needs_the_manage_permission(tmp_path):
     plugin = make_trip_plugin(tmp_path, canManage=False)
 

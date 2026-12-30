@@ -348,8 +348,6 @@ class TrackingService:
             )
             self.currentTrackingState = self.TRACKING_STATE_TRACKING
             self.startTime = now() if self.counts("printTime") else None
-            # A print selects its first tool itself; that is no change.
-            self.odometer.forgetTool()
             if not again:
                 self._extruded = {}
                 self.headUsage.start(self.totalDuration)
@@ -568,6 +566,15 @@ class TrackingService:
         if active is None:
             return ()
         return tuple(key for key in self._odometerKeys() if key not in active)
+
+    def notePrintBegins(self):
+        """Notes that a serial printer gets the first line of a print.
+
+        startTracking() is too late for this: when the event about the start arrives,
+        more lines are sent already.
+        """
+        # A print selects its first tool itself; that is no change.
+        self.odometer.forgetTool()
 
     def processGCodeLine(self, gcodeLine: str):
         """Count the travel and extrusion of a G-code line sent to the printer."""

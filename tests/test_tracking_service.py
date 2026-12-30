@@ -1008,9 +1008,10 @@ def test_a_print_start_makes_its_first_tool_command_no_change(make_service):
     service.setTools(2)
     for line in ("T0", "T1"):
         service.processGCodeLine(line)
+    service.notePrintBegins()
+    service.processGCodeLine("T0")
     service.startTracking()
-    for line in ("T0", "T1"):
-        service.processGCodeLine(line)
+    service.processGCodeLine("T1")
     service.stopTracking()
 
     assert service.getCounters()["toolChanges"] == [0, 2]

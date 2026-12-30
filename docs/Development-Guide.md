@@ -140,6 +140,11 @@ flowchart LR
   G-code sent hook for it once more. Such a line is told by its `tags` only: they are `None`,
   while every other line has at least an empty set. It is skipped, as it was counted the
   first time. Counted twice, a relative move would double and an arc would add a full circle.
+- **First tool of a print:** a print selects its first tool itself, which is no tool change.
+  The hook therefore calls `TrackingService.notePrintBegins` for a line tagged
+  `trigger:comm.start_print`, which OctoPrint sends ahead of the file, and the tool of the
+  print before is forgotten. `PrintStarted` is too late for that: when it is handled, the
+  first lines are sent already, usually with the first `T<n>` among them.
 - **`G90`/`G91` and the extruder:** whether they switch it between absolute and relative as
   well depends on a serial printer's firmware and is OctoPrint's own setting
   (`feature.g90InfluencesExtruder`). It is read at the start and after every change of the

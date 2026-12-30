@@ -605,6 +605,30 @@ def test_a_line_that_is_not_from_a_file_counts(tmp_path):
     assert travel(plugin) == ([15.0, 0.0, 0.0], [0.0])
 
 
+@pytest.mark.parametrize(
+    "isReportedFirst",
+    [pytest.param(False, id="first line first"), pytest.param(True, id="event first")],
+)
+def test_the_first_tool_of_a_print_is_no_change(tmp_path, isReportedFirst):
+    plugin = make_trip_plugin(tmp_path)
+    tracking = plugin.trackingService
+    tracking.setTools(2)
+    send(plugin, "T0", "T1")
+    assert tracking.getCounters()["toolChanges"] == [0, 1]
+
+    # Usually OctoPrint has sent the first lines of the file by the time the event about
+    # the start arrives.
+    if isReportedFirst:
+        tracking.startTracking("part.gcode")
+    send(plugin, "M110 N0", tags={"trigger:comm.start_print"})
+    send(plugin, "T0")
+    if not isReportedFirst:
+        tracking.startTracking("part.gcode")
+    send(plugin, "T1", "T0", "T1")
+
+    assert tracking.getCounters()["toolChanges"] == [1, 3]
+
+
 def test_a_fan_follows_a_line_when_it_is_sent_first(tmp_path):
     plugin = make_trip_plugin(tmp_path)
     plugin.fanService = mock.Mock()

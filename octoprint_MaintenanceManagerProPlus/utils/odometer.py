@@ -336,20 +336,10 @@ class Odometer:
         elif gcode == "G21":  # Units are mm
             self.scale = 1.0
         elif gcode == "G28":  # Home
-            x = self._getCodeFloat(line, "X")
-            y = self._getCodeFloat(line, "Y")
-            z = self._getCodeFloat(line, "Z")
-            origin = Vector3D(0.0, 0.0, 0.0)
-            if x is None and y is None and z is None:
-                self.pos = origin
-            else:
-                self.pos = Vector3D(self.pos)
-                if x is not None:
-                    self.pos.x = origin.x
-                if y is not None:
-                    self.pos.y = origin.y
-                if z is not None:
-                    self.pos.z = origin.z
+            # The axes named, with or without a number ("G28 Z", "G28 X0 Y0"), or all.
+            self.pos = Vector3D(self.pos)
+            for axis in [axis for axis in "XYZ" if axis in line] or "XYZ":
+                setattr(self.pos, axis.lower(), 0.0)
         elif gcode == "G90":  # Absolute position
             self.relativeMode = False
             if self.g90_extruder:

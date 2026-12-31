@@ -2221,7 +2221,8 @@ $(function () {
         /**
          * Return the HTML of a build plate mismatch warning.
          *
-         * @param {Object} mismatch - What the print asks for.
+         * @param {Object} mismatch - What the print asks for; without expected no
+         *     plate fits it.
          * @returns {string} HTML.
          */
         self._plateMismatchHtml = function (mismatch) {
@@ -2245,6 +2246,34 @@ $(function () {
                     return _.escape(self._plateTitle(plate));
                 })
                 .join(", ");
+            if (!mismatch.expected) {
+                // A mark may also name a part, so only the slicer's type gets the hint.
+                var hint = mismatch.bedType
+                    ? "<p>" +
+                      _.escape(
+                          gettext(
+                              "If one of them does fit, add the plate type to that part; a plate that is missing can be added as a new part."
+                          )
+                      ) +
+                      "</p>"
+                    : "";
+                return (
+                    "<p>" +
+                    _.sprintf(
+                        gettext(
+                            "%(file)s was sliced for %(asked)s, but none of your build plates fits. Installed: %(installed)s."
+                        ),
+                        {
+                            file:
+                                "<strong>" + _.escape(mismatch.path || "") + "</strong>",
+                            asked: "<strong>" + asked.join(", ") + "</strong>",
+                            installed: installed || _.escape(gettext("no build plate"))
+                        }
+                    ) +
+                    "</p>" +
+                    hint
+                );
+            }
             return (
                 "<p>" +
                 _.sprintf(
@@ -2304,7 +2333,9 @@ $(function () {
             }
             self._plateNoticeKey = key;
             self.plateNotice = new PNotify({
-                title: gettext("Other build plate expected"),
+                title: mismatch.expected
+                    ? gettext("Other build plate expected")
+                    : gettext("No build plate fits the print"),
                 text: self._plateMismatchHtml(mismatch),
                 type: "error",
                 addclass: "mmpp-alert-notice",

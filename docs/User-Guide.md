@@ -480,15 +480,19 @@ What happens then is set in the [settings](Configuration.md#build-plate):
 - **Warn** (the default): a lasting browser notice says which plate the file asks for and
   which is installed. It stays, also after a reload, until that plate is installed (Parts
   sub-tab), a later print matches, or a user with the manage permission clicks *Ignore*.
+  It also appears when none of your plates fits the file, for example a print sliced for
+  the *Cool Plate* when no part has that plate type. Add the type to the installed plate
+  if it does fit, and the notice goes.
 - **Swap automatically**: the plate the file asks for is installed from stock at the old
   plate's place (else the bed), the old plate goes to stock, both
   as of the print's start, so the print already counts for the
-  new plate. Tasks stay with their plates. If the swap is not possible, it warns instead.
+  new plate. Tasks stay with their plates. If the swap is not possible, or none of your
+  plates fits, it warns instead.
 - **Off**: the print file is not read.
 
-Nothing happens when no part is a build plate, when the file asks for no plate, or when
-several plates fit and none of them is installed; the settings show what the last print
-asked for.
+Nothing happens when no build plate is in stock or installed, when the file asks for no
+plate, or when several plates fit and none of them is installed; the settings show what the
+last print asked for.
 
 The file is read where the plugin has it anyway: from OctoPrint's storage on a serial
 printer, from the upload for prints from its SD card, and from the file fetched for the

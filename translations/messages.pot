@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: i18n@octoprint.org\n"
-"POT-Creation-Date: 2026-12-31 18:10+0100\n"
+"POT-Creation-Date: 2026-12-31 19:01+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -292,7 +292,7 @@ msgid "Do you really want to delete it?"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-database.js:742
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3439
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3470
 msgid "Keep data"
 msgstr ""
 
@@ -412,7 +412,7 @@ msgstr ""
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-guides.js:448
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-parts.js:1400
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:1570
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3312
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3343
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:266
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:267
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:248
@@ -681,7 +681,7 @@ msgstr ""
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:785
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:117
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:310
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3255
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3286
 msgid "Air filter"
 msgstr ""
 
@@ -901,7 +901,7 @@ msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:668
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:104
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3242
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3273
 msgid "Chamber heater"
 msgstr ""
 
@@ -1011,13 +1011,13 @@ msgid "never"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1030
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2231
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2232
 #, python-format
 msgid "plate type %(type)s"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus-setup.js:1033
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2238
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2239
 #, python-format
 msgid "mark %(mark)s"
 msgstr ""
@@ -1152,96 +1152,96 @@ msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:99
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:127
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3237
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3268
 msgid "Print time"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:100
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3238
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3269
 msgid "Power-on time"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:101
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:128
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3239
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3270
 msgid "Prints"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:102
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3240
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3271
 msgid "Bed heater"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:103
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3241
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3272
 msgid "Hotend heater"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:105
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3243
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3274
 msgid "Part cooling fan"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:106
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3244
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3275
 msgid "Hotend fan"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:107
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3245
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3276
 msgid "Auxiliary fan"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:108
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3246
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3277
 msgid "Chamber fan"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:109
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3247
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3278
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:346
 msgid "Fan"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:110
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3248
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3279
 msgid "X axis"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:111
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3249
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3280
 msgid "Y axis"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:112
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3250
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3281
 msgid "Z axis"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:113
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3251
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3282
 msgid "Motor"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:114
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3252
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3283
 msgid "Extruder"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:115
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:133
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3253
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3284
 msgid "Tool changes"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:116
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:134
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3254
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3285
 msgid "Filament changes"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:118
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3256
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3287
 msgid "Deleted air filter"
 msgstr ""
 
@@ -1429,7 +1429,7 @@ msgid "Copy of the local data"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:441
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2747
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2778
 msgid "Turn off"
 msgstr ""
 
@@ -1454,7 +1454,7 @@ msgid "The file \"%(file)s\" is loaded for printing."
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:497
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3126
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3157
 msgid "Maintenance mode stays off"
 msgstr ""
 
@@ -1469,9 +1469,9 @@ msgid "Unload it and turn the maintenance mode on?"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:520
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2746
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2784
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2826
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2777
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2815
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2857
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_settings.jinja2:404
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:939
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1187
@@ -1487,8 +1487,8 @@ msgid "Unload and turn on"
 msgstr ""
 
 #: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:559
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3098
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3113
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3129
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3144
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:14
 msgid ""
 "Loading files and print starts are blocked: maintenance mode status is "
@@ -1804,219 +1804,237 @@ msgstr ""
 msgid "One-time: completed once it is done"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2251
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2254
+msgid ""
+"If one of them does fit, add the plate type to that part; a plate that is"
+" missing can be added as a new part."
+msgstr ""
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2263
+#, python-format
+msgid ""
+"%(file)s was sliced for %(asked)s, but none of your build plates fits. "
+"Installed: %(installed)s."
+msgstr ""
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2270
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2290
+msgid "no build plate"
+msgstr ""
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2280
 #, python-format
 msgid "%(file)s was sliced for %(plate)s (%(asked)s). Installed: %(installed)s."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2261
-msgid "no build plate"
-msgstr ""
-
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2288
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2317
 msgid "Open parts"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2297
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2326
 msgid "Ignore"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2307
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2337
 msgid "Other build plate expected"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2340
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2338
+msgid "No build plate fits the print"
+msgstr ""
+
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2371
 msgid "Build plate swapped"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2343
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2374
 #, python-format
 msgid "%(plate)s is installed for the print; %(out)s went to stock."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2346
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2377
 #, python-format
 msgid "%(plate)s is installed for the print."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2379
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2410
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:64
 msgid "Tracking since"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2392
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2423
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:4
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:5
 msgid "Maintenance counters"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2528
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2559
 msgid "due"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2538
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2569
 msgid "due soon"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2556
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2587
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:33
 msgid "Task list"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2564
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2595
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_tab.jinja2:1052
 msgid "Close"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2583
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2817
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2614
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2848
 msgid "Maintenance due"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2584
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2615
 msgid "Maintenance due soon"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2726
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2764
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2757
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2795
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:10
 #: octoprint_MaintenanceManagerProPlus/templates/MaintenanceManagerProPlus_navbar.jinja2:28
 msgid "Maintenance mode is on"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2728
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2759
 msgid "The printer is being serviced, so no file can be loaded."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2741
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2772
 msgid "Turn the maintenance mode off? Then load the file again."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2765
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2796
 msgid "The printer is being serviced, so print starts are blocked."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2782
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2813
 msgid "Turn the maintenance mode off and print?"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2785
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2816
 msgid "Turn off and print"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2820
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2851
 msgid "These maintenance tasks are due:"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2824
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2855
 msgid "Start the print anyway?"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2827
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2858
 msgid "Print anyway"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2862
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:2893
 msgid "Print started with maintenance due"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3095
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3126
 msgid "Print start blocked"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3101
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3132
 msgid "A print was not started: the maintenance mode is on."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3110
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3141
 msgid "File not loaded"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3116
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3147
 msgid "A file was not loaded: the maintenance mode is on."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3133
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3164
 msgid "Print started in maintenance mode"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3135
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3166
 msgid ""
 "A print was started on the printer itself while the maintenance mode is "
 "on."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3195
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3226
 msgid "counters"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3196
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3227
 msgid "task states, always retained"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3199
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3230
 msgid "alerts, never retained; switched in the Alerts tab"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3205
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3236
 msgid "online / offline, always retained"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3209
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3240
 msgid "subscribed: ON or OFF switches an air filter run by hand (+ is its id)"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3215
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3246
 msgid "subscribed: ON or OFF switches the maintenance mode"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3310
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3341
 msgid "Delete air filter"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3335
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3366
 msgid "The request failed."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3432
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3463
 msgid "The data of other printers stays as it is."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3436
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3440
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3467
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3471
 msgid "Replace data"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3437
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3468
 msgid "A backup is made first."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3438
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3469
 msgid "Do you really want to replace it?"
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3457
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3488
 #, python-format
 msgid ""
 "All %(count)s task(s) of this printer are deleted and replaced by those "
 "in %(file)s. The task history stays as it is."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3460
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3491
 #, python-format
 msgid ""
 "All %(count)s part(s) of this printer are deleted and replaced by those "
 "in %(file)s."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3463
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3494
 #, python-format
 msgid ""
 "All %(count)s entries in the task history of this printer are deleted and"
 " replaced by those in %(file)s."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3473
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3504
 #, python-format
 msgid ""
 "All data of this printer is deleted and replaced by that in %(file)s: "
@@ -2024,17 +2042,17 @@ msgid ""
 "history, and all counters, guides and air filters."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3504
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3535
 #, python-format
 msgid "%(count)s row(s) were imported."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3510
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3541
 #, python-format
 msgid "%(count)s were already there."
 msgstr ""
 
-#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3525
+#: octoprint_MaintenanceManagerProPlus/static/js/MaintenanceManagerProPlus.js:3556
 #, python-format
 msgid ""
 "The data was replaced: %(tasks)s task(s), %(parts)s part(s), %(history)s "

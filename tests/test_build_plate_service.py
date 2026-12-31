@@ -193,6 +193,85 @@ def test_a_matching_print_clears_an_old_warning(setup, tracking, tmp_path):
     assert plates.payload()["lastDetected"]["status"] == "match"
 
 
+@pytest.mark.parametrize("mode", ["warn", "swap"])
+def test_a_print_no_plate_fits_warns(
+    setup, tracking, plugin, settings, tmp_path, make, mode
+):
+    settings["buildPlateMode"] = mode
+    plates, parts = setup
+
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+
+    mismatch = plates.payload()["mismatch"]
+    assert mismatch["status"] == "unknown"
+    assert mismatch["expected"] is None
+    assert mismatch["bedType"] == "Cool Plate"
+    assert mismatch["installed"] == [{"id": 1, "name": "Smooth PEI"}]
+    assert messages(plugin, "buildPlate")[-1]["mismatch"] == mismatch
+    assert messages(plugin, "buildPlateSwapped") == []
+    assert parts.get(1)["status"] == "installed"
+    restarted, _ = make()
+    assert restarted.payload()["mismatch"] == mismatch
+    assert plates.dismiss() is True
+    assert plates.payload()["mismatch"] is None
+
+
+def test_without_build_plates_no_print_warns(make, tracking, tmp_path):
+    plates, parts = make()
+    parts.create({"name": "Bed heater", "place": "bed"})
+
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+
+    assert plates.payload()["lastDetected"]["status"] == "none"
+    assert plates.payload()["mismatch"] is None
+
+
+def test_the_warning_goes_once_the_installed_plate_has_the_type(
+    setup, tracking, plugin, tmp_path
+):
+    plates, parts = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+    # A change that solves nothing leaves the warning alone.
+    sent = len(messages(plugin, "buildPlate"))
+    parts.update(3, {"name": "Satin", "bedTypes": ["Satin"]})
+    plates.partsChanged()
+    assert plates.payload()["mismatch"]["expected"] is None
+    assert len(messages(plugin, "buildPlate")) == sent
+
+    parts.update(1, {"name": "Smooth PEI", "bedTypes": ["High Temp Plate", "Cool Plate"]})
+    plates.partsChanged()
+
+    assert plates.payload()["mismatch"] is None
+    assert messages(plugin, "buildPlate")[-1]["mismatch"] is None
+
+
+def test_the_warning_stays_while_the_parts_are_not_loaded(setup, tracking, tmp_path):
+    plates, parts = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+
+    # The external database is not reachable yet after a restart.
+    with mock.patch.multiple(parts, loaded=False, _parts={}):
+        plates.partsChanged()
+
+    assert plates.payload()["mismatch"]["bedType"] == "Cool Plate"
+
+
+def test_a_new_plate_in_stock_that_fits_is_the_expected_one(setup, tracking, tmp_path):
+    plates, parts = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+
+    parts.create({"name": "Cold", "bedTypes": ["Cool Plate"]})
+    plates.partsChanged()
+
+    mismatch = plates.payload()["mismatch"]
+    assert mismatch["status"] == "mismatch"
+    assert mismatch["partId"] == 4
+    assert mismatch["expected"] == {"id": 4, "name": "Cold"}
+    parts.install(4, {"place": "bed", "replaces": 1, "replacedTo": "stock"})
+    plates.partsChanged()
+    assert plates.payload()["mismatch"] is None
+
+
 def test_swap_mode_installs_the_plate_for_the_print(
     setup, tracking, plugin, settings, tmp_path
 ):
@@ -352,6 +431,17 @@ def test_the_warning_goes_with_the_plate_an_import_does_not_bring(
     assert plates.payload()["mismatch"] is None
     assert plates.payload()["lastDetected"]["partId"] is None
     plates.partsChanged()
+
+
+def test_a_warning_without_a_fitting_plate_outlasts_an_import(setup, tracking, tmp_path):
+    plates, _ = setup
+    start(plates, tracking, gcode(tmp_path, "; curr_bed_type = Cool Plate"))
+
+    plates.remap({"part": {1: 5}})
+
+    mismatch = plates.payload()["mismatch"]
+    assert mismatch["expected"] is None
+    assert mismatch["installed"] == [{"id": 5, "name": "Smooth PEI"}]
 
 
 def test_a_damaged_state_file_starts_empty(tmp_path, make):

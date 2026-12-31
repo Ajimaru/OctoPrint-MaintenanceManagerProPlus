@@ -4,7 +4,8 @@ The plate comes from the print file (utils/slicerplate.py). Files that OctoPrint
 streams itself are read here; the files of Bambu, Moonraker and SD card prints
 reach this service through JobTravelService, which fetches them anyway. When the
 file asks for another plate than the installed one, the browsers get a lasting
-warning, or the plate is swapped for the print (setting buildPlateMode).
+warning, or the plate is swapped for the print (setting buildPlateMode). When no
+plate fits the file, there is nothing to swap and both modes warn.
 """
 
 import json
@@ -18,6 +19,7 @@ from octoprint_MaintenanceManagerProPlus.utils.buildplate import (
     MODE_OFF,
     MODE_SWAP,
     STATUS_MISMATCH,
+    STATUS_UNKNOWN,
     cleanMode,
     installedPlates,
 )
@@ -184,6 +186,8 @@ class BuildPlateService:
                 swapped = self._swap(result["partId"], baseline, startedAt)
             if swapped is None:
                 mismatch = self._mismatch(detected, parts)
+        elif result["status"] == STATUS_UNKNOWN:
+            mismatch = self._mismatch(detected, parts)
         with self._lock:
             self._state["lastDetected"] = detected
             self._state["mismatch"] = mismatch
@@ -205,11 +209,15 @@ class BuildPlateService:
 
     @staticmethod
     def _mismatch(detected, parts):
-        byId = {part["id"]: part for part in parts}
-        expected = byId.get(detected["partId"]) or {}
+        """The open warning; expected is None when no plate fits the file."""
+        expected = None
+        if detected["partId"] is not None:
+            byId = {part["id"]: part for part in parts}
+            part = byId.get(detected["partId"]) or {}
+            expected = {"id": detected["partId"], "name": part.get("name")}
         return {
             **detected,
-            "expected": {"id": detected["partId"], "name": expected.get("name")},
+            "expected": expected,
             "installed": [
                 {"id": part["id"], "name": part["name"]}
                 for part in installedPlates(parts)
@@ -219,19 +227,32 @@ class BuildPlateService:
     # ~~ changes
 
     def partsChanged(self):
-        """Drops the warning once the plate it asks for is installed."""
+        """Drops the warning once the plate it asks for is installed. When no plate
+        fitted, the parts are compared again: one may have the plate type now."""
         with self._lock:
             mismatch = self._state["mismatch"]
         if mismatch is None:
             return
-        part = self._parts.get(mismatch["expected"]["id"])
-        # A deleted plate cannot be installed any more.
-        if part is not None and part["status"] != INSTALLED:
-            return
+        changed = None
+        if mismatch["expected"] is None:
+            # Without the database there are no parts to compare with yet.
+            if not self._parts.loaded:
+                return
+            parts = self._parts.records()
+            result = buildplate.match(mismatch, parts)
+            if result["status"] == STATUS_UNKNOWN:
+                return
+            if result["status"] == STATUS_MISMATCH:
+                changed = self._mismatch({**mismatch, **result}, parts)
+        else:
+            part = self._parts.get(mismatch["expected"]["id"])
+            # A deleted plate cannot be installed any more.
+            if part is not None and part["status"] != INSTALLED:
+                return
         with self._lock:
             if self._state["mismatch"] is not mismatch:
                 return
-            self._state["mismatch"] = None
+            self._state["mismatch"] = changed
         self._save()
         self._push()
 
@@ -251,8 +272,8 @@ class BuildPlateService:
         utils/dbcopy.copyInstance(). A warning for a plate that is gone is dropped."""
         with self._lock:
             state = dbcopy.remapBuildPlate(self._state, maps)
-            mismatch = state["mismatch"]
-            if mismatch is not None and mismatch["expected"]["id"] is None:
+            expected = (state["mismatch"] or {}).get("expected")
+            if expected is not None and expected["id"] is None:
                 state["mismatch"] = None
             self._state = state
         self._save()

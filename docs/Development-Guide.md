@@ -56,6 +56,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/PrinterSetupService.py` | Printer detection, parts and counters, overrides. |
 | `services/FanService.py` | Fan run times from G-code (sent, or in the file of a serial SD print), Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
 | `services/FilamentService.py` | Filament changes a Bambu printer without a filament changer reports: its unloading stage. |
+| `services/ToolChangeService.py` | Tool changes of a Klipper printer that counts the pickups of its tool heads itself, read with the fan query. |
 | `services/ChamberHeaterService.py` | On-time of a chamber heater OctoPrint's temperatures do not carry: a Klipper heater by name or a Panda Breath via OctoPrint-PandaBreath's messages. |
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points; hands the fan commands of SD prints to `FanService`. |
@@ -101,6 +102,8 @@ flowchart LR
     temps --> filters
     plugins["Plugin messages<br/>OctoPrint-PandaBreath"] --> filters
     filters -->|"1 s tick"| tracking
+    fans --> pickups["ToolChangeService"]
+    pickups --> tracking
     fans --> chamber["ChamberHeaterService"]
     plugins --> chamber
     temps --> chamber
@@ -179,6 +182,17 @@ flowchart LR
   counts each time the connector's `stage_id` turns to unloading instead, and the counter
   belongs to the tool head, with several heads to the whole printer. The snapshot's
   `filamentChangesCounted` tells whether the printer setup counts them at all.
+- **Tool changes the printer counts itself:** some firmware keeps `switch_count` in
+  Klipper's `extruder`, `extruder1`, … objects. It goes up with every pickup, whatever asked
+  for it, and survives restarts. The field is read on every Klipper printer with several
+  tool heads; the printer counts itself as long as its last answer had such numbers
+  (`ToolChangeService.isCounting`), whatever its model. `ToolChangeService` books what they
+  went up by since the last reading; the first reading of a printer and a number that went
+  back are only a new start. The last numbers are kept in memory with the printer's address,
+  not with the connection, so a lost connection costs nothing. `JobTravelService` leaves the
+  tool changes of the print file out while the printer counts, or they would count twice.
+  Without the numbers the print file counts them. `PrinterSetupService.payload` hands this on
+  as the fact `toolChangeCounter`, for the note `printerCounter`.
 - **Power-on time** (database scheme 22): `powerOnTime` in `mmpp_countersmodel` adds up the
   time between two ticks at which `printer.is_operational()` was true
   (`TrackingService.processConnection`). While no print runs the snapshot follows in steps

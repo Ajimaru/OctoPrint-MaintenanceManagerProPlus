@@ -5,7 +5,9 @@ to the point the printer has reached: Klipper's byte position, Bambu's layer. A
 serial printer printing from its SD card reports its byte position too; its file
 cannot be fetched, so the support points kept from the upload stand in for it. The
 fan commands of such a file go to FanService, as OctoPrint does not send them.
-Moves sent by hand (jog, terminal) are not counted on Bambu and Moonraker.
+Moves sent by hand (jog, terminal) are not counted on Bambu and Moonraker. The tool
+changes in the file are left out where the printer counts them itself, see
+ToolChangeService.
 """
 
 import logging
@@ -101,6 +103,7 @@ class JobTravelService:
         sdUploads=None,
         buildPlates=None,
         fans=None,
+        toolChanges=None,
     ):
         self._plugin = plugin
         # BuildPlateService: reads the plate the print asks for from the same file.
@@ -110,6 +113,8 @@ class JobTravelService:
         self._sdUploads = sdUploads
         # FanService: takes the fan commands of SD card prints.
         self._fans = fans
+        # ToolChangeService: whether the printer counts its tool changes itself.
+        self._toolChanges = toolChanges
         self._folder = folder
         self._logger = logger or logging.getLogger(__name__)
         self._clock = clock or time.monotonic
@@ -233,12 +238,21 @@ class JobTravelService:
         else:
             cursor.advanceTo(self._target(job, job.marks))
         x, y, z, extrusion, toolChanges, filamentChanges, motors = cursor.take()
+        if self._printerCountsChanges(job):
+            toolChanges = ()
         if x or y or z or any(extrusion) or any(toolChanges) or filamentChanges or motors:
             self._trackingService.addTravel(
                 x, y, z, extrusion, toolChanges, filamentChanges, motors
             )
         if job.connector == SD_CARD:
             self._followFans(job)
+
+    def _printerCountsChanges(self, job):
+        """Whether the job's printer counts its tool changes itself; its number has those
+        in the file as well."""
+        return self._toolChanges is not None and self._toolChanges.isCounting(
+            job.connection
+        )
 
     def _followFans(self, job):
         """Hands on the fan commands the printer has passed in the file on its card."""

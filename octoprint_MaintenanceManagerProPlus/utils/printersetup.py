@@ -64,6 +64,8 @@ NOTE_PRINT_FILE = "printFile"
 NOTE_SD_UPLOAD = "sdUpload"
 # Note on the filament changes of a printer without a filament changer: it reports them.
 NOTE_FILAMENT_UNLOADED = "filamentUnloaded"
+# Note on the tool changes of a printer that counts them itself.
+NOTE_PRINTER_COUNTER = "printerCounter"
 # Note on an air filter whose source this printer does not offer (now).
 NOTE_SOURCE_MISSING = "sourceMissing"
 
@@ -715,6 +717,8 @@ def counterNote(key, connector, facts=None):
     """What to know about where the counter comes from on this connection, or None."""
     if not isGcodeCounter(key) and not _isSerialFanCounter(key, connector):
         return None
+    if key.startswith(TOOL_CHANGES_PREFIX) and (facts or {}).get("toolChangeCounter"):
+        return NOTE_PRINTER_COUNTER
     if connector in FILE_CONNECTORS:
         return NOTE_PRINT_FILE
     # Shown unless the firmware reports that it has no SD card.

@@ -21,13 +21,23 @@ class PrinterSetupService:
     # Seconds to wait for the printer's own air filter counter in the settings dialog.
     PURIFIER_TIMEOUT = 3.0
 
-    def __init__(self, plugin, database, logger=None, sleep=time.sleep, filters=None):
+    def __init__(
+        self,
+        plugin,
+        database,
+        logger=None,
+        sleep=time.sleep,
+        filters=None,
+        countsToolChanges=None,
+    ):
         self._plugin = plugin
         self._database = database
         self._logger = logger or logging.getLogger(__name__)
         self._sleep = sleep
         # Returns the air filters; their counters belong to the setup.
         self._filters = filters or (lambda: [])
+        # Whether the printer of a connection counts its tool changes itself.
+        self._countsToolChanges = countsToolChanges or (lambda connection: False)
         # Guards the facts and the active counters.
         self._lock = threading.RLock()
         self._facts = {}
@@ -462,6 +472,8 @@ class PrinterSetupService:
         with self._lock:
             detectedAt = self._detectedAt
         connection = getattr(self._plugin._printer, "current_connection", None)
+        # Seen while the printer is read, not in what it tells at the connect.
+        facts["toolChangeCounter"] = self._countsToolChanges(connection)
         extruder = profile.get("extruder") or {}
         return {
             "connected": connection is not None,

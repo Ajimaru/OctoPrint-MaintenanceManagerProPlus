@@ -566,7 +566,8 @@ Build plates: `GET /buildplate` (logged-in users) answers `buildPlate`: `mode`
 (`off`, `warn`, `swap`), `slicerType`, `installed` (the installed plates: `id`, `name`,
 `bedTypes`), `lastDetected` (as the report's `buildPlate`, with `startedAt`, `path`,
 `installedIds` and `conflict`), `mismatch` (the open warning: `lastDetected` plus
-`expected` and `installed` with `id` and `name`, else `null`) and `knownBedTypes`.
+`expected` and `installed` with `id` and `name`, else `null`; `expected` is `null` with the
+status `unknown`, when no plate fits the file) and `knownBedTypes`.
 `POST /buildplate/dismiss` (*Manage maintenance*) closes the warning for everyone. `GET
 /printersetup` carries the same `buildPlate`.
 

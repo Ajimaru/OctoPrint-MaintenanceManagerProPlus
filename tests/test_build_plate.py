@@ -89,6 +89,14 @@ def test_retired_plates_do_not_count():
     assert result["status"] == "unknown"
 
 
+def test_with_only_retired_plates_there_is_none_to_go_by():
+    retired = {**TEXTURED, "status": "retired"}
+
+    result = buildplate.match(info("Cool Plate"), [HEATER, retired])
+
+    assert result["status"] == "none"
+
+
 def test_a_plate_counts_wherever_it_is_installed():
     # A printer without a heated bed has its plate at the whole printer.
     printer = {**SATIN, "status": "installed", "place": "printer"}

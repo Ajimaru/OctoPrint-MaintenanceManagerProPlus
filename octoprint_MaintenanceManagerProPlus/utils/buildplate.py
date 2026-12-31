@@ -22,7 +22,7 @@ MODES = (MODE_OFF, MODE_WARN, MODE_SWAP)
 DEFAULT_MODE = MODE_WARN
 
 # Results of match().
-STATUS_NONE = "none"  # nothing to go by, or no part is a plate
+STATUS_NONE = "none"  # nothing to go by, or no plate in stock or installed
 STATUS_UNKNOWN = "unknown"  # no plate fits the file
 STATUS_AMBIGUOUS = "ambiguous"  # several plates fit, none is installed
 STATUS_MATCH = "match"  # an installed plate fits
@@ -119,7 +119,7 @@ def match(info, parts):
     else:
         candidates = named
     if not candidates:
-        if any(isPlate(part) for part in parts or ()):
+        if any(isPlate(part) for part in eligible):
             result["status"] = STATUS_UNKNOWN
         return result
     for part in candidates:

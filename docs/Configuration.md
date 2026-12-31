@@ -77,7 +77,7 @@ nothing is counted until it is there again.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Detection | Warn until the plate is swapped | *Off* does not read the print file; *Warn* shows a lasting browser notice when the file asks for another plate than the installed one; *Swap automatically* installs that plate for the print |
+| Detection | Warn until the plate is swapped | *Off* does not read the print file; *Warn* shows a lasting browser notice when the file asks for another plate than the installed one, or for one none of your plates fits; *Swap automatically* installs that plate for the print |
 | Use the plate type of the slicer | on | takes the plate type OrcaSlicer and Bambu Studio write; off, only the mark `mmpp_plate` counts |
 
 Below the settings the tab shows the installed plates and what the last print

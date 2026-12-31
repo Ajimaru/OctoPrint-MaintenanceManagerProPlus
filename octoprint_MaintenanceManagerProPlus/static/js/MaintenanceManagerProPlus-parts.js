@@ -77,15 +77,43 @@
             });
     }
 
+    /** Whether two parts have the same name, upper and lower case being equal. */
+    function isNamesake(a, b) {
+        return String(a.name || "").toLowerCase() === String(b.name || "").toLowerCase();
+    }
+
+    /**
+     * The parts in stock that can take the place of a part, its namesakes first. A
+     * build plate is replaced by a plate only and no other part by one; what else a
+     * part is, is not known.
+     *
+     * @param {Object[]} parts - Parts as sent by the server.
+     * @param {?Object} out - Part taken out; without one every part in stock.
+     * @returns {Object[]} Parts in stock.
+     */
+    function sparesFor(parts, out) {
+        var stock = (parts || []).filter(function (part) {
+            return part.status === STOCK && (!out || isPlate(part) === isPlate(out));
+        });
+        if (!out) {
+            return stock;
+        }
+        return stock
+            .filter(function (part) {
+                return isNamesake(part, out);
+            })
+            .concat(
+                stock.filter(function (part) {
+                    return !isNamesake(part, out);
+                })
+            );
+    }
+
     /** What replaces it: a part in stock, or a new part named like the old one. */
     function swapInOptions(parts, out, format, t, labels) {
-        var options = (parts || [])
-            .filter(function (part) {
-                return part.status === STOCK;
-            })
-            .map(function (part) {
-                return {value: part.id, text: format.stockTitle(part, labels)};
-            });
+        var options = sparesFor(parts, out).map(function (part) {
+            return {value: part.id, text: format.stockTitle(part, labels)};
+        });
         if (out) {
             options.push({
                 value: NEW_PART,
@@ -95,16 +123,16 @@
         return options;
     }
 
+    /** The spare named like the old part, or null: no other one is assumed to fit. */
+    function namesakeSpare(parts, out) {
+        var first = out ? sparesFor(parts, out)[0] : null;
+        return first && isNamesake(first, out) ? first.id : null;
+    }
+
     /** A spare named like the old part comes first, else a new part. */
     function defaultSwapIn(parts, out) {
-        if (!out) {
-            return NEW_PART;
-        }
-        var name = String(out.name || "").toLowerCase();
-        var same = (parts || []).filter(function (part) {
-            return part.status === STOCK && String(part.name).toLowerCase() === name;
-        })[0];
-        return same ? same.id : NEW_PART;
+        var same = namesakeSpare(parts, out);
+        return same === null ? NEW_PART : same;
     }
 
     /**
@@ -1143,14 +1171,14 @@
             );
         });
         self.install.spareOptions = ko.pureComputed(function () {
-            return self
-                .parts()
-                .filter(function (part) {
-                    return part.status === STOCK;
-                })
-                .map(function (part) {
-                    return {value: part.id, text: format.stockTitle(part, labels())};
-                });
+            // Only the spares that fit the part being replaced.
+            var out = self.install.pickPart() ? self.find(self.install.replaces()) : null;
+            var spares = sparesFor(self.parts(), out).map(function (part) {
+                return {value: part.id, text: format.stockTitle(part, labels())};
+            });
+            return out && spares.length
+                ? [{value: null, text: t("Pick a spare part")}].concat(spares)
+                : spares;
         });
         self.install.replaceOptions = ko.pureComputed(function () {
             var place = self.install.place();
@@ -1234,19 +1262,7 @@
         /** Replaces an installed part with a spare from stock. */
         self.showReplace = function (row) {
             var part = row.part || row;
-            var spares = self.install.spareOptions();
-            var same = self.parts().filter(function (spare) {
-                return (
-                    spare.status === STOCK &&
-                    String(spare.name).toLowerCase() === String(part.name).toLowerCase()
-                );
-            })[0];
-            openInstall(
-                same ? same.id : spares.length ? spares[0].value : null,
-                part.place,
-                part.id,
-                true
-            );
+            openInstall(namesakeSpare(self.parts(), part), part.place, part.id, true);
         };
 
         /**
@@ -1282,7 +1298,11 @@
          */
         self.saveInstall = function () {
             if (self.install.partId() === null) {
-                self.install.errors([t("Add a spare part first.")]);
+                self.install.errors([
+                    self.install.spareOptions().length
+                        ? t("Pick a spare part")
+                        : t("Add a spare part first.")
+                ]);
                 return null;
             }
             if (hasBadDate(self.install, self.INSTALL)) {

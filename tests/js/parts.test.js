@@ -801,6 +801,82 @@ test("the done dialog offers the part the task counts on first", () => {
     assert.equal(partsModule.defaultSwapIn(PARTS, PARTS[3]), "new");
 });
 
+// An installed plate and nozzle, and in stock a nozzle entered before the plates.
+const plate = (id, name, status) => ({
+    id,
+    name,
+    ref: "",
+    status,
+    place: status === "installed" ? "bed" : null,
+    bedTypes: ["Textured PEI Plate"],
+    metrics: []
+});
+const MIXED = [
+    plate(7, "Build Plate", "installed"),
+    {id: 8, name: "Nozzle 0.6", ref: "", status: "stock", bedTypes: [], metrics: []},
+    {
+        id: 9,
+        name: "Nozzle 0.4",
+        ref: "",
+        status: "installed",
+        place: "tool0",
+        bedTypes: [],
+        metrics: []
+    },
+    plate(10, "Glass Plate", "stock")
+];
+
+test("a build plate is only replaced by a plate, another part never by one", () => {
+    const values = (parts, out) =>
+        partsModule.swapInOptions(parts, out, format, t).map((option) => option.value);
+
+    assert.deepEqual(values(MIXED, MIXED[0]), [10, "new"]);
+    assert.deepEqual(values(MIXED, MIXED[2]), [8, "new"]);
+    assert.deepEqual(values(MIXED.slice(0, 3), MIXED[0]), ["new"]);
+    // Neither is named like the old part, so nothing is assumed.
+    assert.equal(partsModule.defaultSwapIn(MIXED, MIXED[0]), "new");
+    assert.equal(partsModule.defaultSwapIn(MIXED, MIXED[2]), "new");
+});
+
+test("a spare named like the old part is offered first", () => {
+    const parts = MIXED.concat([
+        {id: 11, name: "nozzle 0.4", ref: "", status: "stock", metrics: []}
+    ]);
+
+    assert.deepEqual(
+        partsModule
+            .swapInOptions(parts, parts[2], format, t)
+            .map((option) => option.value),
+        [11, 8, "new"]
+    );
+    assert.equal(partsModule.defaultSwapIn(parts, parts[2]), 11);
+});
+
+test("replacing a part offers fitting spares and preselects only its namesake", () => {
+    const {parts, calls} = make();
+    parts.apply({parts: MIXED});
+    const offered = () => parts.install.spareOptions().map((option) => option.value);
+
+    parts.showReplace(parts.find(7));
+    assert.deepEqual(offered(), [null, 10]);
+    assert.equal(parts.install.partId(), null);
+    // Nothing picked, nothing sent.
+    assert.equal(parts.saveInstall(), null);
+    assert.deepEqual(parts.install.errors(), ["Pick a spare part"]);
+    assert.ok(!calls.some((call) => call[0] === "install"));
+
+    parts.showReplace(parts.find(9));
+    assert.deepEqual(offered(), [null, 8]);
+    assert.equal(parts.install.partId(), null);
+
+    // Only a nozzle in stock is no spare for a plate.
+    parts.apply({parts: MIXED.slice(0, 3)});
+    parts.showReplace(parts.find(7));
+    assert.deepEqual(offered(), []);
+    parts.saveInstall();
+    assert.deepEqual(parts.install.errors(), ["Add a spare part first."]);
+});
+
 test("the swap of a done request", () => {
     assert.equal(partsModule.swapRequest("", "new", "retired"), null);
     assert.deepEqual(partsModule.swapRequest("1", "new", "stock"), {

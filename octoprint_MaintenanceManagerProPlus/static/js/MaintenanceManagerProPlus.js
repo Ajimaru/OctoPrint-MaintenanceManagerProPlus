@@ -1606,7 +1606,8 @@ $(function () {
             guideLinks: ko.observableArray([]),
             date: ko.observable(""),
             today: ko.observable(""),
-            task: null,
+            // Observable: the list of parts to replace starts with the task's own.
+            task: ko.observable(null),
             // The tracked part swapped: the one taken out ("" for none), what goes in
             // (a part id or "new") and where the old one goes.
             swapOut: ko.observable(""),
@@ -1619,7 +1620,7 @@ $(function () {
             return [{value: "", text: gettext("No part")}].concat(
                 partsModule.swapOutOptions(
                     self.parts.parts(),
-                    self.done.task,
+                    self.done.task(),
                     format,
                     self.formatLabels(),
                     self.parts.tools()
@@ -1662,11 +1663,10 @@ $(function () {
             // The task's parts, ticked; untick what was not used, add what else was.
             self.done.parts((task.parts || []).map(self.partRow));
             self.done.guideLinks(self.guides.linksFor(task.guides));
-            // A task on a part counter offers to swap that part.
-            self.done.task = task;
-            var own = partsModule.taskPartId(task, format);
-            var installed = own !== null ? self.parts.find(own) : null;
-            self.done.swapOut(installed && installed.status === "installed" ? own : "");
+            // The part a task counts on comes first in the list; swapping it is up to
+            // the user, a plate that was only cleaned stays.
+            self.done.task(task);
+            self.done.swapOut("");
             self.done.swapOutTo("retired");
             if (self._doneNotes) {
                 notes.load(self._doneNotes, "", "");

@@ -655,6 +655,23 @@ def test_a_new_part_from_a_done_swap_takes_the_purchase_data(make):
     assert new["purchasedAt"] is None
 
 
+def test_a_new_build_plate_from_a_done_swap_stays_a_plate(make):
+    parts, tasks = make()
+    parts.create(
+        {"name": "Build Plate", "place": "bed", "bedTypes": ["Textured PEI Plate"]}
+    )
+    task = tasks.create({"name": "Swap", "counter": "part:1:printTime", "interval": 60})
+
+    with parts.writing():
+        _, result = tasks.markDoneWithSwap(
+            task["id"], {}, payload, parts, {"out": 1, "in": "new"}
+        )
+        parts.applyResult(result)
+
+    new = parts.get(2)
+    assert (new["place"], new["bedTypes"]) == ("bed", ["Textured PEI Plate"])
+
+
 # ~~ quantity
 
 SPARES = {

@@ -540,6 +540,7 @@ class PartService:
                 "price": out.get("price"),
                 "lifetime": out.get("lifetime"),
                 "lifetimeMetric": out.get("lifetimeMetric"),
+                "bedTypes": list(out.get("bedTypes") or []),
                 "status": INSTALLED,
                 "place": place,
                 "periods": [

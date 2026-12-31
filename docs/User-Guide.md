@@ -289,7 +289,7 @@ own list.
 With tracked parts installed, *Done* can also **replace a part**. *Replace a part* stands on
 *No part*, so work such as cleaning leaves the parts alone. To swap one, pick the installed
 part (the one the task counts on comes first), the part that replaces it (a spare in stock,
-or a new part with the same name and part number) and whether the old one is
+or a new part with the same name, part number and plate types) and whether the old one is
 retired or goes back to stock. A build plate is only replaced by a build plate, which is a
 part with plate types, and other parts never by one. A spare with the name of the old part is
 picked at once, else the new part is. The new part takes the old one's place, the swap goes to the history, and

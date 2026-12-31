@@ -111,6 +111,10 @@ The whole printer has *Print time*, *Power-on time* (how long it was connected) 
   filament changes come from the print file; manual moves are not counted. Without a
   filament changer a Bambu printer reports its filament changes itself. Bambu has no per-head counters:
   its print files name filament slots, not nozzles.
+- Some Klipper printers count their tool changes themselves; the note *Counted by the
+  printer itself* then stands at each of these counters. They include the pickups outside of
+  prints, see
+  [Tool heads and filament changes](User-Guide.md#tool-heads-and-filament-changes).
 - On a serial printer, prints from its SD card count these counters and the fans switched
   by `M106` only for files uploaded through OctoPrint; the note shows unless the firmware
   reports no SD card.

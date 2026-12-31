@@ -66,11 +66,25 @@ class FakeClock:
         return self.value
 
 
-def make(tmp_path, connection, clock=None, tools=1, changer=False, motorModel=None):
+def make(
+    tmp_path,
+    connection,
+    clock=None,
+    tools=1,
+    changer=False,
+    motorModel=None,
+    toolChanges=None,
+):
     plugin = SimpleNamespace(_printer=SimpleNamespace(current_connection=connection))
     tracking = FakeTracking(tools, changer, motorModel)
     folder = str(tmp_path / "jobtravel")
-    service = JobTravelService(plugin, tracking, folder, clock=clock or FakeClock())
+    service = JobTravelService(
+        plugin,
+        tracking,
+        folder,
+        clock=clock or FakeClock(),
+        toolChanges=toolChanges,
+    )
     # The file is fetched at once and retries do not wait.
     service._spawn = lambda target, *args: target(*args)
     service._sleep = lambda seconds: None
@@ -270,6 +284,64 @@ def test_moonraker_books_extrusion_and_changes_on_each_tool_head(tmp_path, monke
     # The first T0 only sets the head.
     assert tracking.toolChanges == [1, 0, 2, 0]
     assert tracking.filamentChanges == 0
+
+
+class FakePrinterCounter:
+    """ToolChangeService: whether the printer of a connection counts itself."""
+
+    def __init__(self, connection=None):
+        self.connection = connection
+
+    def isCounting(self, connection):
+        return connection is not None and connection is self.connection
+
+
+def test_changes_the_printer_counts_itself_are_not_counted_from_the_file(
+    tmp_path, monkeypatch
+):
+    connection, _ = moonraker(monkeypatch, gcode=TOOLHEAD_GCODE)
+    service, tracking, _ = make(
+        tmp_path, connection, tools=4, toolChanges=FakePrinterCounter(connection)
+    )
+
+    service.jobStarted()
+    service.jobDone()
+
+    assert tracking.toolChanges == []
+    # The file still tells which head extruded.
+    assert tracking.extrusion == pytest.approx([1.5, 0, 5, 0])
+    assert counted(tracking) == [10, 0, 0, 6.5]
+
+
+def test_the_file_counts_the_changes_until_the_printer_does(tmp_path, monkeypatch):
+    connection, _ = moonraker(monkeypatch, gcode=TOOLHEAD_GCODE)
+    counter = FakePrinterCounter()
+    service, tracking, _ = make(tmp_path, connection, tools=4, toolChanges=counter)
+
+    service.jobStarted()
+    connection.job_progress.pos = TOOLHEAD_GCODE.index(b"T0\nG1 E0.5")
+    service.poll()
+    assert tracking.toolChanges == [0, 0, 1, 0]
+
+    counter.connection = connection
+    service.jobDone()
+    assert tracking.toolChanges == [0, 0, 1, 0]
+
+
+def test_a_print_whose_connection_is_lost_asks_for_its_own_printer(tmp_path, monkeypatch):
+    connection, _ = moonraker(monkeypatch, gcode=TOOLHEAD_GCODE)
+    service, tracking, _ = make(
+        tmp_path, connection, tools=4, toolChanges=FakePrinterCounter(connection)
+    )
+    service.jobStarted()
+    connection.job_progress.pos = len(TOOLHEAD_GCODE)
+
+    service._plugin._printer.current_connection = None
+    service.jobStopped()
+
+    # The printer's number has them after the reconnect.
+    assert tracking.toolChanges == []
+    assert tracking.extrusion == pytest.approx([1.5, 0, 5, 0])
 
 
 def test_bambu_tool_commands_select_filament_slots(tmp_path):

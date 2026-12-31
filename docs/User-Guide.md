@@ -117,6 +117,14 @@ Only a real change counts: a print starts with an unknown tool, so its first `T<
 sets it. Tool numbers above 254 select no slot (Bambu uses `T255` and `T1000` for other
 things) and are ignored, as is a tool the printer profile does not have.
 
+Some Klipper printers count the pickups of each tool head themselves; the plugin finds out
+on its own, there is nothing to set. There the tool changes come from the printer and not
+from the print file, so every pickup counts, printing or not: also those for homing, in the
+start code and by hand. The plugin reads the printer's numbers every five seconds and adds
+what they went up by; they are not taken over as a whole, so your counters go on from where
+they are. Pickups made while the connection to the printer was lost are added once it is
+back, those made while OctoPrint was not running are not.
+
 A Bambu printer without an AMS changes filament by its own *unload* function, printing or
 not. Each unloading counts as one filament change, also for the parts at the tool head, as
 the printer cuts the filament then. On a printer with two nozzles it counts for the whole
@@ -146,7 +154,8 @@ Bambu and Klipper/Moonraker printers get no G-code from OctoPrint, so travel is 
 from the print file instead: it is fetched shortly after print start and followed up to Klipper's file
 position or Bambu's current layer. Prints started on the printer count too; moves sent by
 hand (*Control* tab, terminal) do not. A cancelled print counts up to where it stopped; a
-print already running when OctoPrint starts counts from there on.
+print already running when OctoPrint starts counts from there on. Only the tool changes come
+from the printer where [it counts them itself](#tool-heads-and-filament-changes).
 
 ### Prints from a serial printer's SD card
 

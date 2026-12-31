@@ -310,6 +310,21 @@ def test_bambu_and_moonraker_count_travel_from_the_print_file():
         assert entries["heater:bed"]["enabled"] is True
 
 
+def test_the_tool_changes_say_whether_the_printer_counts_them():
+    facts = {"connector": "moonraker", "toolChangeCounter": True}
+    entries = counters(setup.buildParts(U1_PROFILE, facts))
+    for index in range(4):
+        assert entries[setup.toolChangesKey(index)]["note"] == "printerCounter"
+    # Travel and extrusion still come from the print file.
+    assert entries["axisX"]["note"] == "printFile"
+    assert entries["extrusion:tool1"]["note"] == "printFile"
+
+    for known in ({}, {"toolChangeCounter": False}):
+        plain = {"connector": "moonraker", **known}
+        entries = counters(setup.buildParts(U1_PROFILE, plain))
+        assert entries["toolChanges:tool0"]["note"] == "printFile"
+
+
 def test_serial_counts_travel_from_the_gcode_it_sends():
     facts = {"connector": "serial", **setup.fromSerial(capabilities={"SDCARD": False})}
     entries = counters(setup.buildParts(K9_PROFILE, facts))

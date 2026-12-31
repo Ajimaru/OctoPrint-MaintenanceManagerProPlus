@@ -636,6 +636,18 @@ test("a serial counter says which SD prints count", () => {
     );
 });
 
+test("tool changes the printer counts itself say so", () => {
+    const row = (fields) => {
+        const counters = [counter("toolChanges:tool0", fields)];
+        const data = {...U1, parts: [{key: "tool0", index: 0, counters}]};
+        return setup.partRows(data, {disabled: [], overrides: {}}, options)[0]
+            .counters[0];
+    };
+
+    assert.equal(row({note: "printerCounter"}).note, "Counted by the printer itself");
+    assert.equal(row({note: "printerCounter", tasks: 1}).note, "Used by 1 task");
+});
+
 test("overrides add and remove the parts without counters", () => {
     const rows = setup.partRows(
         U1,

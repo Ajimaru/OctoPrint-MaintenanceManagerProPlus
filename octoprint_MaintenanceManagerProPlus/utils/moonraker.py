@@ -11,11 +11,19 @@ from urllib.parse import quote
 import requests
 
 TIMEOUT = 5
+DEFAULT_PORT = 7125
 # Connect and read timeout of a file download, in seconds.
 DOWNLOAD_TIMEOUT = (5, 60)
 DOWNLOAD_CHUNK = 1024 * 1024
 
 _logger = logging.getLogger(__name__)
+
+
+def address(connection):
+    """Host and port of the connection's Moonraker, or None without a host."""
+    parameters = _parameters(connection)
+    host = parameters.get("host")
+    return (host, parameters.get("port") or DEFAULT_PORT) if host else None
 
 
 def queryObjects(connection, objects, timeout=TIMEOUT, logger=None):
@@ -109,17 +117,21 @@ def downloadFile(connection, path, target, timeout=DOWNLOAD_TIMEOUT, logger=None
         return False
 
 
+def _parameters(connection):
+    """What the connection was opened with, empty when it does not tell."""
+    try:
+        return connection.connection_parameters or {}
+    except Exception:
+        return {}
+
+
 def _endpoint(connection, path):
     """The URL and headers for a Moonraker path, or (None, None) without a host."""
-    try:
-        parameters = connection.connection_parameters or {}
-    except Exception:
+    place = address(connection)
+    if place is None:
         return None, None
-    host = parameters.get("host")
-    if not host:
-        return None, None
-    apikey = parameters.get("apikey")
-    url = "http://{}:{}{}".format(host, parameters.get("port") or 7125, path)
+    apikey = _parameters(connection).get("apikey")
+    url = "http://{}:{}{}".format(*place, path)
     return url, ({"X-Api-Key": apikey} if apikey else {})
 
 

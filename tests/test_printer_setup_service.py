@@ -102,9 +102,14 @@ def bambu(ams=(), hasAms=None, existBits=None):
 
 def make(profile=U1_PROFILE, connection=None, **kwargs):
     database = kwargs.pop("database", FakeDatabase())
+    countsToolChanges = kwargs.pop("countsToolChanges", None)
     plugin = FakePlugin(profile, connection, **kwargs)
     service = PrinterSetupService(
-        plugin, database, logging.getLogger("test.setup"), sleep=lambda seconds: None
+        plugin,
+        database,
+        logging.getLogger("test.setup"),
+        sleep=lambda seconds: None,
+        countsToolChanges=countsToolChanges,
     )
     return service, plugin, database
 
@@ -204,6 +209,31 @@ def test_detect_reads_klipper_from_the_moonraker_connector():
         "e1_fan",
         "e1_nozzle_fan",
     ]
+
+
+def test_the_tool_changes_say_whether_the_connected_printer_counts_them():
+    def note(service):
+        parts = service.payload()["parts"]
+        counters = {entry["key"]: entry for part in parts for entry in part["counters"]}
+        return counters["toolChanges:tool0"]["note"]
+
+    connection = moonraker()
+    counting = []
+    service, _, database = make(
+        connection=connection, countsToolChanges=lambda printer: printer in counting
+    )
+    service.detect()
+    assert note(service) == "printFile"
+
+    counting.append(connection)
+    assert note(service) == "printerCounter"
+    # It is asked for anew each time and not part of what is stored.
+    assert "toolChangeCounter" not in service.facts()
+    assert "toolChangeCounter" not in database.saved[-1][0]
+
+    service, _, _ = make(connection=connection)
+    service.detect()
+    assert note(service) == "printFile"
 
 
 def test_detect_asks_moonraker_when_the_connector_has_no_configuration(monkeypatch):

@@ -61,6 +61,9 @@ from octoprint_MaintenanceManagerProPlus.services.TaskService import TaskService
 from octoprint_MaintenanceManagerProPlus.services.TemperatureListener import (
     TemperatureListener,
 )
+from octoprint_MaintenanceManagerProPlus.services.ToolChangeService import (
+    ToolChangeService,
+)
 from octoprint_MaintenanceManagerProPlus.services.TrackingService import (
     PrintRunning,
     TrackingService,
@@ -149,6 +152,7 @@ class MaintenanceManagerProPlusPlugin(
         self.chamberHeaterService = None
         self.fanService = None
         self.filamentService = None
+        self.toolChangeService = None
         self.jobTravelService = None
         self.sdUploadService = None
         self.maintenanceModeService = None
@@ -241,11 +245,15 @@ class MaintenanceManagerProPlusPlugin(
             self, self.databaseManager, self.trackingService, self._logger
         )
         self._loadService("airFilterService")
+        self.toolChangeService = ToolChangeService(
+            self, self.trackingService, self._logger
+        )
         self.setupService = PrinterSetupService(
             self,
             self.databaseManager,
             self._logger,
             filters=self.airFilterService.definitions,
+            countsToolChanges=self.toolChangeService.isCounting,
         )
         self.setupService.initialize()
         self.chamberHeaterService = ChamberHeaterService(
@@ -260,7 +268,7 @@ class MaintenanceManagerProPlusPlugin(
             self.setupService,
             self._logger,
             airFilters=self.airFilterService,
-            klipperReaders=(self.chamberHeaterService,),
+            klipperReaders=(self.chamberHeaterService, self.toolChangeService),
         )
         self.sdUploadService = SdUploadService(
             self.trackingService,
@@ -275,6 +283,7 @@ class MaintenanceManagerProPlusPlugin(
             sdUploads=self.sdUploadService,
             buildPlates=self.buildPlateService,
             fans=self.fanService,
+            toolChanges=self.toolChangeService,
         )
         self.temperatureListener = TemperatureListener(
             self.trackingService,

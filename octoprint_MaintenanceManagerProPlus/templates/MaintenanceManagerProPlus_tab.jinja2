@@ -1155,7 +1155,7 @@
                             <label for="mmpp_done_swap_in">{{ _("by") }}</label>
                             <select id="mmpp_done_swap_in"
                                     class="input-xlarge"
-                                    data-bind="options: swapInOptions, optionsText: 'text', optionsValue: 'value', value: swapIn">
+                                    data-bind="options: swapInOptions, optionsText: 'text', optionsValue: 'value', value: swapIn, valueAllowUnset: true">
                             </select>
                             <select class="input-medium"
                                     aria-label="{{ _('The replaced part') }}"
@@ -1492,9 +1492,9 @@
                     <div class="controls">
                         <select id="mmpp_install_part"
                                 class="input-xlarge"
-                                data-bind="options: spareOptions, optionsText: 'text', optionsValue: 'value', value: partId, visible: spareOptions().length > 0">
+                                data-bind="options: spareOptions, optionsText: 'text', optionsValue: 'value', value: partId, valueAllowUnset: true, visible: spareOptions().length > 0">
                         </select>
-                        <span class="help-block" data-bind="visible: spareOptions().length === 0">{{ _("No part in stock. Add the new part as a spare first.") }}</span>
+                        <span class="help-block" data-bind="visible: spareOptions().length === 0">{{ _("No fitting part in stock. Add the new part as a spare first.") }}</span>
                     </div>
                 </div>
                 <div class="control-group" data-bind="visible: !pickPart()">

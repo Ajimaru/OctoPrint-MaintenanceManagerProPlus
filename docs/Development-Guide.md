@@ -534,7 +534,7 @@ part's own periods from then on, and one at the same place running at that momen
 dropped) and `POST /parts/<id>/remove` with
 `{"to": "stock"}` or `"retired"` takes one out. `POST /tasks/<id>/done` takes an optional
 `swap`: `out` (an installed part), `in` (a part in stock, or `"new"` for a new part with
-the old one's name, `ref`, vendor, price and expected life) and `outTo`; the history entry keeps it as `partSwap`
+the old one's name, `ref`, plate types, vendor, price and expected life) and `outTo`; the history entry keeps it as `partSwap`
 (`place`, `outTo`, `out` and `in` with `id` and `name`). Each part change answers with
 the parts as `GET /parts`; invalid input or a state that does not allow it gives `400`, an
 unknown part `404`, unreadable stored counters `409`. Parts carry `quantity`, the pieces of

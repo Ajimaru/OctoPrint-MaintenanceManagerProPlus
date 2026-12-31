@@ -286,10 +286,13 @@ own list.
   list, and its history entry gets a **Repeat** button that brings it back, counting from
   then.
 
-With tracked parts installed, *Done* can also **replace a part**: pick the installed part
-(the one the task counts on comes first), the part that replaces it (a spare in stock, or a
-new part with the same name and part number) and whether the old one is retired or goes
-back to stock. The new part takes the old one's place, the swap goes to the history, and
+With tracked parts installed, *Done* can also **replace a part**. *Replace a part* stands on
+*No part*, so work such as cleaning leaves the parts alone. To swap one, pick the installed
+part (the one the task counts on comes first), the part that replaces it (a spare in stock,
+or a new part with the same name, part number and plate types) and whether the old one is
+retired or goes back to stock. A build plate is only replaced by a build plate, which is a
+part with plate types, and other parts never by one. A spare with the name of the old part is
+picked at once, else the new part is. The new part takes the old one's place, the swap goes to the history, and
 every task counting on the old part follows the new one, counting from zero.
 
 ### Parts
@@ -370,7 +373,8 @@ The buttons of a row (their names show on hover):
   installed itself). Installs of the spare after that day are replaced, and so is one at
   the same place that ran on that day. To correct the date of an installed part, change
   *Installed on* in its dialog.
-- *Replace it with a spare part* picks a spare that takes an installed part's place.
+- *Replace it with a spare part* picks a spare that takes an installed part's place, one
+  with the same name at once. A build plate is only offered for a build plate.
 - *Remove it* takes an installed part out, to stock or retired; a spare can be retired, a
   retired part brought back to stock.
 - *Copy to a new part* opens the part dialog with the data of the part: name, part number,

@@ -36,6 +36,31 @@ def test_linear_moves_count_each_axis_on_its_own():
     assert position(odometer) == (7, 5, 0.2)
 
 
+# ~~ homing
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("G28", (0, 0, 0)),
+        ("G28 T145", (0, 0, 0)),
+        ("G28 X", (0, 175, 5)),
+        ("G28 Z P0 T300", (50, 175, 0)),
+        ("G28 X Y", (0, 0, 5)),
+        ("G28 X0 Y0", (0, 0, 5)),
+    ],
+)
+def test_homing_resets_only_the_axes_it_names(line, expected):
+    odometer = run("G1 X50 Y175 Z5", line)
+    assert position(odometer) == expected
+
+
+def test_after_homing_z_the_next_move_starts_where_the_head_is():
+    # Start code of a Bambu Lab A1 mini: it homes Z twice at a place of its choice.
+    odometer = run("G1 X50 Y175 Z5", "G28 Z P0 T300", "G1 X85 Y185")
+    assert axes(odometer) == (85, 185, 5)
+
+
 # ~~ arcs
 
 

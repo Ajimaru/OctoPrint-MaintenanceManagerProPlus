@@ -51,6 +51,9 @@ from octoprint_MaintenanceManagerProPlus.services.MqttService import (
     MqttService,
 )
 from octoprint_MaintenanceManagerProPlus.services.PartService import PartService
+from octoprint_MaintenanceManagerProPlus.services.PrinterPauseService import (
+    PrinterPauseService,
+)
 from octoprint_MaintenanceManagerProPlus.services.PrinterSetupService import (
     PrinterSetupService,
 )
@@ -268,7 +271,11 @@ class MaintenanceManagerProPlusPlugin(
             self.setupService,
             self._logger,
             airFilters=self.airFilterService,
-            klipperReaders=(self.chamberHeaterService, self.toolChangeService),
+            klipperReaders=(
+                self.chamberHeaterService,
+                self.toolChangeService,
+                PrinterPauseService(self.trackingService),
+            ),
         )
         self.sdUploadService = SdUploadService(
             self.trackingService,

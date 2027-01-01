@@ -57,6 +57,7 @@ database), `openpyxl` and `reportlab` (history export). CI runs the tests on eve
 | `services/FanService.py` | Fan run times from G-code (sent, or in the file of a serial SD print), Moonraker polling or Bambu state; also reads the Klipper objects the air filters and the chamber heater need. |
 | `services/FilamentService.py` | Filament changes a Bambu printer without a filament changer reports: its unloading stage. |
 | `services/ToolChangeService.py` | Tool changes of a Klipper printer that counts the pickups of its tool heads itself, read with the fan query. |
+| `services/PrinterPauseService.py` | Pauses made at a Klipper printer itself, which the Moonraker connector does not report; read with the fan query. |
 | `services/ChamberHeaterService.py` | On-time of a chamber heater OctoPrint's temperatures do not carry: a Klipper heater by name or a Panda Breath via OctoPrint-PandaBreath's messages. |
 | `services/AirFilterService.py` | Air filters: definitions, their sources' states (fans, heaters, print, Panda Breath via Klipper or plugin messages, the printer's own counter, switch) and which run. |
 | `services/JobTravelService.py` | Travel of Bambu and Moonraker prints from the fetched print file, of serial SD prints from their upload's support points; hands the fan commands of SD prints to `FanService`. |
@@ -104,6 +105,8 @@ flowchart LR
     filters -->|"1 s tick"| tracking
     fans --> pickups["ToolChangeService"]
     pickups --> tracking
+    fans --> pauses["PrinterPauseService"]
+    pauses --> tracking
     fans --> chamber["ChamberHeaterService"]
     plugins --> chamber
     temps --> chamber
@@ -138,7 +141,9 @@ flowchart LR
   the next start of the same file is not counted as another print. An end more than a minute
   after the start may be a real one, so only a start within a minute after it goes on with
   that print. `CANCELLING` stops the clock, since the Moonraker connector reports the
-  end only once the printer rests.
+  end only once the printer rests. That connector does not report a pause made at the
+  printer itself either: `PrinterPauseService` follows Klipper's `print_stats.state` with
+  the fan query, every five seconds, and leaves the pauses OctoPrint reports alone.
 - **Lines sent again:** when a serial printer asks for a line again, OctoPrint calls the
   G-code sent hook for it once more. Such a line is told by its `tags` only: they are `None`,
   while every other line has at least an empty set. It is skipped, as it was counted the
